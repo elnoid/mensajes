@@ -41,6 +41,15 @@ export type IncomingCall = {
   date: Date;
 };
 
+/** Archivo a enviar. `path` es una ruta local (data/media/<connection_id>/...). */
+export type OutgoingMedia =
+  | { kind: 'voice'; path: string }
+  | { kind: 'image'; path: string; caption?: string }
+  | { kind: 'document'; path: string; fileName: string; mimetype?: string };
+
+/** Presencia visible en el chat: "escribiendo…", "grabando audio…" o nada. */
+export type ChatPresence = 'composing' | 'recording' | 'paused';
+
 export type ConnectionStatus = 'connecting' | 'qr' | 'open' | 'reconnecting' | 'logged_out' | 'stopped';
 
 export type AdapterEvents = {
@@ -61,6 +70,10 @@ export interface WhatsAppAdapter {
   self(): ContactRef | null;
   /** Envía texto y devuelve el id del mensaje enviado. */
   sendText(chatId: string, text: string): Promise<string>;
+  /** Envía nota de voz (OGG Opus, ptt), imagen o documento y devuelve el id del mensaje. */
+  sendMedia(chatId: string, media: OutgoingMedia): Promise<string>;
+  /** Muestra "escribiendo…"/"grabando audio…" en el chat. Los errores no deben cortar el flujo. */
+  sendPresence(chatId: string, presence: ChatPresence): Promise<void>;
   rejectCall(call: IncomingCall): Promise<void>;
   on<E extends keyof AdapterEvents>(event: E, handler: Handler<AdapterEvents[E]>): void;
 }

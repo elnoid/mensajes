@@ -1,10 +1,12 @@
 import {
   AdapterEmitter,
   type AdapterEvents,
+  type ChatPresence,
   type ConnectionStatus,
   type Handler,
   type IncomingCall,
   type IncomingMessage,
+  type OutgoingMedia,
   type WhatsAppAdapter,
 } from '../adapter.js';
 import { chatJidFor, type ContactRef, sameContact } from '../jid.js';
@@ -12,7 +14,19 @@ import { chatJidFor, type ContactRef, sameContact } from '../jid.js';
 /** Contador global: los ids no se repiten aunque se creen varios adaptadores (reinicios en tests). */
 let globalSeq = 0;
 
-export type SentMessage = { chatId: string; text: string; id: string };
+/** Envío registrado. `kind` es 'text' o el tipo de media; `file` es el nombre del archivo en disco. */
+export type SentMessage = {
+  chatId: string;
+  id: string;
+  kind: 'text' | OutgoingMedia['kind'];
+  text?: string;
+  file?: string;
+  fileName?: string;
+  mimetype?: string;
+  at: Date;
+};
+
+export type PresenceUpdate = { chatId: string; presence: ChatPresence; at: Date };
 
 type SimulatedMessage = Partial<Omit<IncomingMessage, 'isSelfChat'>> & { contact: ContactRef };
 type SimulatedCall = Partial<IncomingCall> & { contact: ContactRef };
@@ -20,6 +34,9 @@ type SimulatedCall = Partial<IncomingCall> & { contact: ContactRef };
 /** Adaptador en memoria para tests: simula mensajes y llamadas entrantes y registra lo enviado. */
 export class FakeAdapter implements WhatsAppAdapter {
   readonly sent: SentMessage[] = [];
+  readonly presences: PresenceUpdate[] = [];
+  /** Si se asigna, los envíos fallan con este error (para probar reintentos). */
+  failNextSends = 0;
   readonly rejectedCalls: IncomingCall[] = [];
   readonly errors: unknown[] = [];
   status: ConnectionStatus = 'stopped';
@@ -28,6 +45,7 @@ export class FakeAdapter implements WhatsAppAdapter {
   constructor(
     readonly connectionId: string,
     private readonly selfRef: ContactRef = { lid: '900000000000001', phone: '56900000001' },
+    private readonly now: () => Date = () => new Date(),
   ) {}
 
   on<E extends keyof AdapterEvents>(event: E, handler: Handler<AdapterEvents[E]>): void {
@@ -47,8 +65,31 @@ export class FakeAdapter implements WhatsAppAdapter {
   }
 
   async sendText(chatId: string, text: string): Promise<string> {
+    return this.record({ chatId, kind: 'text', text });
+  }
+
+  async sendMedia(chatId: string, media: OutgoingMedia): Promise<string> {
+    return this.record({
+      chatId,
+      kind: media.kind,
+      file: media.path.split(/[/\\]/).pop()!,
+      ...(media.kind === 'image' && media.caption ? { text: media.caption } : {}),
+      ...(media.kind === 'document' ? { fileName: media.fileName, mimetype: media.mimetype ?? 'application/pdf' } : {}),
+      ...(media.kind === 'voice' ? { mimetype: 'audio/ogg; codecs=opus' } : {}),
+    });
+  }
+
+  async sendPresence(chatId: string, presence: ChatPresence): Promise<void> {
+    this.presences.push({ chatId, presence, at: this.now() });
+  }
+
+  private record(m: Omit<SentMessage, 'id' | 'at'>): string {
+    if (this.failNextSends > 0) {
+      this.failNextSends -= 1;
+      throw new Error('envío falso fallido');
+    }
     const id = `fake-out-${++globalSeq}`;
-    this.sent.push({ chatId, text, id });
+    this.sent.push({ ...m, id, at: this.now() });
     return id;
   }
 

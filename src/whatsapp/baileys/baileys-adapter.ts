@@ -15,14 +15,17 @@ import {
   type WAMessage,
   type WASocket,
 } from 'baileys';
+import { readFile } from 'node:fs/promises';
 import type { Logger } from '../../core/logger.js';
 import {
   AdapterEmitter,
   type AdapterEvents,
+  type ChatPresence,
   type Handler,
   type IncomingCall,
   type IncomingMessage,
   type MessageType,
+  type OutgoingMedia,
   type WhatsAppAdapter,
 } from '../adapter.js';
 import { type ContactRef, hasIdentity, mergeRefs, parseJid, sameContact } from '../jid.js';
@@ -88,12 +91,42 @@ export class BaileysAdapter implements WhatsAppAdapter {
   }
 
   async sendText(chatId: string, text: string): Promise<string> {
+    return this.sendContent(chatId, { text });
+  }
+
+  async sendMedia(chatId: string, media: OutgoingMedia): Promise<string> {
+    // Se lee el archivo completo (son pocos MB) para que un error de disco falle antes de enviar.
+    const data = await readFile(media.path);
+    switch (media.kind) {
+      case 'voice':
+        return this.sendContent(chatId, { audio: data, mimetype: 'audio/ogg; codecs=opus', ptt: true });
+      case 'image':
+        return this.sendContent(chatId, { image: data, ...(media.caption ? { caption: media.caption } : {}) });
+      case 'document':
+        return this.sendContent(chatId, {
+          document: data,
+          fileName: media.fileName,
+          mimetype: media.mimetype ?? 'application/pdf',
+        });
+    }
+  }
+
+  async sendPresence(chatId: string, presence: ChatPresence): Promise<void> {
+    if (!this.socket) return;
+    try {
+      await this.socket.sendPresenceUpdate(presence, chatId);
+    } catch (err) {
+      this.log.debug({ err }, 'no se pudo enviar presencia');
+    }
+  }
+
+  private async sendContent(chatId: string, content: Parameters<WASocket['sendMessage']>[1]): Promise<string> {
     if (!this.socket) throw new Error('Conexión no iniciada');
     // El id se genera antes de enviar para reconocer el eco del propio envío y no confundirlo
     // con un mensaje escrito a mano desde el teléfono.
     const id = generateMessageIDV2(this.socket.user?.id);
     this.rememberOwn(id);
-    const sent = await this.socket.sendMessage(chatId, { text }, { messageId: id });
+    const sent = await this.socket.sendMessage(chatId, content, { messageId: id });
     return sent?.key.id ?? id;
   }
 

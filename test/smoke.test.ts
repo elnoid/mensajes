@@ -26,3 +26,19 @@ describe('humo', () => {
     expect(statuses).toEqual(['open', 'stopped']);
   });
 });
+
+describe('adaptador falso: multimedia y presencia', () => {
+  it('registra nota de voz, imagen, documento con nombre visible y presencia', async () => {
+    const a = new FakeAdapter('prueba');
+    await a.sendMedia('1@lid', { kind: 'voice', path: '/x/audio-apertura.ogg' });
+    await a.sendMedia('1@lid', { kind: 'image', path: '/x/entrega.jpg' });
+    await a.sendMedia('1@lid', { kind: 'document', path: 'C:\\x\\a.pdf', fileName: 'Libro A.pdf' });
+    await a.sendPresence('1@lid', 'recording');
+    expect(a.sent.map((s) => [s.kind, s.file, s.fileName, s.mimetype])).toEqual([
+      ['voice', 'audio-apertura.ogg', undefined, 'audio/ogg; codecs=opus'],
+      ['image', 'entrega.jpg', undefined, undefined],
+      ['document', 'a.pdf', 'Libro A.pdf', 'application/pdf'],
+    ]);
+    expect(a.presences.map((p) => p.presence)).toEqual(['recording']);
+  });
+});
