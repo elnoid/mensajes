@@ -24,9 +24,22 @@ API oficial de WhatsApp, permisos por rol, venta del servicio a terceros, más d
 - Modelo de IA: Claude Haiku (`claude-haiku-5-5`) para intenciones, respuestas, fechas y comprobantes.
 - Horas guardadas en UTC; cálculo en `America/Santiago`.
 
+### Hallazgos de la conexión real (iteración 1, Baileys 7)
+- Los chats llegan con LID (`<número>@lid`) y el teléfono como identificador alternativo (`remoteJidAlt`).
+  Cada contacto se guarda con `lid` y `phone`, únicos por conexión; si llegan por separado se fusionan.
+  Para enviar se usa el LID.
+- El chat "Yo" llega con el LID propio. Se reconoce comparando con la identidad de la conexión
+  (`self_lid`/`self_phone`, guardados al conectar). No se guarda como conversación.
+- Mensajes escritos a mano desde el teléfono: `fromMe` en tiempo real → se guardan como `human`.
+- Envíos del bot: vuelven como eco; el adaptador genera el id antes de enviar y descarta ese eco.
+- Mensajes recibidos con el bot apagado llegan al reconectar (tipo `append`). Se guardan siempre y se
+  responden solo si son posteriores a `last_online_at` (latido cada 60 s) y el atraso es menor que
+  `late_grace_min`. En la primera conexión de un número no se responde nada atrasado (evita contestar historial).
+- Llamadas: llegan con LID y `callerPn` (teléfono).
+
 ### Llamadas
 - Toda llamada entrante (voz o video) se rechaza automáticamente en todas las conexiones.
-- Mensaje de texto opcional tras rechazar, configurable por conexión, desactivado por defecto.
+- Mensaje de texto opcional tras rechazar, configurable por conexión (`connections.call_reject_message`), desactivado por defecto.
 - Cada llamada rechazada se registra en `messages` con `type = call`.
 
 ### Procesamiento de un mensaje entrante (orden)
@@ -77,7 +90,7 @@ Mixtas: algunas de la dueña, otras de personas de confianza que entran al panel
 
 ### Infraestructura
 - Prueba local de 1 a 2 días (iteración 5b) antes del servidor.
-- VPS Vultr Santiago, 1 GB + swap (subir a 2 GB si falta), Ubuntu LTS, systemd, Caddy (HTTPS Let's Encrypt), dominio propio a comprar, ufw, SSH solo con llave.
+- VPS: Vultr Santiago u OVHcloud VPS-1 (EE.UU. Este, o zona local Santiago si existe); mínimo 1 GB + swap, recomendado 2 GB, Ubuntu LTS, systemd, Caddy (HTTPS Let's Encrypt), dominio propio a comprar, ufw, SSH solo con llave.
 - Migración local → servidor: copiar `data/app.db` y `data/media/`; escanear QR nuevo en el servidor (no copiar `auth_state/`; nunca dos instancias con la misma sesión).
 - Respaldos diarios cifrados con restic a Backblaze B2 o Cloudflare R2, retención 14 días (base de datos, media y credenciales de sesión).
 - El número de ventas se conecta solo en el servidor (iteración 7).
@@ -86,11 +99,11 @@ Mixtas: algunas de la dueña, otras de personas de confianza que entran al panel
 
 | Tabla | Campos clave |
 |---|---|
-| `connections` | id, name, phone, status, ai_prompt, ai_enabled, pause_default_min, quiet_start, quiet_end, late_grace_min, receipt_account_json, call_reject_message |
+| `connections` | id, name, enabled, status, self_lid, self_phone, last_online_at, ai_prompt, ai_enabled, pause_default_min, quiet_start, quiet_end, late_grace_min, receipt_account_json, call_reject_message |
 | `panel_users` | id, name, password_hash |
 | `user_connections` | user_id, connection_id |
-| `contacts` | id, connection_id, jid, name — UNIQUE(connection_id, jid) |
-| `messages` | id, connection_id, contact_id, wa_message_id, direction, type, body, media_path, sent_by (`flow`/`ai`/`human`/`contact`/`system`), created_at — UNIQUE(connection_id, wa_message_id) |
+| `contacts` | id, connection_id, lid, phone, name — UNIQUE(connection_id, lid) y UNIQUE(connection_id, phone) |
+| `messages` | id, connection_id, contact_id, wa_message_id, direction, type, body, media_path, sent_by (`flow`/`ai`/`human`/`contact`/`system`), offline, wa_timestamp, created_at — UNIQUE(connection_id, wa_message_id) |
 | `tags`, `contact_tags` | etiquetas por conexión |
 | `chat_state` | connection_id, contact_id, paused_until, paused_by |
 | `flows` | id, connection_id, name, version, definition_json, active |

@@ -1,46 +1,58 @@
+import path from 'node:path';
 import { parseArgs } from 'node:util';
 import qrcode from 'qrcode-terminal';
 import { authStateDir, ConnectionIdSchema, loadConfig } from './core/config.js';
 import { createLogger } from './core/logger.js';
-import { attachCallRejection } from './pipeline/calls.js';
-import { attachEcho } from './pipeline/echo.js';
+import { ConnectionManager } from './connections/manager.js';
+import { openDatabase } from './db/database.js';
+import { ensureConnection, listEnabledConnections } from './db/repos/connections.js';
+import { echoResponder } from './pipeline/echo.js';
 import { BaileysAdapter } from './whatsapp/baileys/baileys-adapter.js';
 
+/**
+ * Uso:
+ *   npm run dev                       → arranca todas las conexiones habilitadas (crea "prueba" si no hay ninguna)
+ *   npm run dev -- --connection <id>  → arranca solo esa conexión (la crea si no existe)
+ */
 async function main(): Promise<void> {
-  const { values } = parseArgs({ options: { connection: { type: 'string', default: 'prueba' } } });
-  const connectionId = ConnectionIdSchema.parse(values.connection);
+  const { values } = parseArgs({ options: { connection: { type: 'string' } } });
   const config = loadConfig();
   const log = createLogger(config.logLevel);
+  const db = openDatabase(path.join(config.dataDir, 'app.db'));
 
-  const adapter = new BaileysAdapter({
-    connectionId,
-    authDir: authStateDir(config, connectionId),
-    logger: log,
-  });
+  let ids: string[];
+  if (values.connection) {
+    const id = ConnectionIdSchema.parse(values.connection);
+    ensureConnection(db, id);
+    ids = [id];
+  } else {
+    ids = listEnabledConnections(db).map((c) => c.id);
+    if (ids.length === 0) ids = [ensureConnection(db, 'prueba').id];
+  }
 
-  adapter.on('qr', (qr) => {
-    log.info({ connectionId }, 'escanea el QR con WhatsApp > Dispositivos vinculados');
-    qrcode.generate(qr, { small: true });
+  const manager = new ConnectionManager({
+    db,
+    log,
+    respond: echoResponder,
+    factory: (connectionId) =>
+      new BaileysAdapter({ connectionId, authDir: authStateDir(config, connectionId), logger: log }),
+    onQr: (connectionId, qr) => {
+      log.info({ connectionId }, 'escanea el QR con WhatsApp > Dispositivos vinculados');
+      qrcode.generate(qr, { small: true });
+    },
   });
-  adapter.on('status', (status) => log.info({ connectionId, status }, 'estado de conexión'));
-  adapter.on('message', (msg) =>
-    log.debug(
-      { connectionId, chatId: msg.chatId, chatIdAlt: msg.chatIdAlt, fromMe: msg.fromMe, type: msg.type },
-      'diagnóstico: mensaje normalizado',
-    ),
-  );
-  attachCallRejection(adapter, { message: config.callRejectMessage }, log);
-  attachEcho(adapter, log);
 
   const shutdown = async (signal: string): Promise<void> => {
     log.info({ signal }, 'deteniendo');
-    await adapter.stop();
+    await manager.stopAll();
+    db.close();
     process.exit(0);
   };
   process.on('SIGINT', () => void shutdown('SIGINT'));
   process.on('SIGTERM', () => void shutdown('SIGTERM'));
 
-  await adapter.start();
+  for (const id of ids) await manager.start(id);
+  log.info({ connections: ids }, 'conexiones iniciadas');
 }
 
 main().catch((err: unknown) => {

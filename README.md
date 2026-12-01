@@ -14,10 +14,11 @@ npm run check
 npm run dev -- --connection prueba
 ```
 
-## Verificación de la iteración 1
-1. Escanea el QR de la terminal en WhatsApp del número de prueba: *Dispositivos vinculados > Vincular un dispositivo*.
-2. Desde otro teléfono envía "hola": debe llegar "eco: hola".
-3. Llama al número de prueba: la llamada se corta sola y aparece `llamada rechazada` en el registro.
-4. Detén con Ctrl+C y vuelve a ejecutar `npm run dev -- --connection prueba`: reconecta sin pedir QR.
+## Verificación de la iteración 2 (Windows: usar `npm.cmd`)
+1. `npm run check` en verde.
+2. `npm run dev` y desde otro teléfono enviar "hola": llega "eco: hola".
+3. Responder a mano desde el teléfono de prueba, llamar al número y escribir en el chat "Yo".
+4. Detener (Ctrl+C), enviar 1 mensaje desde el otro teléfono, volver a arrancar: ese mensaje recibe eco.
+5. `npm run db:resumen`: aparecen los mensajes (`contact`, `system`, `human` y la llamada) y nada del chat "Yo".
 
-Las credenciales de sesión quedan en `data/auth_state/<connection_id>/` (fuera de git). Para desvincular, borra esa carpeta.
+Las credenciales de sesión quedan en `data/auth_state/<connection_id>/` y la base en `data/app.db` (fuera de git).

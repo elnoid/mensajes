@@ -1,14 +1,11 @@
-import type { Logger } from '../core/logger.js';
-import type { WhatsAppAdapter } from '../whatsapp/adapter.js';
+import type { Responder } from './incoming.js';
+import { sendToContact } from './sender.js';
 
 /**
- * Iteración 1: responde "eco: <texto>" a los mensajes de texto entrantes.
- * Se reemplaza por el pipeline real (flujos + IA) en las iteraciones 3 y 4.
+ * Respuesta provisoria: "eco: <texto>" a mensajes de texto.
+ * Se reemplaza por el motor de flujo (iteración 3) y la IA (iteración 4).
  */
-export function attachEcho(adapter: WhatsAppAdapter, log: Logger): void {
-  adapter.on('message', async (msg) => {
-    if (msg.fromMe || msg.type !== 'text' || !msg.text) return;
-    log.info({ connectionId: msg.connectionId, chatId: msg.chatId }, 'mensaje recibido, respondiendo eco');
-    await adapter.sendText(msg.chatId, `eco: ${msg.text}`);
-  });
-}
+export const echoResponder: Responder = async (rt, contact, msg) => {
+  if (msg.type !== 'text' || !msg.text) return;
+  await sendToContact(rt, contact, `eco: ${msg.text}`, 'system');
+};

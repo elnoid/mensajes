@@ -1,3 +1,7 @@
+import type { ContactRef } from './jid.js';
+
+export type { ContactRef };
+
 /**
  * Interfaz única hacia WhatsApp. El resto del sistema nunca importa Baileys directamente:
  * así el flujo se prueba con el adaptador falso sin tocar un número real.
@@ -13,6 +17,13 @@ export type IncomingMessage = {
   chatId: string;
   /** Identificador alternativo del chat (número de teléfono cuando chatId es un LID). */
   chatIdAlt?: string;
+  /** Contacto del chat (LID y/o teléfono). Vacío si no es un chat individual. */
+  contact: ContactRef;
+  /** Chat contigo mismo ("Yo"): canal de comandos y avisos. */
+  isSelfChat: boolean;
+  /** Mensaje entregado al reconectar (llegó mientras el bot estaba desconectado). */
+  offline: boolean;
+  /** true si lo escribió el dueño del número desde otro dispositivo. Los envíos del bot no se emiten. */
   fromMe: boolean;
   type: MessageType;
   text?: string;
@@ -24,6 +35,7 @@ export type IncomingCall = {
   connectionId: string;
   id: string;
   from: string;
+  contact: ContactRef;
   isVideo: boolean;
   isGroup: boolean;
   date: Date;
@@ -45,6 +57,8 @@ export interface WhatsAppAdapter {
   readonly connectionId: string;
   start(): Promise<void>;
   stop(): Promise<void>;
+  /** Identidad del número conectado (null antes de conectar). */
+  self(): ContactRef | null;
   /** Envía texto y devuelve el id del mensaje enviado. */
   sendText(chatId: string, text: string): Promise<string>;
   rejectCall(call: IncomingCall): Promise<void>;

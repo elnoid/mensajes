@@ -1,0 +1,62 @@
+import type { MessageType } from '../../whatsapp/adapter.js';
+import { type DB, nowIso } from '../database.js';
+
+export type SentBy = 'contact' | 'flow' | 'ai' | 'human' | 'system';
+
+export type NewMessage = {
+  connectionId: string;
+  contactId: number;
+  waMessageId: string;
+  direction: 'in' | 'out';
+  type: MessageType | 'call';
+  body?: string | null;
+  sentBy: SentBy;
+  offline?: boolean;
+  waTimestamp: Date;
+};
+
+export type MessageRow = {
+  id: number;
+  connection_id: string;
+  contact_id: number;
+  wa_message_id: string;
+  direction: 'in' | 'out';
+  type: string;
+  body: string | null;
+  sent_by: SentBy;
+  offline: number;
+  wa_timestamp: string;
+};
+
+/** Inserta el mensaje si no existe. Devuelve false si ya estaba (evento duplicado). */
+export function insertMessage(db: DB, m: NewMessage): boolean {
+  const info = db
+    .prepare(
+      `INSERT OR IGNORE INTO messages
+       (connection_id, contact_id, wa_message_id, direction, type, body, sent_by, offline, wa_timestamp)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .run(
+      m.connectionId,
+      m.contactId,
+      m.waMessageId,
+      m.direction,
+      m.type,
+      m.body ?? null,
+      m.sentBy,
+      m.offline ? 1 : 0,
+      nowIso(m.waTimestamp),
+    );
+  return info.changes > 0;
+}
+
+export function listMessages(db: DB, connectionId: string, contactId?: number): MessageRow[] {
+  if (contactId === undefined) {
+    return db
+      .prepare('SELECT * FROM messages WHERE connection_id = ? ORDER BY wa_timestamp, id')
+      .all(connectionId) as MessageRow[];
+  }
+  return db
+    .prepare('SELECT * FROM messages WHERE connection_id = ? AND contact_id = ? ORDER BY wa_timestamp, id')
+    .all(connectionId, contactId) as MessageRow[];
+}

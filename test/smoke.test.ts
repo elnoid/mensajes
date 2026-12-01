@@ -7,7 +7,6 @@ describe('humo', () => {
   it('carga la configuración con valores por defecto', () => {
     const config = loadConfig({});
     expect(config.logLevel).toBe('info');
-    expect(config.callRejectMessage).toBeNull();
     expect(authStateDir(config, 'prueba')).toMatch(/data[/\\]auth_state[/\\]prueba$/);
   });
 

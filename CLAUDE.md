@@ -4,7 +4,10 @@ Plataforma personal de WhatsApp (Baileys + TypeScript + SQLite + Claude). Decisi
 
 ## Comandos
 - `npm install` — dependencias
-- `npm run dev -- --connection <id>` — arranca una conexión (QR en terminal)
+- `npm run dev` — arranca todas las conexiones habilitadas (crea `prueba` si no hay ninguna)
+- `npm run dev -- --connection <id>` — arranca solo esa conexión (la crea si no existe)
+- `npm run db:resumen` — estado, contactos y últimos mensajes por conexión
+- En Windows/PowerShell usar `npm.cmd` en vez de `npm`
 - `npm run check` — lint + typecheck + tests (debe pasar antes de cada commit)
 - `npm test` — tests (vitest)
 - `npm run lint` / `npm run typecheck`
@@ -18,4 +21,5 @@ Plataforma personal de WhatsApp (Baileys + TypeScript + SQLite + Claude). Decisi
 - Nunca commitear `.env`, `data/`, `auth_state/` ni bases de datos.
 - Desarrollo solo con el número de prueba; el número de ventas se conecta solo en el servidor.
 - Iteraciones cortas, cada una con su comando de verificación (ver `SPEC.md`).
+- Migraciones solo agregando al final de `src/db/migrations.ts`; nunca editar una publicada.
 - Fijar versiones exactas de dependencias (`save-exact`).

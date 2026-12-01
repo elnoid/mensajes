@@ -3,6 +3,7 @@ import {
   Browsers,
   DisconnectReason,
   fetchLatestBaileysVersion,
+  generateMessageIDV2,
   getContentType,
   isJidBroadcast,
   isJidGroup,
@@ -24,6 +25,7 @@ import {
   type MessageType,
   type WhatsAppAdapter,
 } from '../adapter.js';
+import { type ContactRef, hasIdentity, mergeRefs, parseJid, sameContact } from '../jid.js';
 
 const IGNORED_CONTENT = new Set([
   'protocolMessage',
@@ -34,6 +36,8 @@ const IGNORED_CONTENT = new Set([
 ]);
 
 const MAX_BACKOFF_MS = 60_000;
+/** Ids de mensajes enviados por el bot que aún esperan su eco en messages.upsert. */
+const MAX_OWN_SENT = 2000;
 
 export type BaileysAdapterOptions = {
   connectionId: string;
@@ -49,6 +53,7 @@ export class BaileysAdapter implements WhatsAppAdapter {
   private stopping = false;
   private attempts = 0;
   private reconnectTimer: NodeJS.Timeout | null = null;
+  private readonly ownSent = new Set<string>();
 
   constructor(private readonly opts: BaileysAdapterOptions) {
     this.connectionId = opts.connectionId;
@@ -75,10 +80,29 @@ export class BaileysAdapter implements WhatsAppAdapter {
     await this.emitter.emit('status', 'stopped');
   }
 
+  self(): ContactRef | null {
+    const user = this.socket?.user;
+    if (!user) return null;
+    const ref = mergeRefs(parseJid(user.lid), parseJid(user.id), parseJid(user.phoneNumber));
+    return hasIdentity(ref) ? ref : null;
+  }
+
   async sendText(chatId: string, text: string): Promise<string> {
     if (!this.socket) throw new Error('Conexión no iniciada');
-    const sent = await this.socket.sendMessage(chatId, { text });
-    return sent?.key.id ?? '';
+    // El id se genera antes de enviar para reconocer el eco del propio envío y no confundirlo
+    // con un mensaje escrito a mano desde el teléfono.
+    const id = generateMessageIDV2(this.socket.user?.id);
+    this.rememberOwn(id);
+    const sent = await this.socket.sendMessage(chatId, { text }, { messageId: id });
+    return sent?.key.id ?? id;
+  }
+
+  private rememberOwn(id: string): void {
+    this.ownSent.add(id);
+    if (this.ownSent.size > MAX_OWN_SENT) {
+      const oldest = this.ownSent.values().next().value;
+      if (oldest !== undefined) this.ownSent.delete(oldest);
+    }
   }
 
   async rejectCall(call: IncomingCall): Promise<void> {
@@ -149,9 +173,10 @@ export class BaileysAdapter implements WhatsAppAdapter {
           'diagnóstico: messages.upsert',
         );
       }
-      if (type !== 'notify') return;
       for (const raw of messages) {
-        const msg = this.toIncoming(raw);
+        const id = raw.key.id;
+        if (raw.key.fromMe && id && this.ownSent.delete(id)) continue; // eco de un envío del bot
+        const msg = this.toIncoming(raw, type === 'append');
         if (msg) void this.emitter.emit('message', msg);
       }
     });
@@ -167,6 +192,7 @@ export class BaileysAdapter implements WhatsAppAdapter {
           connectionId: this.connectionId,
           id: c.id,
           from: c.from,
+          contact: mergeRefs(parseJid(c.from), parseJid(c.callerPn)),
           isVideo: Boolean(c.isVideo),
           isGroup: Boolean(c.isGroup),
           date: c.date,
@@ -187,11 +213,13 @@ export class BaileysAdapter implements WhatsAppAdapter {
     }, delay);
   }
 
-  private toIncoming(raw: WAMessage): IncomingMessage | null {
+  private toIncoming(raw: WAMessage, offline: boolean): IncomingMessage | null {
     const chatId = raw.key.remoteJid;
     const id = raw.key.id;
     const content = normalizeMessageContent(raw.message);
     if (!chatId || !id || !content) return null;
+    const contact = mergeRefs(parseJid(chatId), parseJid(raw.key.remoteJidAlt));
+    if (!hasIdentity(contact)) return null; // grupos, canales, estados
     const kind = getContentType(content);
     if (!kind || IGNORED_CONTENT.has(kind)) return null;
 
@@ -232,6 +260,9 @@ export class BaileysAdapter implements WhatsAppAdapter {
       id,
       chatId,
       ...(raw.key.remoteJidAlt ? { chatIdAlt: raw.key.remoteJidAlt } : {}),
+      contact,
+      isSelfChat: sameContact(contact, this.self()),
+      offline,
       fromMe: Boolean(raw.key.fromMe),
       type,
       ...(text ? { text } : {}),

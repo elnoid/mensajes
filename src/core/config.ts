@@ -5,13 +5,11 @@ import { z } from 'zod';
 const EnvSchema = z.object({
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   DATA_DIR: z.string().min(1).default('./data'),
-  CALL_REJECT_MESSAGE: z.string().default(''),
 });
 
 export type Config = {
   logLevel: z.infer<typeof EnvSchema>['LOG_LEVEL'];
   dataDir: string;
-  callRejectMessage: string | null;
 };
 
 /** Identificador de conexión: minúsculas, dígitos, guion y guion bajo (se usa en rutas de disco). */
@@ -27,7 +25,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, envFile = '.env
   return {
     logLevel: parsed.LOG_LEVEL,
     dataDir: path.resolve(parsed.DATA_DIR),
-    callRejectMessage: parsed.CALL_REJECT_MESSAGE.trim() || null,
   };
 }
 

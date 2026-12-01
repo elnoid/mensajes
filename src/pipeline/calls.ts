@@ -1,21 +1,33 @@
-import type { Logger } from '../core/logger.js';
-import type { WhatsAppAdapter } from '../whatsapp/adapter.js';
+import { getConnection } from '../db/repos/connections.js';
+import { upsertContact } from '../db/repos/contacts.js';
+import { insertMessage } from '../db/repos/messages.js';
+import type { IncomingCall } from '../whatsapp/adapter.js';
+import { hasIdentity } from '../whatsapp/jid.js';
+import type { ConnectionRuntime } from './runtime.js';
+import { sendToContact } from './sender.js';
 
-export type CallRejectOptions = {
-  /** Texto enviado al chat tras rechazar (null = no enviar). */
-  message: string | null;
-};
+/**
+ * Rechaza toda llamada entrante (voz o video), la registra en `messages` con type = 'call'
+ * y, si la conexión tiene `call_reject_message`, lo envía por chat.
+ */
+export async function handleCall(rt: ConnectionRuntime, call: IncomingCall): Promise<void> {
+  await rt.adapter.rejectCall(call);
+  rt.log.info({ connectionId: rt.connectionId, isVideo: call.isVideo }, 'llamada rechazada');
+  if (call.isGroup || !hasIdentity(call.contact)) return;
 
-/** Rechaza toda llamada entrante (voz o video). El registro en base de datos llega en la iteración 2. */
-export function attachCallRejection(adapter: WhatsAppAdapter, opts: CallRejectOptions, log: Logger): void {
-  adapter.on('call', async (call) => {
-    await adapter.rejectCall(call);
-    log.info(
-      { connectionId: call.connectionId, from: call.from, isVideo: call.isVideo },
-      'llamada rechazada',
-    );
-    if (opts.message && !call.isGroup) {
-      await adapter.sendText(call.from, opts.message);
-    }
+  const contact = upsertContact(rt.db, rt.connectionId, call.contact);
+  const inserted = insertMessage(rt.db, {
+    connectionId: rt.connectionId,
+    contactId: contact.id,
+    waMessageId: `call:${call.id}`,
+    direction: 'in',
+    type: 'call',
+    body: call.isVideo ? 'videollamada' : 'llamada de voz',
+    sentBy: 'contact',
+    waTimestamp: call.date,
   });
+  if (!inserted) return;
+
+  const message = getConnection(rt.db, rt.connectionId)?.call_reject_message;
+  if (message) await sendToContact(rt, contact, message, 'system');
 }
