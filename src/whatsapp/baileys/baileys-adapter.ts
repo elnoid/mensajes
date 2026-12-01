@@ -2,6 +2,7 @@ import { chmod, mkdir } from 'node:fs/promises';
 import {
   Browsers,
   DisconnectReason,
+  downloadMediaMessage,
   fetchLatestBaileysVersion,
   generateMessageIDV2,
   getContentType,
@@ -41,6 +42,8 @@ const IGNORED_CONTENT = new Set([
 const MAX_BACKOFF_MS = 60_000;
 /** Ids de mensajes enviados por el bot que aún esperan su eco en messages.upsert. */
 const MAX_OWN_SENT = 2000;
+/** Mensajes con imagen o documento que se guardan para poder descargarlos (comprobantes). */
+const MAX_MEDIA = 300;
 
 export type BaileysAdapterOptions = {
   connectionId: string;
@@ -57,6 +60,7 @@ export class BaileysAdapter implements WhatsAppAdapter {
   private attempts = 0;
   private reconnectTimer: NodeJS.Timeout | null = null;
   private readonly ownSent = new Set<string>();
+  private readonly mediaById = new Map<string, WAMessage>();
 
   constructor(private readonly opts: BaileysAdapterOptions) {
     this.connectionId = opts.connectionId;
@@ -135,6 +139,31 @@ export class BaileysAdapter implements WhatsAppAdapter {
     if (this.ownSent.size > MAX_OWN_SENT) {
       const oldest = this.ownSent.values().next().value;
       if (oldest !== undefined) this.ownSent.delete(oldest);
+    }
+  }
+
+  async downloadMedia(msg: IncomingMessage): Promise<Buffer | null> {
+    const raw = this.mediaById.get(msg.id);
+    if (!raw) return null;
+    try {
+      const socket = this.socket;
+      return await downloadMediaMessage(
+        raw,
+        'buffer',
+        {},
+        socket ? { logger: this.log.child({ lib: 'baileys' }, { level: 'warn' }), reuploadRequest: socket.updateMediaMessage } : undefined,
+      );
+    } catch (err) {
+      this.log.warn({ err, id: msg.id }, 'no se pudo descargar el archivo recibido');
+      return null;
+    }
+  }
+
+  private rememberMedia(id: string, raw: WAMessage): void {
+    this.mediaById.set(id, raw);
+    if (this.mediaById.size > MAX_MEDIA) {
+      const oldest = this.mediaById.keys().next().value;
+      if (oldest !== undefined) this.mediaById.delete(oldest);
     }
   }
 
@@ -258,6 +287,8 @@ export class BaileysAdapter implements WhatsAppAdapter {
 
     let type: MessageType = 'other';
     let text: string | undefined;
+    let mimetype: string | undefined;
+    let fileName: string | undefined;
     switch (kind) {
       case 'conversation':
         type = 'text';
@@ -270,11 +301,17 @@ export class BaileysAdapter implements WhatsAppAdapter {
       case 'imageMessage':
         type = 'image';
         text = content.imageMessage?.caption ?? undefined;
+        mimetype = content.imageMessage?.mimetype ?? 'image/jpeg';
         break;
       case 'documentMessage':
-      case 'documentWithCaptionMessage':
+      case 'documentWithCaptionMessage': {
         type = 'document';
+        const doc = content.documentMessage ?? content.documentWithCaptionMessage?.message?.documentMessage;
+        mimetype = doc?.mimetype ?? undefined;
+        fileName = doc?.fileName ?? undefined;
+        text = doc?.caption ?? undefined;
         break;
+      }
       case 'audioMessage':
         type = 'audio';
         break;
@@ -287,6 +324,7 @@ export class BaileysAdapter implements WhatsAppAdapter {
         break;
     }
 
+    if (type === 'image' || type === 'document') this.rememberMedia(id, raw);
     const ts = Number(raw.messageTimestamp ?? 0);
     return {
       connectionId: this.connectionId,
@@ -299,6 +337,8 @@ export class BaileysAdapter implements WhatsAppAdapter {
       fromMe: Boolean(raw.key.fromMe),
       type,
       ...(text ? { text } : {}),
+      ...(mimetype ? { mimetype } : {}),
+      ...(fileName ? { fileName } : {}),
       ...(raw.pushName ? { pushName: raw.pushName } : {}),
       timestamp: ts > 0 ? new Date(ts * 1000) : new Date(),
     };

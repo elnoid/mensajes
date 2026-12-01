@@ -27,6 +27,10 @@ export type IncomingMessage = {
   fromMe: boolean;
   type: MessageType;
   text?: string;
+  /** Tipo de archivo de imágenes y documentos (p. ej. image/jpeg, application/pdf). */
+  mimetype?: string;
+  /** Nombre visible de un documento. */
+  fileName?: string;
   pushName?: string;
   timestamp: Date;
 };
@@ -75,6 +79,8 @@ export interface WhatsAppAdapter {
   /** Muestra "escribiendo…"/"grabando audio…" en el chat. Los errores no deben cortar el flujo. */
   sendPresence(chatId: string, presence: ChatPresence): Promise<void>;
   rejectCall(call: IncomingCall): Promise<void>;
+  /** Descarga la imagen o documento de un mensaje recibido hace poco (null si no se puede). */
+  downloadMedia(msg: IncomingMessage): Promise<Buffer | null>;
   on<E extends keyof AdapterEvents>(event: E, handler: Handler<AdapterEvents[E]>): void;
 }
 

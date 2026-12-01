@@ -1,3 +1,4 @@
+import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { AiServices, ChatLine, Intent } from '../ai/types.js';
 import { localDayAt } from '../core/time.js';
@@ -6,7 +7,8 @@ import { getChatState, isPaused } from '../db/repos/chat-state.js';
 import { getConnection, setQuietHours } from '../db/repos/connections.js';
 import { type ContactRow, getContact, toRef } from '../db/repos/contacts.js';
 import { logFlowEvent } from '../db/repos/events.js';
-import { listMessages, type MessageRow } from '../db/repos/messages.js';
+import { listMessages, type MessageRow, setMessageMediaPath } from '../db/repos/messages.js';
+import { findOperationUsedByOther, insertPayment } from '../db/repos/payments.js';
 import { type FlowRow, getActiveFlow, getFlow, upsertFlowVersion } from '../db/repos/flows.js';
 import {
   cancelJob,
@@ -139,7 +141,7 @@ export class FlowEngine {
         return this.continueAfterReply(run, def, contact);
       case 'waiting_payment':
       case 'asking_when': {
-        if (msg.type === 'image') return this.handleReceipt(run, def, contact, msg);
+        if (isReceiptCandidate(msg)) return this.handleReceipt(run, def, contact, msg);
         if (!msg.text) return 'stored';
         const intent = await this.opts.ai.intents.classify({
           connectionId: this.rt.connectionId,
@@ -290,24 +292,49 @@ export class FlowEngine {
   ): Promise<MessageOutcome> {
     if (!def.receipt) return 'stored';
     const { db, connectionId } = this.rt;
-    const verdict = await this.opts.ai.receipts.read({
+    const media = await this.saveIncomingMedia(contact, msg);
+    let verdict = await this.opts.ai.receipts.read({
       connectionId,
       contactId: contact.id,
       messageId: msg.id,
       ...(msg.text ? { caption: msg.text } : {}),
+      ...(media ? { media } : {}),
       account: this.opts.setup.variables.banco ?? '',
     });
+    // Un comprobante ya usado por otra clienta no vale dos veces.
+    const op = verdict.operationNumber?.trim();
+    if (verdict.status === 'valid' && op && findOperationUsedByOther(db, connectionId, op, contact.id)) {
+      verdict = { ...verdict, status: 'doubtful', reason: `número de operación ${op} ya usado por otra clienta` };
+    }
     const now = this.rt.now();
     const receipt = def.receipt;
+    const payment = {
+      connectionId,
+      contactId: contact.id,
+      flowRunId: run.id,
+      waMessageId: msg.id,
+      amount: verdict.amount ?? null,
+      recipientRut: verdict.data?.recipientRut ?? null,
+      recipientName: verdict.data?.recipientName ?? null,
+      bank: verdict.data?.recipientBank ?? null,
+      operationNumber: op || null,
+      receiptDate: verdict.data?.date ?? null,
+      recipientMatch: verdict.recipientMatch ?? null,
+      status: verdict.status,
+      reason: verdict.reason ?? null,
+      raw: verdict.data,
+      at: now,
+    };
 
     if (verdict.status === 'valid') {
       const hint = db.transaction((): PresenceHint | false => {
+        insertPayment(db, payment);
         const current = getRun(db, connectionId, run.id);
         if (!current || !isActiveStatus(current.status) || current.status === 'running') return false;
         cancelRunJobs(db, connectionId, run.id, now);
         if (receipt.valid.tag) addTag(db, connectionId, contact.id, receipt.valid.tag, now);
         updateRun(db, connectionId, run.id, { status: 'running', sequence: receipt.valid.sequence, step: null });
-        this.event(run, null, 'receipt_valid', verdict);
+        this.event(run, null, 'receipt_valid', { amount: verdict.amount, match: verdict.recipientMatch });
         return this.advance(run, def, contact, receipt.valid.sequence, 0);
       })();
       if (hint === false) return 'stored';
@@ -317,19 +344,47 @@ export class FlowEngine {
 
     if (verdict.status === 'doubtful') {
       db.transaction(() => {
+        insertPayment(db, payment);
         if (receipt.doubtful.tag) addTag(db, connectionId, contact.id, receipt.doubtful.tag, now);
         // Ya mandó algo parecido a un comprobante: no se le insiste con el seguimiento.
         cancelRunJobs(db, connectionId, run.id, now, ['followup']);
-        this.event(run, null, 'receipt_doubtful', verdict);
+        this.event(run, null, 'receipt_doubtful', { reason: verdict.reason, amount: verdict.amount });
       })();
       if (receipt.doubtful.notify_self) {
-        await this.notifySelf(`⚠️ Comprobante por revisar: ${describeContact(contact)}`);
+        const lines = [`⚠️ Comprobante por revisar: ${describeContact(contact)}`];
+        if (verdict.reason) lines.push(`Motivo: ${verdict.reason}`);
+        if (verdict.amount) lines.push(`Monto: ${formatClp(verdict.amount)}`);
+        await this.notifySelf(lines.join('\n'));
       }
       return 'receipt_doubtful';
     }
 
-    this.event(run, null, 'receipt_not_receipt', verdict);
+    insertPayment(db, payment);
+    this.event(run, null, 'receipt_not_receipt');
     return 'receipt_not_receipt';
+  }
+
+  /** Descarga una imagen o PDF recibido, lo guarda en data/media/<id>/recibidos/ y lo anota en messages. */
+  private async saveIncomingMedia(
+    contact: ContactRow,
+    msg: IncomingMessage,
+  ): Promise<{ data: Buffer; mimetype: string } | null> {
+    const data = await this.rt.adapter.downloadMedia(msg).catch(() => null);
+    if (!data) return null;
+    const mimetype = msg.mimetype ?? (msg.type === 'image' ? 'image/jpeg' : 'application/octet-stream');
+    const dir = this.opts.setup.mediaDir;
+    if (dir) {
+      try {
+        const folder = path.join(dir, 'recibidos');
+        await mkdir(folder, { recursive: true });
+        const file = path.join(folder, `${msg.id.replace(/[^A-Za-z0-9_-]/g, '_')}.${extensionFor(mimetype)}`);
+        await writeFile(file, data);
+        setMessageMediaPath(this.rt.db, this.rt.connectionId, msg.id, file);
+      } catch (err) {
+        this.rt.log.warn({ err, contactId: contact.id }, 'no se pudo guardar el archivo recibido');
+      }
+    }
+    return { data, mimetype };
   }
 
   // ───────────────────────────── jobs ─────────────────────────────
@@ -670,4 +725,26 @@ export function describeMessage(m: MessageRow): string {
     default:
       return `[${m.type}]`;
   }
+}
+
+/** Imagen, o documento PDF: lo que puede ser un comprobante. */
+export function isReceiptCandidate(msg: IncomingMessage): boolean {
+  return msg.type === 'image' || (msg.type === 'document' && (msg.mimetype ?? '').includes('pdf'));
+}
+
+const EXTENSIONS: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+  'application/pdf': 'pdf',
+};
+
+function extensionFor(mimetype: string): string {
+  return EXTENSIONS[mimetype.split(';')[0]!.trim().toLowerCase()] ?? 'bin';
+}
+
+/** 15000 → "$15.000". */
+export function formatClp(amount: number): string {
+  return `$${Math.round(amount).toLocaleString('es-CL')}`;
 }

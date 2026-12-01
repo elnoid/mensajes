@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -9,6 +9,7 @@ import { findContactByPhone } from '../../src/db/repos/contacts.js';
 import { listFlowEvents } from '../../src/db/repos/events.js';
 import { listJobs } from '../../src/db/repos/jobs.js';
 import { listMessages } from '../../src/db/repos/messages.js';
+import { listPayments } from '../../src/db/repos/payments.js';
 import { getActiveRun, listRuns } from '../../src/db/repos/runs.js';
 import { listContactTags } from '../../src/db/repos/tags.js';
 import { renderText } from '../../src/flows/schema.js';
@@ -312,8 +313,46 @@ describe('flujo de costura: comprobantes', () => {
     await t.advance(60 * MIN);
     expect(t.labels()).toEqual(SECUENCIA_INICIAL);
     expect(listContactTags(t.db, 'ventas', t.contacto().id)).toEqual(['revisar']);
-    expect(t.alYo().map((m) => m.text)).toEqual(['⚠️ Comprobante por revisar: Ana (+56 9 1111 1111)']);
+    expect(t.alYo().map((m) => m.text)).toEqual(['⚠️ Comprobante por revisar: Ana (+56 9 1111 1111)\nMotivo: destinatario distinto']);
     expect(t.run().status).toBe('waiting_payment');
+  });
+
+  it('comprobante en PDF: se guarda el archivo, se registra el pago y se envía "Si paga"', async () => {
+    const t = await iniciar();
+    await hastaUrgencia(t);
+    t.ai.receipts.next.push({ status: 'valid', amount: 7000, operationNumber: 'OP-1', recipientMatch: 'rut' });
+    const pdf = await t.a.simulateMessage({
+      contact: CLIENTA, type: 'document', mimetype: 'application/pdf', fileName: 'comprobante.pdf', media: Buffer.from('%PDF-1.4'),
+    });
+    await t.advance(MIN);
+    expect(t.labels().slice(SECUENCIA_INICIAL.length)).toEqual(SI_PAGA);
+    expect(t.ai.receipts.calls[0]).toMatchObject({ media: { mimetype: 'application/pdf' }, account: BANCO_PRUEBA });
+    const guardado = listMessages(t.db, 'ventas', t.contacto().id).find((m) => m.wa_message_id === pdf.id)!;
+    expect(guardado.media_path).toMatch(/recibidos[/\\].+\.pdf$/);
+    expect(readFileSync(guardado.media_path!, 'utf8')).toBe('%PDF-1.4');
+    expect(listPayments(t.db, 'ventas')).toEqual([
+      expect.objectContaining({ amount: 7000, operation_number: 'OP-1', status: 'valid', recipient_match: 'rut' }),
+    ]);
+  });
+
+  it('un comprobante con el número de operación de otra clienta queda dudoso', async () => {
+    const t = await iniciar();
+    await hastaUrgencia(t);
+    t.ai.receipts.next.push({ status: 'valid', amount: 5000, operationNumber: '555' });
+    await t.imagen();
+    await t.advance(MIN);
+
+    await t.clienta('quiero coser', CLIENTA2);
+    await t.advance(80 * S);
+    t.ai.receipts.next.push({ status: 'valid', amount: 5000, operationNumber: '555' });
+    await t.imagen(CLIENTA2);
+    await t.advance(MIN);
+    const bea = findContactByPhone(t.db, 'ventas', CLIENTA2.phone)!;
+    expect(listContactTags(t.db, 'ventas', bea.id)).toEqual(['revisar']);
+    expect(t.alYo().at(-1)!.text).toBe(
+      '⚠️ Comprobante por revisar: Bea (+56 9 2222 2222)\nMotivo: número de operación 555 ya usado por otra clienta\nMonto: $5.000',
+    );
+    expect(listPayments(t.db, 'ventas').map((p) => p.status)).toEqual(['valid', 'doubtful']);
   });
 
   it('una imagen antes de los datos de transferencia solo se guarda', async () => {

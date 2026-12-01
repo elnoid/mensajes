@@ -63,3 +63,11 @@ export function listMessages(db: DB, connectionId: string, contactId?: number): 
     .prepare('SELECT * FROM messages WHERE connection_id = ? AND contact_id = ? ORDER BY wa_timestamp, id')
     .all(connectionId, contactId) as MessageRow[];
 }
+
+export function setMessageMediaPath(db: DB, connectionId: string, waMessageId: string, mediaPath: string): void {
+  db.prepare('UPDATE messages SET media_path = ? WHERE connection_id = ? AND wa_message_id = ?').run(
+    mediaPath,
+    connectionId,
+    waMessageId,
+  );
+}

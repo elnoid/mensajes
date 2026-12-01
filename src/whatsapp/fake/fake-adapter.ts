@@ -28,13 +28,18 @@ export type SentMessage = {
 
 export type PresenceUpdate = { chatId: string; presence: ChatPresence; at: Date };
 
-type SimulatedMessage = Partial<Omit<IncomingMessage, 'isSelfChat'>> & { contact: ContactRef };
+type SimulatedMessage = Partial<Omit<IncomingMessage, 'isSelfChat'>> & {
+  contact: ContactRef;
+  /** Contenido del archivo (imagen o PDF) que devolverá downloadMedia. */
+  media?: Buffer;
+};
 type SimulatedCall = Partial<IncomingCall> & { contact: ContactRef };
 
 /** Adaptador en memoria para tests: simula mensajes y llamadas entrantes y registra lo enviado. */
 export class FakeAdapter implements WhatsAppAdapter {
   readonly sent: SentMessage[] = [];
   readonly presences: PresenceUpdate[] = [];
+  private readonly media = new Map<string, Buffer>();
   /** Si se asigna, los envíos fallan con este error (para probar reintentos). */
   failNextSends = 0;
   readonly rejectedCalls: IncomingCall[] = [];
@@ -93,12 +98,17 @@ export class FakeAdapter implements WhatsAppAdapter {
     return id;
   }
 
+  async downloadMedia(msg: IncomingMessage): Promise<Buffer | null> {
+    return this.media.get(msg.id) ?? null;
+  }
+
   async rejectCall(call: IncomingCall): Promise<void> {
     this.rejectedCalls.push(call);
   }
 
   /** Simula un mensaje. Devuelve el mensaje emitido (útil para reenviarlo y probar duplicados). */
-  async simulateMessage(partial: SimulatedMessage): Promise<IncomingMessage> {
+  async simulateMessage(simulated: SimulatedMessage): Promise<IncomingMessage> {
+    const { media, ...partial } = simulated;
     const msg: IncomingMessage = {
       connectionId: this.connectionId,
       id: `fake-in-${++globalSeq}`,
@@ -110,6 +120,7 @@ export class FakeAdapter implements WhatsAppAdapter {
       ...partial,
       isSelfChat: sameContact(partial.contact, this.selfRef),
     };
+    if (media) this.media.set(msg.id, media);
     await this.emitter.emit('message', msg);
     return msg;
   }
