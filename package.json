@@ -15,7 +15,8 @@
     "test": "vitest run",
     "check": "npm run lint && npm run typecheck && npm test",
     "db:resumen": "tsx src/scripts/db-resumen.ts",
-    "conexion:preparar": "tsx src/scripts/preparar-conexion.ts"
+    "conexion:preparar": "tsx src/scripts/preparar-conexion.ts",
+    "ai:eval": "tsx src/scripts/ai-eval.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.10.0",
