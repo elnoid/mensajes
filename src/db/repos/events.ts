@@ -1,0 +1,38 @@
+import { type DB, nowIso } from '../database.js';
+
+export type FlowEventRow = {
+  id: number;
+  connection_id: string;
+  contact_id: number | null;
+  flow_run_id: number | null;
+  step_id: string | null;
+  event: string;
+  detail_json: string | null;
+  created_at: string;
+};
+
+export function logFlowEvent(
+  db: DB,
+  e: { connectionId: string; contactId?: number | null; runId?: number | null; stepId?: string | null; event: string; detail?: unknown; at: Date },
+): void {
+  db.prepare(
+    `INSERT INTO flow_events (connection_id, contact_id, flow_run_id, step_id, event, detail_json, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    e.connectionId,
+    e.contactId ?? null,
+    e.runId ?? null,
+    e.stepId ?? null,
+    e.event,
+    e.detail === undefined ? null : JSON.stringify(e.detail),
+    nowIso(e.at),
+  );
+}
+
+export function listFlowEvents(db: DB, connectionId: string, runId?: number): FlowEventRow[] {
+  return db
+    .prepare(
+      'SELECT * FROM flow_events WHERE connection_id = ? AND (? IS NULL OR flow_run_id = ?) ORDER BY id',
+    )
+    .all(connectionId, runId ?? null, runId ?? null) as FlowEventRow[];
+}

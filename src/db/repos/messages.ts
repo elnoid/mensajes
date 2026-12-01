@@ -10,6 +10,7 @@ export type NewMessage = {
   direction: 'in' | 'out';
   type: MessageType | 'call';
   body?: string | null;
+  mediaPath?: string | null;
   sentBy: SentBy;
   offline?: boolean;
   waTimestamp: Date;
@@ -23,6 +24,7 @@ export type MessageRow = {
   direction: 'in' | 'out';
   type: string;
   body: string | null;
+  media_path: string | null;
   sent_by: SentBy;
   offline: number;
   wa_timestamp: string;
@@ -33,8 +35,8 @@ export function insertMessage(db: DB, m: NewMessage): boolean {
   const info = db
     .prepare(
       `INSERT OR IGNORE INTO messages
-       (connection_id, contact_id, wa_message_id, direction, type, body, sent_by, offline, wa_timestamp)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (connection_id, contact_id, wa_message_id, direction, type, body, media_path, sent_by, offline, wa_timestamp)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       m.connectionId,
@@ -43,6 +45,7 @@ export function insertMessage(db: DB, m: NewMessage): boolean {
       m.direction,
       m.type,
       m.body ?? null,
+      m.mediaPath ?? null,
       m.sentBy,
       m.offline ? 1 : 0,
       nowIso(m.waTimestamp),

@@ -13,6 +13,8 @@ export type ConnectionRow = {
   call_reject_message: string | null;
   pause_default_min: number;
   late_grace_min: number;
+  quiet_start: string | null;
+  quiet_end: string | null;
   timezone: string;
 };
 
@@ -51,6 +53,16 @@ export function touchConnectionOnline(db: DB, id: string, at: Date): void {
 export function setCallRejectMessage(db: DB, id: string, message: string | null): void {
   db.prepare('UPDATE connections SET call_reject_message = ?, updated_at = ? WHERE id = ?').run(
     message?.trim() || null,
+    nowIso(),
+    id,
+  );
+}
+
+/** Horario de silencio ("HH:MM"), o null en ambos para desactivarlo. */
+export function setQuietHours(db: DB, id: string, start: string | null, end: string | null): void {
+  db.prepare('UPDATE connections SET quiet_start = ?, quiet_end = ?, updated_at = ? WHERE id = ?').run(
+    start,
+    end,
     nowIso(),
     id,
   );

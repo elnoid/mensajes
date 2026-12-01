@@ -58,4 +58,101 @@ export const migrations: string[] = [
   );
   CREATE INDEX messages_contact ON messages(connection_id, contact_id, wa_timestamp);
   `,
+
+  // 2: motor de flujo (flujos versionados, ejecuciones, jobs, eventos, estado del chat, etiquetas, comandos)
+  `
+  CREATE TABLE flows (
+    id              INTEGER PRIMARY KEY,
+    connection_id   TEXT NOT NULL REFERENCES connections(id),
+    name            TEXT NOT NULL,
+    version         INTEGER NOT NULL,
+    definition_json TEXT NOT NULL,
+    hash            TEXT NOT NULL,
+    active          INTEGER NOT NULL DEFAULT 1,
+    created_at      TEXT NOT NULL DEFAULT ${NOW},
+    UNIQUE (connection_id, name, version)
+  );
+
+  CREATE TABLE flow_runs (
+    id            INTEGER PRIMARY KEY,
+    connection_id TEXT NOT NULL REFERENCES connections(id),
+    contact_id    INTEGER NOT NULL REFERENCES contacts(id),
+    flow_id       INTEGER NOT NULL REFERENCES flows(id),
+    flow_version  INTEGER NOT NULL,
+    current_sequence TEXT,
+    current_step  TEXT,
+    status        TEXT NOT NULL CHECK (status IN
+                    ('running', 'waiting_reply', 'waiting_payment', 'asking_when',
+                     'paid', 'lost', 'completed', 'cancelled')),
+    end_reason    TEXT,
+    started_at    TEXT NOT NULL DEFAULT ${NOW},
+    ended_at      TEXT
+  );
+  CREATE UNIQUE INDEX flow_runs_active ON flow_runs(connection_id, contact_id)
+    WHERE status IN ('running', 'waiting_reply', 'waiting_payment', 'asking_when');
+
+  CREATE TABLE scheduled_jobs (
+    id            INTEGER PRIMARY KEY,
+    connection_id TEXT NOT NULL REFERENCES connections(id),
+    contact_id    INTEGER NOT NULL REFERENCES contacts(id),
+    flow_run_id   INTEGER REFERENCES flow_runs(id),
+    kind          TEXT NOT NULL CHECK (kind IN ('step', 'wait_timeout', 'followup', 'reminder')),
+    step_id       TEXT,
+    run_at        TEXT NOT NULL,
+    quiet_policy  TEXT NOT NULL CHECK (quiet_policy IN ('always', 'defer', 'exact')),
+    payload_json  TEXT NOT NULL DEFAULT '{}',
+    status        TEXT NOT NULL DEFAULT 'pending' CHECK (status IN
+                    ('pending', 'running', 'done', 'cancelled', 'discarded', 'expired', 'failed')),
+    attempts      INTEGER NOT NULL DEFAULT 0,
+    last_error    TEXT,
+    dedupe_key    TEXT NOT NULL,
+    created_at    TEXT NOT NULL DEFAULT ${NOW},
+    updated_at    TEXT NOT NULL DEFAULT ${NOW},
+    UNIQUE (connection_id, dedupe_key)
+  );
+  CREATE INDEX scheduled_jobs_due ON scheduled_jobs(status, run_at);
+
+  CREATE TABLE flow_events (
+    id            INTEGER PRIMARY KEY,
+    connection_id TEXT NOT NULL REFERENCES connections(id),
+    contact_id    INTEGER REFERENCES contacts(id),
+    flow_run_id   INTEGER REFERENCES flow_runs(id),
+    step_id       TEXT,
+    event         TEXT NOT NULL,
+    detail_json   TEXT,
+    created_at    TEXT NOT NULL DEFAULT ${NOW}
+  );
+  CREATE INDEX flow_events_run ON flow_events(connection_id, flow_run_id);
+
+  CREATE TABLE chat_state (
+    connection_id TEXT NOT NULL REFERENCES connections(id),
+    contact_id    INTEGER NOT NULL REFERENCES contacts(id),
+    paused_until  TEXT,
+    paused_by     TEXT,
+    updated_at    TEXT NOT NULL DEFAULT ${NOW},
+    PRIMARY KEY (connection_id, contact_id)
+  );
+
+  CREATE TABLE tags (
+    id            INTEGER PRIMARY KEY,
+    connection_id TEXT NOT NULL REFERENCES connections(id),
+    name          TEXT NOT NULL,
+    UNIQUE (connection_id, name)
+  );
+
+  CREATE TABLE contact_tags (
+    connection_id TEXT NOT NULL REFERENCES connections(id),
+    contact_id    INTEGER NOT NULL REFERENCES contacts(id),
+    tag_id        INTEGER NOT NULL REFERENCES tags(id),
+    created_at    TEXT NOT NULL DEFAULT ${NOW},
+    PRIMARY KEY (connection_id, contact_id, tag_id)
+  );
+
+  CREATE TABLE pending_commands (
+    connection_id TEXT PRIMARY KEY REFERENCES connections(id),
+    command       TEXT NOT NULL,
+    options_json  TEXT NOT NULL,
+    expires_at    TEXT NOT NULL
+  );
+  `,
 ];
