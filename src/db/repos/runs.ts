@@ -99,3 +99,10 @@ export function endRun(
     .run(status, reason, nowIso(at), connectionId, id);
   return info.changes > 0;
 }
+
+/** Última ejecución del contacto (activa o terminada). */
+export function lastRun(db: DB, connectionId: string, contactId: number): FlowRunRow | undefined {
+  return db
+    .prepare('SELECT * FROM flow_runs WHERE connection_id = ? AND contact_id = ? ORDER BY id DESC LIMIT 1')
+    .get(connectionId, contactId) as FlowRunRow | undefined;
+}

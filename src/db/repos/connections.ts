@@ -67,3 +67,13 @@ export function setQuietHours(db: DB, id: string, start: string | null, end: str
     id,
   );
 }
+
+/** Registra si la conexión usa IA y con qué prompt (el texto vive en prompts/<nombre>.md). */
+export function setConnectionAi(db: DB, id: string, promptName: string | null): void {
+  db.prepare('UPDATE connections SET ai_enabled = ?, ai_prompt = ?, updated_at = ? WHERE id = ?').run(
+    promptName ? 1 : 0,
+    promptName,
+    nowIso(),
+    id,
+  );
+}

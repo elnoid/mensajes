@@ -26,6 +26,8 @@ export type ManagerOptions = {
   /** Flujos y configuración local validados de cada conexión. Sin esto, ninguna corre flujos. */
   setup?: (connectionId: string) => ConnectionSetup;
   ai?: AiServices;
+  /** IA por conexión (p. ej. Claude solo donde config.json tiene "ia"). Si no, se usa `ai`. */
+  aiFor?: (connectionId: string, setup: ConnectionSetup) => AiServices;
   clock?: Clock;
   /** Azar para las pausas humanizadas (inyectable en tests). */
   random?: () => number;
@@ -90,12 +92,13 @@ export class ConnectionManager {
       variables: {},
       mediaDir: '',
       configured: false,
+      ai: null,
     };
     const timeScale = this.opts.timeScale ?? 1;
     const engine = new FlowEngine({
       rt,
       setup,
-      ai: this.ai,
+      ai: this.opts.aiFor?.(connectionId, setup) ?? this.ai,
       timeScale,
       ...(this.opts.random ? { random: this.opts.random } : {}),
       canRun: () => this.running.get(connectionId)?.status === 'open',

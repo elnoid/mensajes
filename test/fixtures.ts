@@ -17,7 +17,7 @@ export function costuraFlow() {
  */
 export function makeDataDir(
   connectionIds: string[],
-  opts: { silencio?: string | null; skipFile?: string; skipBanco?: boolean } = {},
+  opts: { silencio?: string | null; skipFile?: string; skipBanco?: boolean; ia?: { prompt?: string; limite_diario?: number } } = {},
 ): { dataDir: string; cleanup: () => void } {
   const dataDir = mkdtempSync(path.join(tmpdir(), 'mensajes-data-'));
   const files = mediaFiles(costuraFlow().definition);
@@ -26,6 +26,7 @@ export function makeDataDir(
     mkdirSync(conf, { recursive: true });
     const config: Record<string, unknown> = { flujos: ['costura'] };
     if (opts.silencio !== undefined) config.silencio = opts.silencio;
+    if (opts.ia) config.ia = { prompt: 'costura', ...opts.ia };
     writeFileSync(path.join(conf, 'config.json'), JSON.stringify(config));
     if (!opts.skipBanco) writeFileSync(path.join(conf, 'banco.txt'), `\uFEFF${BANCO_PRUEBA.replace(/\n/g, '\r\n')}\r\n`);
     const media = path.join(dataDir, 'media', id);

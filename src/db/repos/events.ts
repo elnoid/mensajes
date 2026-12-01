@@ -36,3 +36,15 @@ export function listFlowEvents(db: DB, connectionId: string, runId?: number): Fl
     )
     .all(connectionId, runId ?? null, runId ?? null) as FlowEventRow[];
 }
+
+/** true si hubo un evento de ese tipo desde `since` (opcionalmente de un contacto). */
+export function lastEventSince(db: DB, connectionId: string, event: string, since: Date, contactId?: number): boolean {
+  return Boolean(
+    db
+      .prepare(
+        `SELECT 1 FROM flow_events WHERE connection_id = ? AND event = ? AND created_at >= ?
+         AND (? IS NULL OR contact_id = ?) LIMIT 1`,
+      )
+      .get(connectionId, event, nowIso(since), contactId ?? null, contactId ?? null),
+  );
+}

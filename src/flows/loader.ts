@@ -23,7 +23,17 @@ const LocalConfigSchema = z.strictObject({
     .refine((s) => s.split('-').every((p) => HHMM.test(p)), 'hora inválida')
     .nullable()
     .optional(),
+  /** IA de la conexión: prompt (prompts/<nombre>.md) y límite de respuestas por clienta cada 24 h. */
+  ia: z
+    .strictObject({
+      prompt: z.string().regex(/^[a-z0-9_-]+$/),
+      limite_diario: z.number().int().min(1).max(500).default(20),
+    })
+    .optional(),
 });
+
+/** IA activa en una conexión. */
+export type ConnectionAi = { promptName: string; prompt: string; dailyLimit: number };
 
 export type LoadedFlow = {
   definition: FlowDefinition;
@@ -41,6 +51,8 @@ export type ConnectionSetup = {
   mediaDir: string;
   /** Hay config.json para esta conexión. */
   configured: boolean;
+  /** null: la conexión no usa IA (intenciones por palabras clave y sin respuestas). */
+  ai: ConnectionAi | null;
 };
 
 export class FlowConfigError extends Error {
@@ -53,7 +65,7 @@ export class FlowConfigError extends Error {
   }
 }
 
-export type LoaderPaths = { flowsDir: string; dataDir: string };
+export type LoaderPaths = { flowsDir: string; dataDir: string; promptsDir?: string };
 
 export function connectionConfigDir(dataDir: string, connectionId: string): string {
   return path.join(dataDir, 'conexiones', ConnectionIdSchema.parse(connectionId));
@@ -102,7 +114,7 @@ export function loadConnectionSetup(paths: LoaderPaths, connectionId: string): C
   const mediaDir = mediaDirFor(paths.dataDir, connectionId);
   const configFile = path.join(configDir, 'config.json');
   const base = { connectionId, mediaDir, variables: {} as Record<string, string> };
-  if (!existsSync(configFile)) return { ...base, flows: [], quiet: undefined, configured: false };
+  if (!existsSync(configFile)) return { ...base, flows: [], quiet: undefined, configured: false, ai: null };
 
   const problems: string[] = [];
   let config: z.infer<typeof LocalConfigSchema>;
@@ -136,6 +148,22 @@ export function loadConnectionSetup(paths: LoaderPaths, connectionId: string): C
     }
     flows.push(flow);
   }
+  let ai: ConnectionAi | null = null;
+  if (config.ia) {
+    const promptsDir = paths.promptsDir ?? path.join(path.dirname(paths.flowsDir), 'prompts');
+    const promptFile = path.join(promptsDir, `${config.ia.prompt}.md`);
+    if (!existsSync(promptFile)) problems.push(`no existe el prompt ${promptFile}`);
+    else {
+      const raw = readTextFile(promptFile);
+      const missing = [...raw.matchAll(/\{\{\s*([a-z0-9_]+)\s*\}\}/g)]
+        .map((m) => m[1]!)
+        .filter((v) => !variables[v] || variables[v]!.includes(PLACEHOLDER));
+      for (const v of new Set(missing)) problems.push(`el prompt usa {{${v}}}: completa ${path.join(configDir, `${v}.txt`)}`);
+      if (missing.length === 0) {
+        ai = { promptName: config.ia.prompt, prompt: renderText(raw, variables), dailyLimit: config.ia.limite_diario };
+      }
+    }
+  }
   if (problems.length > 0) throw new FlowConfigError(connectionId, problems);
 
   const [start, end] = config.silencio ? config.silencio.split('-') : [];
@@ -145,5 +173,6 @@ export function loadConnectionSetup(paths: LoaderPaths, connectionId: string): C
     flows,
     quiet: start && end ? { start, end } : null,
     configured: true,
+    ai,
   };
 }

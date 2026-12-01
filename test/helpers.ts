@@ -1,4 +1,15 @@
-import { FakeIntentClassifier, FakeReceiptReader, FakeReplyWriter, FakeWhenParser } from '../src/ai/fakes.js';
+import { ClaudeService } from '../src/ai/claude.js';
+import { ClaudeIntentClassifier, ClaudeWhenParser } from '../src/ai/claude-intents.js';
+import { ClaudeReceiptReader } from '../src/ai/claude-receipts.js';
+import { ClaudeReplyWriter } from '../src/ai/claude-replies.js';
+import {
+  FakeClaudeClient,
+  FakeIntentClassifier,
+  FakeReceiptReader,
+  FakeReplyWriter,
+  FakeWhenParser,
+} from '../src/ai/fakes.js';
+import type { AiServices } from '../src/ai/types.js';
 import { FakeClock } from '../src/core/clock.js';
 import { createLogger } from '../src/core/logger.js';
 import { ConnectionManager } from '../src/connections/manager.js';
@@ -20,6 +31,8 @@ export type SetupOptions = {
   timeScale?: number;
   /** Azar de las pausas humanizadas (0,5 = pausa exacta). */
   random?: () => number;
+  /** Usa los servicios de Claude reales (intención, fecha, comprobante, respuestas) sobre este cliente simulado. */
+  claude?: FakeClaudeClient;
 };
 
 /**
@@ -36,13 +49,24 @@ export function setup(opts: SetupOptions = {}) {
     when: new FakeWhenParser(),
     replies: new FakeReplyWriter(),
   };
+  const services: AiServices | null = opts.claude
+    ? (() => {
+        const service = new ClaudeService({ db, client: opts.claude!, clock, log: silentLog });
+        return {
+          intents: new ClaudeIntentClassifier(service),
+          when: new ClaudeWhenParser(service),
+          receipts: new ClaudeReceiptReader(service),
+          replies: new ClaudeReplyWriter(service),
+        };
+      })()
+    : null;
   const adapters = new Map<string, FakeAdapter>();
   const dataDir = opts.dataDir;
   const manager = new ConnectionManager({
     db,
     log: silentLog,
     clock,
-    ai,
+    ai: services ?? ai,
     random: opts.random ?? (() => 0.5), // 0,5 = pausas exactamente en su valor base
     schedulerIntervalMs: 0,
     ...(opts.timeScale ? { timeScale: opts.timeScale } : {}),

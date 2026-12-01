@@ -1,7 +1,13 @@
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import qrcode from 'qrcode-terminal';
+import { AnthropicClaudeClient, ClaudeService } from './ai/claude.js';
+import { ClaudeIntentClassifier, ClaudeWhenParser } from './ai/claude-intents.js';
+import { ClaudeReceiptReader } from './ai/claude-receipts.js';
+import { ClaudeReplyWriter } from './ai/claude-replies.js';
 import { FixedReceiptReader } from './ai/simple.js';
+import type { AiServices } from './ai/types.js';
+import { systemClock } from './core/clock.js';
 import { authStateDir, ConnectionIdSchema, loadConfig } from './core/config.js';
 import { createLogger } from './core/logger.js';
 import { ConnectionManager, defaultAi } from './connections/manager.js';
@@ -42,13 +48,34 @@ async function main(): Promise<void> {
     log.warn('⚠️  DEV_COMPROBANTE=valido: toda imagen cuenta como comprobante válido (solo pruebas)');
   }
 
-  const ai = defaultAi();
-  ai.receipts = new FixedReceiptReader(config.devReceipt === 'valido' ? 'valid' : 'doubtful');
+  // Sin IA (conexiones sin "ia" en config.json): palabras clave y comprobantes siempre dudosos.
+  const simpleAi = defaultAi();
+  simpleAi.receipts = new FixedReceiptReader(config.devReceipt === 'valido' ? 'valid' : 'doubtful');
+
+  // Con IA: Claude Haiku 5.5. La clave va en .env (ANTHROPIC_API_KEY), nunca en git.
+  let claudeAi: AiServices | null = null;
+  const withAi = [...setups.values()].filter((s) => s.ai).map((s) => s.connectionId);
+  if (withAi.length > 0) {
+    if (!process.env.ANTHROPIC_API_KEY) {
+      throw new FlowConfigError(withAi.join(', '), [
+        'la IA está activa ("ia" en config.json) pero falta ANTHROPIC_API_KEY en el archivo .env',
+      ]);
+    }
+    const service = new ClaudeService({ db, client: new AnthropicClaudeClient(), clock: systemClock, log });
+    claudeAi = {
+      intents: new ClaudeIntentClassifier(service),
+      when: new ClaudeWhenParser(service),
+      receipts: config.devReceipt === 'valido' ? simpleAi.receipts : new ClaudeReceiptReader(service),
+      replies: new ClaudeReplyWriter(service),
+    };
+    log.info({ conexiones: withAi }, 'IA activa (Claude Haiku 5.5)');
+  }
 
   const manager = new ConnectionManager({
     db,
     log,
-    ai,
+    ai: simpleAi,
+    aiFor: (_id, setup) => (setup.ai && claudeAi ? claudeAi : simpleAi),
     timeScale: config.devTimeScale,
     setup: (id) => setups.get(id)!,
     factory: (connectionId) =>

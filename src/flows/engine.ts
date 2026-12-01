@@ -4,9 +4,10 @@ import type { AiServices, ChatLine, Intent } from '../ai/types.js';
 import { localDayAt } from '../core/time.js';
 import { SHORT_PAUSE_MS, scaleDelay } from '../core/time-scale.js';
 import { getChatState, isPaused } from '../db/repos/chat-state.js';
-import { getConnection, setQuietHours } from '../db/repos/connections.js';
+import { getConnection, setConnectionAi, setQuietHours } from '../db/repos/connections.js';
 import { type ContactRow, getContact, toRef } from '../db/repos/contacts.js';
-import { logFlowEvent } from '../db/repos/events.js';
+import { lastEventSince, logFlowEvent } from '../db/repos/events.js';
+import { countAiCalls } from '../db/repos/ai-calls.js';
 import { listMessages, type MessageRow, setMessageMediaPath } from '../db/repos/messages.js';
 import { findOperationUsedByOther, insertPayment } from '../db/repos/payments.js';
 import { type FlowRow, getActiveFlow, getFlow, upsertFlowVersion } from '../db/repos/flows.js';
@@ -18,6 +19,8 @@ import {
   type JobKind,
   type JobRow,
   listJobs,
+  listPendingForContact,
+  moveJob,
   rescheduleJob,
 } from '../db/repos/jobs.js';
 import {
@@ -27,10 +30,11 @@ import {
   type FlowRunRow,
   getActiveRun,
   getRun,
+  lastRun,
   isActiveStatus,
   updateRun,
 } from '../db/repos/runs.js';
-import { addTag } from '../db/repos/tags.js';
+import { addTag, listContactTags } from '../db/repos/tags.js';
 import { describeContact } from '../pipeline/format.js';
 import type { ConnectionRuntime } from '../pipeline/runtime.js';
 import { sendMediaToContact, sendToContact } from '../pipeline/sender.js';
@@ -78,6 +82,16 @@ type PresenceHint = { contact: ContactRow; presence: ChatPresence } | null;
 
 /** Espera con "escribiendo…" antes de respuestas, seguimientos y recordatorios. */
 const TYPING_MS = 2_000;
+/** La IA espera este silencio de la clienta antes de responder (agrupa mensajes seguidos). */
+export const DEBOUNCE_MS = 8_000;
+/** Al terminar la secuencia, la respuesta pendiente sale a los pocos segundos. */
+const AFTER_SEQUENCE_MS = 3_000;
+/** Respaldo: si la secuencia sigue en curso, se vuelve a mirar en este plazo. */
+const SEQUENCE_RECHECK_MS = 30_000;
+/** Mensajes de la conversación que recibe la IA como contexto. */
+const HISTORY_LINES = 20;
+/** Resultados tras los que la IA puede responder (lo demás ya lo respondió el flujo). */
+const REPLYABLE = new Set<MessageOutcome>(['stored', 'deferred', 'reply_continues', 'receipt_not_receipt']);
 
 /**
  * Motor de flujo de una conexión. Cada paso y cada espera es un job en scheduled_jobs;
@@ -113,6 +127,7 @@ export class FlowEngine {
     const { db, connectionId } = this.rt;
     const { setup } = this.opts;
     if (setup.quiet !== undefined) setQuietHours(db, connectionId, setup.quiet?.start ?? null, setup.quiet?.end ?? null);
+    if (setup.configured) setConnectionAi(db, connectionId, setup.ai?.promptName ?? null);
     this.activeFlows = setup.flows.map((f) => {
       const row = upsertFlowVersion(db, connectionId, f.definition.name, f.json, f.hash);
       this.definitions.set(row.id, f.definition);
@@ -128,6 +143,12 @@ export class FlowEngine {
   // ───────────────────────────── mensajes entrantes ─────────────────────────────
 
   async onMessage(contact: ContactRow, msg: IncomingMessage): Promise<MessageOutcome> {
+    const outcome = await this.route(contact, msg);
+    if (this.opts.setup.ai && REPLYABLE.has(outcome)) this.scheduleAiReply(contact);
+    return outcome;
+  }
+
+  private async route(contact: ContactRow, msg: IncomingMessage): Promise<MessageOutcome> {
     for (const flow of this.activeFlows) {
       if (matchesTrigger(msg.text, this.definition(flow.id).triggers)) return this.startRun(contact, flow, msg);
     }
@@ -156,7 +177,7 @@ export class FlowEngine {
         return 'stored';
       }
       case 'running':
-        // Durante la secuencia los mensajes se guardan; la IA responde desde la iteración 4.
+        // Durante la secuencia no se interrumpe: la respuesta de la IA queda pendiente hasta el final.
         return 'deferred';
       default:
         return 'stored';
@@ -390,6 +411,7 @@ export class FlowEngine {
   // ───────────────────────────── jobs ─────────────────────────────
 
   private async handleJob(job: JobRow): Promise<void> {
+    if (job.kind === 'ai_reply') return this.runAiReply(job);
     const { db, connectionId } = this.rt;
     const now = this.rt.now();
     const run = job.flow_run_id ? getRun(db, connectionId, job.flow_run_id) : undefined;
@@ -512,6 +534,139 @@ export class FlowEngine {
     await this.notifySelf(`⚠️ No pude enviar "${job.step_id ?? job.kind}" a ${who}. Revisa la conexión.`);
   }
 
+  // ───────────────────────────── respuestas de la IA ─────────────────────────────
+
+  /**
+   * Agenda (o retrasa) la respuesta de la IA: si la clienta manda varios mensajes seguidos,
+   * se responde una sola vez, DEBOUNCE_MS después del último.
+   */
+  private scheduleAiReply(contact: ContactRow): void {
+    const { db, connectionId } = this.rt;
+    const now = this.rt.now();
+    const runAt = new Date(now.getTime() + DEBOUNCE_MS);
+    db.transaction(() => {
+      const pending = listPendingForContact(db, connectionId, contact.id, 'ai_reply');
+      if (pending.length > 0) {
+        for (const job of pending) moveJob(db, connectionId, job.id, runAt, now);
+        return;
+      }
+      insertJob(db, {
+        connectionId,
+        contactId: contact.id,
+        flowRunId: getActiveRun(db, connectionId, contact.id)?.id ?? null,
+        kind: 'ai_reply',
+        runAt,
+        quietPolicy: 'always',
+        dedupeKey: `ai:${contact.id}:${now.getTime()}`,
+      });
+    })();
+  }
+
+  private async runAiReply(job: JobRow): Promise<void> {
+    const { db, connectionId } = this.rt;
+    const now = this.rt.now();
+    const ai = this.opts.setup.ai;
+    const contact = getContact(db, connectionId, job.contact_id);
+    if (!ai || !contact) {
+      finishJob(db, connectionId, job.id, 'cancelled', now);
+      return;
+    }
+    if (isPaused(db, connectionId, contact.id, now)) {
+      finishJob(db, connectionId, job.id, 'discarded', now);
+      this.contactEvent(contact.id, null, 'ai_reply_discarded_pause');
+      return;
+    }
+    const graceMs = (getConnection(db, connectionId)?.late_grace_min ?? 60) * 60_000;
+    if (now.getTime() - new Date(job.run_at).getTime() > graceMs) {
+      finishJob(db, connectionId, job.id, 'expired', now);
+      this.contactEvent(contact.id, null, 'ai_reply_expired');
+      return;
+    }
+    const run = getActiveRun(db, connectionId, contact.id);
+    if (run && (run.status === 'running' || run.status === 'waiting_reply')) {
+      // La secuencia sigue: se responde cuando termine (advance la adelanta al cerrar la secuencia).
+      rescheduleJob(db, connectionId, job.id, new Date(now.getTime() + SEQUENCE_RECHECK_MS), now);
+      return;
+    }
+
+    const since = new Date(now.getTime() - 24 * 3600_000);
+    if (countAiCalls(db, connectionId, contact.id, 'reply', since) >= ai.dailyLimit) {
+      finishJob(db, connectionId, job.id, 'cancelled', now);
+      if (!lastEventSince(db, connectionId, 'ai_limit_reached', since, contact.id)) {
+        this.contactEvent(contact.id, run?.id ?? null, 'ai_limit_reached');
+        await this.notifySelf(
+          `🔇 ${describeContact(contact)} superó ${ai.dailyLimit} respuestas automáticas en 24 h. La IA no le responde hasta mañana; revisa el chat.`,
+        );
+      }
+      return;
+    }
+
+    const history = this.history(contact, HISTORY_LINES);
+    const result = await this.opts.ai.replies.write({
+      connectionId,
+      contactId: contact.id,
+      prompt: ai.prompt,
+      contactName: contact.name,
+      situation: this.situation(contact, run ?? lastRun(db, connectionId, contact.id)),
+      history,
+      now,
+      timeZone: this.timeZone(),
+    });
+
+    if (!result) {
+      finishJob(db, connectionId, job.id, 'done', now);
+      this.contactEvent(contact.id, run?.id ?? null, 'ai_reply_unavailable');
+      if (!lastEventSince(db, connectionId, 'ai_error_notified', new Date(now.getTime() - 3600_000))) {
+        this.contactEvent(contact.id, run?.id ?? null, 'ai_error_notified');
+        await this.notifySelf(`⚠️ La IA no pudo responder a ${describeContact(contact)}. Revisa el chat (y la clave o el saldo de la API).`);
+      }
+      return;
+    }
+
+    if (result.respond) {
+      await this.rt.adapter.sendPresence(chatJidFor(toRef(contact)), 'composing').catch(() => {});
+      await this.rt.clock.sleep(this.humanize(typingMs(result.reply)));
+      await sendToContact(this.rt, contact, result.reply, 'ai');
+    }
+    finishJob(db, connectionId, job.id, 'done', this.rt.now());
+    this.contactEvent(contact.id, run?.id ?? null, 'ai_reply', { respond: result.respond, needsHuman: result.needsHuman });
+    if (result.needsHuman) {
+      const last = [...history].reverse().find((l) => l.from === 'clienta');
+      const lines = [`🙋 ${describeContact(contact)} necesita respuesta tuya.`];
+      if (last) lines.push(`Último mensaje: «${last.text.slice(0, 300)}»`);
+      if (result.humanReason) lines.push(`Motivo: ${result.humanReason}`);
+      await this.notifySelf(lines.join('\n'));
+    }
+  }
+
+  /** En qué parte del flujo está la clienta, para la IA. */
+  private situation(contact: ContactRow, run: FlowRunRow | undefined): string {
+    const tags = listContactTags(this.rt.db, this.rt.connectionId, contact.id);
+    const parts: string[] = [];
+    if (!run) parts.push('Todavía no inicia el flujo (no ha escrito "Quiero coser"); puede ser su primer mensaje.');
+    else {
+      const what: Record<string, string> = {
+        running: 'Está recibiendo los mensajes y el material automático.',
+        waiting_reply: 'Se le preguntó "¿Te lo mando?" y se espera su respuesta.',
+        waiting_payment:
+          'Ya recibió todo el material y los datos de transferencia; aún no hay un comprobante válido de su aporte.',
+        asking_when: 'Dijo que aportará más adelante; se le preguntó cuándo recordárselo.',
+        paid: 'Ya aportó (comprobante validado) y recibió los libros de regalo.',
+        lost: 'Dijo que no le interesa aportar.',
+        completed: 'Terminó el flujo.',
+        cancelled: 'El flujo anterior quedó detenido.',
+      };
+      parts.push(what[run.status] ?? `Estado del flujo: ${run.status}.`);
+    }
+    if (tags.includes('revisar')) parts.push('Envió un comprobante que el equipo está revisando a mano.');
+    if (tags.includes('dice que pagó') && !tags.includes('pagado')) parts.push('Dijo que ya pagó; se le pidió el comprobante.');
+    return parts.join(' ');
+  }
+
+  private contactEvent(contactId: number, runId: number | null, event: string, detail?: unknown): void {
+    logFlowEvent(this.rt.db, { connectionId: this.rt.connectionId, contactId, runId, event, detail, at: this.rt.now() });
+  }
+
   // ───────────────────────────── secuencias ─────────────────────────────
 
   /**
@@ -542,6 +697,9 @@ export class FlowEngine {
         this.stopRun(run, seq.end, 'secuencia_terminada');
       }
       this.event(run, null, 'sequence_end', { sequence });
+      for (const job of listPendingForContact(db, connectionId, contact.id, 'ai_reply')) {
+        moveJob(db, connectionId, job.id, new Date(now.getTime() + AFTER_SEQUENCE_MS), now);
+      }
       return null;
     }
 
@@ -747,4 +905,9 @@ function extensionFor(mimetype: string): string {
 /** 15000 → "$15.000". */
 export function formatClp(amount: number): string {
   return `$${Math.round(amount).toLocaleString('es-CL')}`;
+}
+
+/** "Escribiendo…" proporcional al largo de la respuesta: entre 2 y 6 segundos. */
+function typingMs(text: string): number {
+  return Math.min(6_000, Math.max(2_000, 1_000 + text.length * 30));
 }

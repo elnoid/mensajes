@@ -150,6 +150,19 @@ describe('cargador de configuración local', () => {
     expect(() => loadConnectionSetup(paths(d.dataDir), 'prueba')).toThrow(/COMPLETAR/);
   });
 
+  it('con "ia" carga el prompt con {{banco}} resuelto; sin el archivo de prompt no arranca', () => {
+    const d = makeDataDir(['prueba'], { ia: { limite_diario: 30 } });
+    dirs.push(d.cleanup);
+    const setup = loadConnectionSetup(paths(d.dataDir), 'prueba');
+    expect(setup.ai).toMatchObject({ promptName: 'costura', dailyLimit: 30 });
+    expect(setup.ai!.prompt).toContain(BANCO_PRUEBA);
+    expect(setup.ai!.prompt).not.toContain('{{');
+
+    const e = makeDataDir(['prueba'], { ia: { prompt: 'no-existe' } });
+    dirs.push(e.cleanup);
+    expect(() => loadConnectionSetup(paths(e.dataDir), 'prueba')).toThrow(/no existe el prompt .*no-existe\.md/);
+  });
+
   it('sin config.json la conexión no corre flujos', () => {
     const d = makeDataDir([]);
     dirs.push(d.cleanup);
