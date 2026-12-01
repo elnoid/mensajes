@@ -1,6 +1,6 @@
 import { type DB, nowIso } from '../database.js';
 
-export type JobKind = 'step' | 'wait_timeout' | 'followup' | 'reminder';
+export type JobKind = 'step' | 'wait_timeout' | 'followup' | 'reminder' | 'ai_reply';
 export type QuietPolicy = 'always' | 'defer' | 'exact';
 export type JobStatus = 'pending' | 'running' | 'done' | 'cancelled' | 'discarded' | 'expired' | 'failed';
 
@@ -161,4 +161,24 @@ export function rescheduleJob(db: DB, connectionId: string, id: number, runAt: D
     `UPDATE scheduled_jobs SET status = 'pending', run_at = ?, attempts = MAX(attempts - 1, 0), updated_at = ?
      WHERE connection_id = ? AND id = ?`,
   ).run(nowIso(runAt), nowIso(at), connectionId, id);
+}
+
+/** Pendientes de un contacto de cierto tipo (p. ej. la respuesta de la IA que se está agrupando). */
+export function listPendingForContact(db: DB, connectionId: string, contactId: number, kind: JobKind): JobRow[] {
+  return db
+    .prepare(
+      `SELECT * FROM scheduled_jobs WHERE connection_id = ? AND contact_id = ? AND kind = ? AND status = 'pending'
+       ORDER BY run_at, id`,
+    )
+    .all(connectionId, contactId, kind) as JobRow[];
+}
+
+/** Cambia la hora de un job pendiente (agrupar mensajes seguidos). Devuelve false si ya no estaba pendiente. */
+export function moveJob(db: DB, connectionId: string, id: number, runAt: Date, at: Date): boolean {
+  const info = db
+    .prepare(
+      `UPDATE scheduled_jobs SET run_at = ?, updated_at = ? WHERE connection_id = ? AND id = ? AND status = 'pending'`,
+    )
+    .run(nowIso(runAt), nowIso(at), connectionId, id);
+  return info.changes > 0;
 }

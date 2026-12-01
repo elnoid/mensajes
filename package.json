@@ -18,6 +18,7 @@
     "conexion:preparar": "tsx src/scripts/preparar-conexion.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.10.0",
     "baileys": "7.0.0",
     "better-sqlite3": "13.2.0",
     "pino": "10.4.0",

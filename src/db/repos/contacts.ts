@@ -58,6 +58,8 @@ function mergeInto(db: DB, connectionId: string, keepId: number, dropId: number,
   db.prepare('UPDATE flow_runs SET contact_id = ? WHERE connection_id = ? AND contact_id = ?').run(...args);
   db.prepare('UPDATE scheduled_jobs SET contact_id = ? WHERE connection_id = ? AND contact_id = ?').run(...args);
   db.prepare('UPDATE flow_events SET contact_id = ? WHERE connection_id = ? AND contact_id = ?').run(...args);
+  db.prepare('UPDATE ai_calls SET contact_id = ? WHERE connection_id = ? AND contact_id = ?').run(...args);
+  db.prepare('UPDATE payments SET contact_id = ? WHERE connection_id = ? AND contact_id = ?').run(...args);
   db.prepare('DELETE FROM contacts WHERE id = ?').run(dropId);
 }
 

@@ -155,4 +155,69 @@ export const migrations: string[] = [
     expires_at    TEXT NOT NULL
   );
   `,
+
+  // 3: IA (llamadas y costos, pagos leídos de comprobantes) y job ai_reply
+  `
+  CREATE TABLE ai_calls (
+    id                 INTEGER PRIMARY KEY,
+    connection_id      TEXT NOT NULL REFERENCES connections(id),
+    contact_id         INTEGER REFERENCES contacts(id),
+    kind               TEXT NOT NULL,
+    model              TEXT NOT NULL,
+    input_tokens       INTEGER NOT NULL DEFAULT 0,
+    output_tokens      INTEGER NOT NULL DEFAULT 0,
+    cache_read_tokens  INTEGER NOT NULL DEFAULT 0,
+    cache_write_tokens INTEGER NOT NULL DEFAULT 0,
+    cost_usd           REAL NOT NULL DEFAULT 0,
+    outcome            TEXT NOT NULL CHECK (outcome IN ('ok', 'refusal', 'invalid', 'error')),
+    error              TEXT,
+    created_at         TEXT NOT NULL DEFAULT ${NOW}
+  );
+  CREATE INDEX ai_calls_contact ON ai_calls(connection_id, contact_id, kind, created_at);
+
+  CREATE TABLE payments (
+    id               INTEGER PRIMARY KEY,
+    connection_id    TEXT NOT NULL REFERENCES connections(id),
+    contact_id       INTEGER NOT NULL REFERENCES contacts(id),
+    flow_run_id      INTEGER REFERENCES flow_runs(id),
+    wa_message_id    TEXT NOT NULL,
+    amount           INTEGER,
+    recipient_rut    TEXT,
+    recipient_name   TEXT,
+    bank             TEXT,
+    operation_number TEXT,
+    receipt_date     TEXT,
+    recipient_match  TEXT,
+    status           TEXT NOT NULL CHECK (status IN ('valid', 'doubtful', 'not_receipt')),
+    reason           TEXT,
+    raw_json         TEXT,
+    created_at       TEXT NOT NULL DEFAULT ${NOW}
+  );
+  CREATE INDEX payments_contact ON payments(connection_id, contact_id);
+  CREATE INDEX payments_operation ON payments(connection_id, operation_number) WHERE operation_number IS NOT NULL;
+
+  CREATE TABLE scheduled_jobs_v3 (
+    id            INTEGER PRIMARY KEY,
+    connection_id TEXT NOT NULL REFERENCES connections(id),
+    contact_id    INTEGER NOT NULL REFERENCES contacts(id),
+    flow_run_id   INTEGER REFERENCES flow_runs(id),
+    kind          TEXT NOT NULL CHECK (kind IN ('step', 'wait_timeout', 'followup', 'reminder', 'ai_reply')),
+    step_id       TEXT,
+    run_at        TEXT NOT NULL,
+    quiet_policy  TEXT NOT NULL CHECK (quiet_policy IN ('always', 'defer', 'exact')),
+    payload_json  TEXT NOT NULL DEFAULT '{}',
+    status        TEXT NOT NULL DEFAULT 'pending' CHECK (status IN
+                    ('pending', 'running', 'done', 'cancelled', 'discarded', 'expired', 'failed')),
+    attempts      INTEGER NOT NULL DEFAULT 0,
+    last_error    TEXT,
+    dedupe_key    TEXT NOT NULL,
+    created_at    TEXT NOT NULL DEFAULT ${NOW},
+    updated_at    TEXT NOT NULL DEFAULT ${NOW},
+    UNIQUE (connection_id, dedupe_key)
+  );
+  INSERT INTO scheduled_jobs_v3 SELECT * FROM scheduled_jobs;
+  DROP TABLE scheduled_jobs;
+  ALTER TABLE scheduled_jobs_v3 RENAME TO scheduled_jobs;
+  CREATE INDEX scheduled_jobs_due ON scheduled_jobs(status, run_at);
+  `,
 ];
