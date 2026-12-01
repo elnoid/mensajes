@@ -4,7 +4,7 @@ Plataforma propia (uso personal y de personas de confianza) conectada a WhatsApp
 
 ## Objetivo
 
-- Flujo de ventas: la clienta escribe "Quiero coser" desde un anuncio, recibe el libro y regalos, decide si aporta por transferencia; seguimientos a los 15, 30 y 120 minutos.
+- Flujo de ventas: la clienta escribe "Quiero coser" desde un anuncio, recibe el libro y regalos, decide si aporta por transferencia; un seguimiento a los 30 minutos. Flujo aprobado en `docs/flujo-costura.md`.
 - Hasta 3 o 4 conexiones (números), cada una con su QR, flujos y prompt.
 
 ## Fuera de alcance
@@ -71,7 +71,8 @@ API oficial de WhatsApp, permisos por rol, venta del servicio a terceros, más d
 - Mensajes manuales enviados desde el teléfono se registran como `human` pero no pausan el bot.
 
 ### Flujos
-- Rediseño del flujo de costura junto con la dueña antes de la iteración 3; hasta entonces flujo de ejemplo.
+- Flujo de costura rediseñado y aprobado (2026-12-01): ver `docs/flujo-costura.md` (textos exactos, pasos, archivos).
+- Decisiones del rediseño: espera de hasta 60 s tras "¿Te lo mando?"; un solo seguimiento a los 30 min tras el mensaje de urgencia; libros de bonificación enviados con cualquier comprobante válido, sin límite de fecha; horario de silencio 22:00–09:00 para la conexión de costura.
 - Incluye: mensaje de agradecimiento tras pago, horario de silencio (por conexión), disparadores variables (normalizados: mayúsculas, tildes, texto extra; varios disparadores por flujo), pausas humanizadas ("escribiendo…" + retrasos aleatorios).
 - Horario de silencio: los envíos se corren al final del horario, salvo un recordatorio con hora pedida explícitamente por la clienta.
 - Si la clienta vuelve a escribir el disparador, el flujo se reinicia.
@@ -119,7 +120,7 @@ Mixtas: algunas de la dueña, otras de personas de confianza que entran al panel
 |---|---|---|
 | 1 | Esqueleto + adaptador Baileys con QR en terminal, eco y rechazo de llamadas | `npm run check` en verde; QR escaneado con número de prueba; "hola" → "eco: hola"; llamada rechazada; reinicio reconecta sin QR |
 | 2 | Migraciones SQLite, repositorios, gestor multi-conexión | Test de integración: 2 conexiones falsas aisladas por `connection_id`, sin duplicados al reconectar |
-| 3 | Motor de flujo, programador, horario de silencio, pausas humanizadas, comandos | Tests con reloj falso: seguimientos 15/30/120, cancelación por intención, reanudación tras reinicio |
+| 3 | Motor de flujo, programador, horario de silencio, pausas humanizadas, comandos, envío de audio/imagen/PDF | Tests con reloj falso: secuencia de `docs/flujo-costura.md`, seguimiento a los 30 min, cancelación por intención, reanudación tras reinicio, silencio 22:00–09:00 |
 | 4 | IA: intenciones, respuestas, fechas, comprobantes, costos | Tests con cliente simulado + `npm run ai:eval` contra la API real |
 | 5 | Panel | Tests de rutas + `npm run e2e` |
 | 5b | Prueba local 1–2 días con flujo real | Sin errores, embudo coherente, seguimientos a tiempo |
