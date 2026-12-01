@@ -95,6 +95,16 @@ API oficial de WhatsApp, permisos por rol, venta del servicio a terceros, más d
 - IA detrás de interfaces (`IntentClassifier`, `ReceiptReader`, `WhenParser`). Iteración 3: palabras clave, intérprete de fechas simple y lector que responde siempre "dudoso".
 - Modo solo para desarrollo: `DEV_ESCALA_TIEMPO=60` divide por 60 las esperas mayores de 60 s (seguimiento, recordatorios, duración de la pausa); `DEV_COMPROBANTE=valido` acepta cualquier imagen como comprobante.
 
+### IA (iteración 4)
+- Claude Haiku 5.5 (`claude-haiku-5-5`) con salida estructurada (JSON validado con zod), SDK `@anthropic-ai/sdk` fijado. Clave en `.env` (`ANTHROPIC_API_KEY`), nunca en git.
+- Se activa por conexión con `"ia": {"prompt": "costura", "limite_diario": 20}` en `config.json`. Sin `"ia"`, la conexión usa palabras clave, comprobantes siempre dudosos y no responde mensajes fuera del flujo.
+- Prompt de la conexión en `prompts/<nombre>.md` (en git, sin datos bancarios; usa `{{banco}}`). Las reglas fijas de las respuestas (no confirmar pagos, cuándo pedir ayuda humana, cuándo no responder) están en el código (`src/ai/claude-replies.ts`).
+- Intención (esfuerzo bajo) con los últimos 8 mensajes como contexto; fecha (esfuerzo bajo) con la hora actual de Chile; comprobante (esfuerzo medio) con la imagen o el PDF; respuesta (esfuerzo medio) con los últimos 20 mensajes y la situación del flujo.
+- Comprobantes: la IA solo transcribe; el código decide. Válido = transferencia exitosa, monto > 0 y RUT del destinatario igual al de `banco.txt` (o, sin RUT visible, titular y banco coinciden). Un número de operación ya usado por otra clienta queda dudoso. Se aceptan imágenes y PDF; se guardan en `data/media/<id>/recibidos/` y cada lectura queda en `payments`.
+- Respuestas: se agrupan los mensajes seguidos (8 s sin escribir); durante la secuencia (pasos 1–15) la respuesta queda pendiente y sale al terminar; la IA puede decidir no responder ("ok", "sí"). Si necesita una persona responde algo breve y avisa al chat "Yo". Límite de respuestas por clienta cada 24 h (aviso una vez).
+- Si la API falla o rechaza: intención por palabras clave, fecha con el intérprete simple, comprobante dudoso, sin respuesta (aviso al chat "Yo" como máximo una vez por hora). El flujo nunca se corta.
+- Cada llamada queda en `ai_calls` con tokens y costo estimado (tarifa de Haiku 5.5); `npm run db:resumen` muestra el gasto. `npm run ai:eval` mide aciertos contra la API real (`eval/casos.json` y comprobantes de ejemplo en `data/eval/comprobantes/`).
+
 ### Avisos
 Al chat "Yo" de cada conexión (comprobante por revisar, errores). Si la conexión cae, el estado se ve en el panel.
 
@@ -123,6 +133,7 @@ Mixtas: algunas de la dueña, otras de personas de confianza que entran al panel
 | `contacts` | id, connection_id, lid, phone, name — UNIQUE(connection_id, lid) y UNIQUE(connection_id, phone) |
 | `messages` | id, connection_id, contact_id, wa_message_id, direction, type, body, media_path, sent_by (`flow`/`ai`/`human`/`contact`/`system`), offline, wa_timestamp, created_at — UNIQUE(connection_id, wa_message_id) |
 | `tags`, `contact_tags` | etiquetas por conexión |
+| `ai_calls` | connection_id, contact_id, kind (`intent`/`when`/`receipt`/`reply`), model, tokens, cost_usd, outcome (`ok`/`refusal`/`invalid`/`error`) |
 | `pending_commands` | connection_id, command, options_json, expires_at (lista de `#pausa`/`#bot` esperando un número) |
 | `chat_state` | connection_id, contact_id, paused_until, paused_by |
 | `flows` | id, connection_id, name, version, definition_json, active |
@@ -134,7 +145,7 @@ Mixtas: algunas de la dueña, otras de personas de confianza que entran al panel
 
 ## Iteraciones
 
-Estado: 1, 2 y 3 cerradas y probadas en Windows con el número de prueba (iteración 3: secuencia completa con audio, imagen y PDF, seguimiento, comprobante, `#pausa`/`#bot` y `db:resumen`, el 2026-12-01). Siguiente: iteración 4.
+Estado: 1, 2 y 3 cerradas y probadas en Windows con el número de prueba (iteración 3: secuencia completa con audio, imagen y PDF, seguimiento, comprobante, `#pausa`/`#bot` y `db:resumen`, el 2026-12-01). Iteración 4 programada y con tests en verde; falta `npm run ai:eval` y la prueba manual con la clave de la API.
 
 | # | Entrega | Criterio de término |
 |---|---|---|

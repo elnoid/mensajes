@@ -18,6 +18,8 @@ export type Config = {
   flowsDir: string;
   devTimeScale: number;
   devReceipt: 'valido' | 'dudoso';
+  /** true si hay ANTHROPIC_API_KEY (el valor nunca se guarda ni se muestra). */
+  anthropicApiKey: boolean;
 };
 
 /** Identificador de conexión: minúsculas, dígitos, guion y guion bajo (se usa en rutas de disco). */
@@ -36,6 +38,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, envFile = '.env
     flowsDir: path.resolve(parsed.FLOWS_DIR),
     devTimeScale: parsed.DEV_ESCALA_TIEMPO,
     devReceipt: parsed.DEV_COMPROBANTE,
+    anthropicApiKey: Boolean(env.ANTHROPIC_API_KEY?.trim()),
   };
 }
 

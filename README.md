@@ -27,4 +27,11 @@ npm run dev -- --connection prueba
 4. En el chat "Yo": `#pausa`, responder con el número; escribir "Quiero coser" desde el otro teléfono: no responde. `#bot` y el número: vuelve a responder.
 5. `npm run db:resumen`: se ven el flujo, sus pasos y etiquetas.
 
+## Verificación de la iteración 4 (IA)
+1. `npm run check` en verde.
+2. Clave de la API en `.env` (`ANTHROPIC_API_KEY=...`) y `npm run ai:eval`: todas las secciones sobre 90 %.
+3. `npm run conexion:preparar -- --connection prueba --ia` y `npm run dev -- --connection prueba`.
+4. Desde otro teléfono: una pregunta sin flujo, "Quiero coser" con una pregunta en medio de la secuencia, "lo hago a fin de mes", un comprobante (imagen o PDF).
+5. `npm run db:resumen`: se ven el costo de la IA y los comprobantes.
+
 Las credenciales de sesión quedan en `data/auth_state/<connection_id>/` y la base en `data/app.db` (fuera de git).

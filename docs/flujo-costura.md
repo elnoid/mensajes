@@ -67,7 +67,7 @@ Cancela todos los seguimientos y recordatorios pendientes. Etiqueta: `pagado`.
 | `pago_mas_tarde` | Cancela seguimientos, pregunta cuándo; la siguiente respuesta se interpreta como fecha/hora (America/Santiago) y se agenda un recordatorio | `preguntar_cuando`, luego `recordatorio` a esa hora |
 | `no_me_interesa` | Cancela todo, etiqueta `perdida`, fin del flujo | `cierre_no_interesa` |
 | comprobante (imagen) | Lectura por IA (iteración 4). Válido → "Si paga". Dudoso → etiqueta `revisar` + aviso al chat "Yo" | — |
-| otro mensaje | Lo responde la IA (iteración 4). Durante la secuencia inicial (pasos 1–15) la respuesta se difiere hasta terminar el paso 15 | — |
+| otro mensaje | Lo responde la IA con `prompts/costura.md` (agrupa mensajes seguidos). Durante la secuencia inicial (pasos 1–15) la respuesta se difiere hasta terminar el paso 15 | — |
 
 Validación del comprobante: transferencia a la cuenta de `{{banco}}` (titular, RUT y tipo de cuenta)
 con monto mayor que 0.

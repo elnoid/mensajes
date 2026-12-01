@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { loadConfig } from '../core/config.js';
 import { openDatabase } from '../db/database.js';
+import { aiCostSince } from '../db/repos/ai-calls.js';
 
 /**
  * Muestra por conexión: estado, contactos, ejecuciones del flujo (con etiquetas y jobs pendientes)
@@ -23,6 +24,21 @@ for (const c of db.prepare('SELECT id, status, self_phone, last_online_at FROM c
   const n = (sql: string): number => (db.prepare(sql).get(c.id) as { n: number }).n;
   out(`== Conexión "${c.id}" | estado: ${c.status} | número: ${mask(c.self_phone)} | última vez en línea: ${c.last_online_at ?? '-'}`);
   out(`   contactos: ${n('SELECT COUNT(*) n FROM contacts WHERE connection_id = ?')} | mensajes: ${n('SELECT COUNT(*) n FROM messages WHERE connection_id = ?')}`);
+  const hoy = aiCostSince(db, c.id, new Date(Date.now() - 24 * 3600_000));
+  const total = aiCostSince(db, c.id, new Date(0));
+  if (total.calls > 0) {
+    out(
+      `   IA (Claude): últimas 24 h ${hoy.calls} llamadas, US$ ${hoy.costUsd.toFixed(4)} | total ${total.calls} llamadas, US$ ${total.costUsd.toFixed(4)}`,
+    );
+  }
+  const pagos = db
+    .prepare('SELECT status, COUNT(*) n, COALESCE(SUM(amount), 0) monto FROM payments WHERE connection_id = ? GROUP BY status')
+    .all(c.id) as { status: string; n: number; monto: number }[];
+  if (pagos.length > 0) {
+    const nombre: Record<string, string> = { valid: 'válidos', doubtful: 'por revisar', not_receipt: 'no comprobante' };
+    const partes = pagos.map((p) => `${p.n} ${nombre[p.status] ?? p.status}${p.monto ? ` ($${p.monto.toLocaleString('es-CL')})` : ''}`);
+    out(`   Comprobantes: ${partes.join(' | ')}`);
+  }
 
   const runs = db
     .prepare(

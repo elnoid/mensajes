@@ -44,7 +44,7 @@ const { values } = parseArgs({
   options: { solo: { type: 'string' }, connection: { type: 'string', default: 'prueba' } },
 });
 const config = loadConfig();
-if (!process.env.ANTHROPIC_API_KEY) {
+if (!config.anthropicApiKey) {
   out('❌ Falta ANTHROPIC_API_KEY en .env');
   process.exit(1);
 }

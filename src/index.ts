@@ -56,7 +56,7 @@ async function main(): Promise<void> {
   let claudeAi: AiServices | null = null;
   const withAi = [...setups.values()].filter((s) => s.ai).map((s) => s.connectionId);
   if (withAi.length > 0) {
-    if (!process.env.ANTHROPIC_API_KEY) {
+    if (!config.anthropicApiKey) {
       throw new FlowConfigError(withAi.join(', '), [
         'la IA está activa ("ia" en config.json) pero falta ANTHROPIC_API_KEY en el archivo .env',
       ]);
