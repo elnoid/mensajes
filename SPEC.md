@@ -134,6 +134,8 @@ Mixtas: algunas de la dueña, otras de personas de confianza que entran al panel
 
 ## Iteraciones
 
+Estado: 1, 2 y 3 cerradas y probadas en Windows con el número de prueba (iteración 3: secuencia completa con audio, imagen y PDF, seguimiento, comprobante, `#pausa`/`#bot` y `db:resumen`, el 2026-12-01). Siguiente: iteración 4.
+
 | # | Entrega | Criterio de término |
 |---|---|---|
 | 1 | Esqueleto + adaptador Baileys con QR en terminal, eco y rechazo de llamadas | `npm run check` en verde; QR escaneado con número de prueba; "hola" → "eco: hola"; llamada rechazada; reinicio reconecta sin QR |
