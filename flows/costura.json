@@ -1,0 +1,197 @@
+{
+  "name": "costura",
+  "description": "Flujo de ventas de costura (Comparte con Anto & Leo). Fuente: docs/flujo-costura.md",
+  "triggers": [
+    "quiero coser"
+  ],
+  "start": "inicio",
+  "sequences": {
+    "inicio": {
+      "steps": [
+        {
+          "id": "bienvenida",
+          "send": "text",
+          "text": "bienvenida",
+          "pause_s": 0
+        },
+        {
+          "id": "audio_apertura",
+          "send": "voice",
+          "file": "audio-apertura.ogg",
+          "pause_s": 1
+        },
+        {
+          "id": "imagen_entrega",
+          "send": "image",
+          "file": "entrega.jpg",
+          "pause_s": 3
+        },
+        {
+          "id": "lo_que_recibes",
+          "send": "text",
+          "text": "lo_que_recibes",
+          "pause_s": 1
+        },
+        {
+          "id": "aporte_voluntario",
+          "send": "text",
+          "text": "aporte_voluntario",
+          "pause_s": 1
+        },
+        {
+          "id": "te_lo_mando",
+          "send": "text",
+          "text": "te_lo_mando",
+          "pause_s": 1
+        },
+        {
+          "id": "espera_respuesta",
+          "wait_reply_s": 60
+        },
+        {
+          "id": "ahora_enviamos",
+          "send": "text",
+          "text": "ahora_enviamos",
+          "pause_s": 2
+        },
+        {
+          "id": "pdf_18_proyectos",
+          "send": "document",
+          "file": "18-proyectos-costura-hogar.pdf",
+          "filename": "18 Proyectos de Costura para tu Hogar.pdf",
+          "pause_s": 0
+        },
+        {
+          "id": "aviso_regalos",
+          "send": "text",
+          "text": "aviso_regalos",
+          "pause_s": 2
+        },
+        {
+          "id": "pdf_12_accesorios",
+          "send": "document",
+          "file": "12-accesorios-y-regalos-rapidos.pdf",
+          "filename": "12 Accesorios y Regalos Rápidos.pdf",
+          "pause_s": 0
+        },
+        {
+          "id": "pdf_bolsos",
+          "send": "document",
+          "file": "bolsos-carteras-y-mochilas.pdf",
+          "filename": "Bolsos, Carteras y Mochilas.pdf",
+          "pause_s": 0
+        },
+        {
+          "id": "invitacion_aporte",
+          "send": "text",
+          "text": "invitacion_aporte",
+          "pause_s": 5
+        },
+        {
+          "id": "datos_transferencia",
+          "send": "text",
+          "text": "datos_transferencia",
+          "pause_s": 2
+        },
+        {
+          "id": "urgencia",
+          "send": "text",
+          "text": "urgencia",
+          "pause_s": 2
+        }
+      ],
+      "end": "waiting_payment",
+      "followups": [
+        {
+          "id": "seguimiento_30",
+          "text": "seguimiento_30",
+          "delay_min": 30
+        }
+      ]
+    },
+    "si_paga": {
+      "steps": [
+        {
+          "id": "gracias",
+          "send": "text",
+          "text": "gracias",
+          "pause_s": 0
+        },
+        {
+          "id": "ahora_enviamos_pago",
+          "send": "text",
+          "text": "ahora_enviamos_pago",
+          "pause_s": 2
+        },
+        {
+          "id": "pdf_hecho_en_casa",
+          "send": "document",
+          "file": "hecho-en-casa-para-los-tuyos.pdf",
+          "filename": "Hecho en Casa para los Tuyos.pdf",
+          "pause_s": 0
+        },
+        {
+          "id": "pdf_tu_rincon",
+          "send": "document",
+          "file": "tu-rincon-de-costura.pdf",
+          "filename": "Tu Rincón de Costura.pdf",
+          "pause_s": 0
+        },
+        {
+          "id": "pdf_navidad",
+          "send": "document",
+          "file": "navidad-hecha-en-casa.pdf",
+          "filename": "Navidad Hecha en Casa.pdf",
+          "pause_s": 0
+        }
+      ],
+      "end": "paid"
+    }
+  },
+  "intents": {
+    "ya_pague": {
+      "cancel_followups": true,
+      "tag": "dice que pagó",
+      "reply": "pedir_comprobante"
+    },
+    "pago_mas_tarde": {
+      "cancel_followups": true,
+      "reply": "preguntar_cuando",
+      "reminder": "recordatorio"
+    },
+    "no_me_interesa": {
+      "cancel_followups": true,
+      "tag": "perdida",
+      "reply": "cierre_no_interesa",
+      "end": "lost"
+    }
+  },
+  "receipt": {
+    "valid": {
+      "sequence": "si_paga",
+      "tag": "pagado"
+    },
+    "doubtful": {
+      "tag": "revisar",
+      "notify_self": true
+    }
+  },
+  "texts": {
+    "bienvenida": "¡Hola! 👋 Somos Anto y Leo 😍\nQué bueno que te animaste a coser 🧵, llegaste al lugar correcto.\nTe dejo un audio cortito contándote de qué se trata 🎙️ (dale play, vale la pena) 😉",
+    "lo_que_recibes": "📦 Esto es lo que vas a recibir 🧵✨\n\n📘 18 Proyectos de Costura para tu Hogar, de principiante a intermedio\n\n📐 Moldes para imprimir a tamaño real\n\n✂️ Paso a paso ilustrado, con nivel y tiempo de cada proyecto\n\n❤️ Todo diseñado para que puedas coser cosas lindas para tu hogar, paso a paso y sin complicarte, aunque nunca hayas hecho costura.",
+    "aporte_voluntario": "Esto funciona con un aporte voluntario 🤍\n\nPrimero recibes el material, te das el tiempo de revisarlo, y después decides si lo apoyas con lo que sientas que te aportó ✨",
+    "te_lo_mando": "¿Te lo mando? 👇",
+    "ahora_enviamos": "Ahora te enviamos todo 💖",
+    "aviso_regalos": "✨ Y como agradecimiento por confiar en nosotros, te tenemos una sorpresa: te regalamos 2 guías más para que empieces con confianza y tengas proyectos para entretenerte 🧵🎁",
+    "invitacion_aporte": "✨ Ya recibiste todo el material, ahora te toca a ti decidir cómo apoyar este proyecto 🤍\n\n💖 Cada aporte nos permite seguir creando guías y moldes de costura para más personas.\n\nPuedes elegir el monto con el que te sientas más cómoda/o:\n\n💝 $15.000\n💝 $10.000\n💝 $7.000\n💝 $5.000\n💝 $3.000\n\nDe corazón, gracias por apoyar este proyecto 🤍",
+    "datos_transferencia": "💝 El aporte del proyecto es por transferencia:\n\n{{banco}}\n\n📩 Cuando realices el aporte envíame tu comprobante para confirmar 😁",
+    "urgencia": "🎁 ¡Y eso no es todo! Hay una sorpresa para quienes actúan rápido.\nSi realizas un aporte hoy y nos envias el comprobante, te llevas GRATIS estos 3 libros exclusivos:\n\n🧸 *Hecho en Casa para los Tuyos*: Proyectos con molde a tamaño real para coser para toda la familia: peluches, cojines y mucho más.\n\n✂️ *Tu Rincón de Costura*: Comienza a decorar tu espacio y hacerlo propio con 8 proyectos para hacerte sentir más comodo a la hora de coser. \n\n🎄 *Navidad Hecha en Casa*: Varios proyectos para coser antes del 24: moños y adornos para el árbol y demás\n\n💖 Tu aporte nos ayuda a crear más libros para ayudar a otras personas, te lo agradeceríamos de corazón 💝",
+    "gracias": "¡Gracias de corazón por tu aporte! 🤍",
+    "ahora_enviamos_pago": "Ahora te enviamos todo💖",
+    "seguimiento_30": "¿Cómo vas con los proyectos? 😊 Si todavía no alcanzaste a hacer el aporte, tranquila.\nSolo avisame si vas a aportar para guardarte y luego confirmarte 💞",
+    "pedir_comprobante": "¡Gracias! 🤍 ¿Me envías el comprobante para confirmarlo?",
+    "preguntar_cuando": "¡Claro, tranquila! 🤍 ¿Cuándo te acomoda que te lo recuerde?",
+    "recordatorio": "¡Hola! 🤍 Te escribo como me pediste para recordarte el aporte. Cuando lo hagas, envíame el comprobante 😊",
+    "cierre_no_interesa": "¡Gracias por contarnos! 🤍 El material es tuyo igual, disfrútalo. Si algún día te animas, aquí estamos 🧵"
+  }
+}

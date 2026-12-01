@@ -1,0 +1,159 @@
+import { z } from 'zod';
+
+/**
+ * Formato de un flujo (archivo flows/<nombre>.json). Los textos se referencian por clave;
+ * pueden contener variables {{nombre}} que se resuelven con la configuración local de la conexión.
+ */
+
+const Id = z.string().regex(/^[a-z0-9_]+$/, 'usa minúsculas, dígitos y "_"');
+const TextKey = Id;
+const FileName = z
+  .string()
+  .regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/, 'nombre de archivo sin carpetas ni espacios');
+
+const Pause = {
+  /** Espera antes de enviar el paso (segundos). Las pausas de hasta 60 s se humanizan ±30 %. */
+  pause_s: z.number().min(0).max(3600).default(0),
+};
+
+const TextStep = z.strictObject({ id: Id, send: z.literal('text'), text: TextKey, ...Pause });
+const VoiceStep = z.strictObject({ id: Id, send: z.literal('voice'), file: FileName, ...Pause });
+const ImageStep = z.strictObject({
+  id: Id,
+  send: z.literal('image'),
+  file: FileName,
+  caption: TextKey.optional(),
+  ...Pause,
+});
+const DocumentStep = z.strictObject({
+  id: Id,
+  send: z.literal('document'),
+  file: FileName,
+  /** Nombre visible para la clienta al recibir el documento. */
+  filename: z.string().min(1),
+  ...Pause,
+});
+const SendStep = z.discriminatedUnion('send', [TextStep, VoiceStep, ImageStep, DocumentStep]);
+
+/** Espera hasta N segundos una respuesta; si llega, sigue de inmediato; si no, sigue igual. */
+const WaitStep = z.strictObject({ id: Id, wait_reply_s: z.number().int().min(1).max(3600) });
+
+export const StepSchema = z.union([SendStep, WaitStep]);
+
+const Followup = z.strictObject({
+  id: Id,
+  text: TextKey,
+  /** Minutos después de terminar la secuencia. Respeta el horario de silencio. */
+  delay_min: z.number().min(1).max(60 * 24 * 30),
+});
+
+const Sequence = z.strictObject({
+  steps: z.array(StepSchema).min(1),
+  /** Estado de la ejecución al terminar la secuencia. */
+  end: z.enum(['waiting_payment', 'paid', 'completed']),
+  /** Seguimientos agendados al terminar; se cancelan con una intención, un comprobante o una pausa. */
+  followups: z.array(Followup).default([]),
+});
+
+const IntentAction = z.strictObject({
+  cancel_followups: z.boolean().default(true),
+  tag: z.string().min(1).optional(),
+  reply: TextKey.optional(),
+  end: z.enum(['lost', 'completed']).optional(),
+  /** Pregunta cuándo y agenda un recordatorio con este texto a la hora que diga la clienta. */
+  reminder: TextKey.optional(),
+});
+
+export const FlowSchema = z
+  .strictObject({
+    name: Id,
+    description: z.string().optional(),
+    /** Disparadores: el mensaje normalizado (minúsculas, sin tildes) contiene alguno. */
+    triggers: z.array(z.string().min(1)).min(1),
+    /** Secuencia que se inicia con el disparador. */
+    start: Id.default('inicio'),
+    texts: z.record(TextKey, z.string().min(1)),
+    sequences: z.record(Id, Sequence),
+    intents: z
+      .strictObject({
+        ya_pague: IntentAction.optional(),
+        pago_mas_tarde: IntentAction.optional(),
+        no_me_interesa: IntentAction.optional(),
+      })
+      .default({}),
+    receipt: z
+      .strictObject({
+        valid: z.strictObject({ sequence: Id, tag: z.string().min(1).optional() }),
+        doubtful: z.strictObject({ tag: z.string().min(1).optional(), notify_self: z.boolean().default(true) }),
+      })
+      .optional(),
+  })
+  .superRefine((flow, ctx) => {
+    const issue = (path: (string | number)[], message: string) => ctx.addIssue({ code: 'custom', path, message });
+    const hasText = (key: string | undefined, path: (string | number)[]) => {
+      if (key !== undefined && !(key in flow.texts)) issue(path, `no existe el texto "${key}"`);
+    };
+    if (!(flow.start in flow.sequences)) issue(['start'], `no existe la secuencia "${flow.start}"`);
+    const ids = new Set<string>();
+    for (const [name, seq] of Object.entries(flow.sequences)) {
+      seq.steps.forEach((step, i) => {
+        const path = ['sequences', name, 'steps', i];
+        if (ids.has(step.id)) issue([...path, 'id'], `id de paso repetido "${step.id}"`);
+        ids.add(step.id);
+        if ('send' in step) {
+          if (step.send === 'text') hasText(step.text, [...path, 'text']);
+          if (step.send === 'image') hasText(step.caption, [...path, 'caption']);
+        }
+      });
+      seq.followups.forEach((f, i) => {
+        if (ids.has(f.id)) issue(['sequences', name, 'followups', i, 'id'], `id repetido "${f.id}"`);
+        ids.add(f.id);
+        hasText(f.text, ['sequences', name, 'followups', i, 'text']);
+      });
+    }
+    for (const [name, action] of Object.entries(flow.intents)) {
+      if (!action) continue;
+      hasText(action.reply, ['intents', name, 'reply']);
+      hasText(action.reminder, ['intents', name, 'reminder']);
+    }
+    if (flow.receipt && !(flow.receipt.valid.sequence in flow.sequences)) {
+      issue(['receipt', 'valid', 'sequence'], `no existe la secuencia "${flow.receipt.valid.sequence}"`);
+    }
+  });
+
+export type FlowDefinition = z.infer<typeof FlowSchema>;
+export type Step = z.infer<typeof StepSchema>;
+export type SendStepDef = z.infer<typeof SendStep>;
+export type SequenceDef = z.infer<typeof Sequence>;
+export type IntentActionDef = z.infer<typeof IntentAction>;
+
+export function isWaitStep(step: Step): step is z.infer<typeof WaitStep> {
+  return 'wait_reply_s' in step;
+}
+
+/** Archivos de media que usa el flujo (para validar que existan al arrancar). */
+export function mediaFiles(flow: FlowDefinition): string[] {
+  const files = new Set<string>();
+  for (const seq of Object.values(flow.sequences)) {
+    for (const step of seq.steps) if ('file' in step) files.add(step.file);
+  }
+  return [...files];
+}
+
+/** Variables {{x}} usadas en los textos. */
+export function textVariables(flow: FlowDefinition): string[] {
+  const vars = new Set<string>();
+  for (const text of Object.values(flow.texts)) {
+    for (const m of text.matchAll(/\{\{\s*([a-z0-9_]+)\s*\}\}/g)) vars.add(m[1]!);
+  }
+  return [...vars];
+}
+
+/** Reemplaza {{x}} por su valor. Lanza error si falta alguna variable. */
+export function renderText(text: string, vars: Record<string, string>): string {
+  return text.replace(/\{\{\s*([a-z0-9_]+)\s*\}\}/g, (_, name: string) => {
+    const value = vars[name];
+    if (value === undefined) throw new Error(`Falta la variable {{${name}}}`);
+    return value;
+  });
+}
