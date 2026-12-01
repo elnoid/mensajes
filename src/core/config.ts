@@ -1,0 +1,37 @@
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { z } from 'zod';
+
+const EnvSchema = z.object({
+  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+  DATA_DIR: z.string().min(1).default('./data'),
+  CALL_REJECT_MESSAGE: z.string().default(''),
+});
+
+export type Config = {
+  logLevel: z.infer<typeof EnvSchema>['LOG_LEVEL'];
+  dataDir: string;
+  callRejectMessage: string | null;
+};
+
+/** Identificador de conexión: minúsculas, dígitos, guion y guion bajo (se usa en rutas de disco). */
+export const ConnectionIdSchema = z
+  .string()
+  .regex(/^[a-z0-9][a-z0-9_-]{0,31}$/, 'connection_id inválido: usa a-z, 0-9, "-" o "_" (máx. 32)');
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env, envFile = '.env'): Config {
+  if (env === process.env && existsSync(envFile)) {
+    process.loadEnvFile(envFile);
+  }
+  const parsed = EnvSchema.parse(env);
+  return {
+    logLevel: parsed.LOG_LEVEL,
+    dataDir: path.resolve(parsed.DATA_DIR),
+    callRejectMessage: parsed.CALL_REJECT_MESSAGE.trim() || null,
+  };
+}
+
+/** Carpeta de credenciales de sesión de una conexión. Nunca se expone fuera del servidor. */
+export function authStateDir(config: Config, connectionId: string): string {
+  return path.join(config.dataDir, 'auth_state', ConnectionIdSchema.parse(connectionId));
+}
