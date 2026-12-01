@@ -6,7 +6,8 @@ import { matchesTrigger, normalizeText } from '../../src/flows/normalize.js';
 import { FlowSchema, isWaitStep, renderText } from '../../src/flows/schema.js';
 import { BANCO_PRUEBA, costuraFlow, FLOWS_DIR, makeDataDir } from '../fixtures.js';
 
-const doc = readFileSync('docs/flujo-costura.md', 'utf8');
+// En Windows git puede descargar el documento con CRLF: se normaliza a LF antes de comparar.
+const doc = readFileSync('docs/flujo-costura.md', 'utf8').replace(/\r\n?/g, '\n');
 
 /** Textos del documento aprobado: "### `clave`" seguido de un bloque ```text. */
 function docTexts(): Record<string, string> {

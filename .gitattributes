@@ -1,0 +1,6 @@
+# Saltos de línea LF en todos los sistemas (los textos aprobados deben ser idénticos en Windows)
+* text=auto eol=lf
+*.ogg binary
+*.jpg binary
+*.png binary
+*.pdf binary
