@@ -80,7 +80,7 @@ con monto mayor que 0.
 - Jobs vencidos durante una caída: se ejecutan si el atraso < `late_grace_min` (60); si no, se cancelan y registran.
 - Jobs que vencen durante una pausa del chat se descartan.
 
-## Archivos (en `data/media/costura/`, fuera de git)
+## Archivos (en `data/media/<connection_id>/`, fuera de git; p. ej. `data/media/prueba/`)
 
 | Archivo en disco | Nombre visible al enviar | Uso |
 |---|---|---|

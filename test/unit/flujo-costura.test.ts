@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { FlowConfigError, loadConnectionSetup } from '../../src/flows/loader.js';
 import { matchesTrigger, normalizeText } from '../../src/flows/normalize.js';
@@ -139,6 +140,13 @@ describe('cargador de configuración local', () => {
       expect(problems).toMatch(/entrega\.jpg/);
       expect(problems).toMatch(/banco\.txt/);
     }
+  });
+
+  it('no arranca si banco.txt sigue siendo la plantilla', () => {
+    const d = makeDataDir(['prueba']);
+    dirs.push(d.cleanup);
+    writeFileSync(path.join(d.dataDir, 'conexiones', 'prueba', 'banco.txt'), 'COMPLETAR: banco\nCOMPLETAR: titular\nCOMPLETAR: RUT\n');
+    expect(() => loadConnectionSetup(paths(d.dataDir), 'prueba')).toThrow(/COMPLETAR/);
   });
 
   it('sin config.json la conexión no corre flujos', () => {

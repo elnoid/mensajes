@@ -65,7 +65,10 @@ API oficial de WhatsApp, permisos por rol, venta del servicio a terceros, más d
 - Limitación aceptada: el modelo no detecta imágenes editadas; la confirmación real es la cartola bancaria.
 
 ### Pausa manual del bot
-- Por comandos en el chat "Yo" (contigo mismo): `#pausa +569XXXXXXXX` y `#bot +569XXXXXXXX`. Nada llega a la clienta.
+- Por comandos en el chat "Yo" (contigo mismo). Nada llega a la clienta.
+  - `#pausa` (o `#pausa 10`): lista los últimos N chats con actividad (5 por defecto, máx. 20), numerados, con nombre de WhatsApp y teléfono. Se responde con el número (o varios: `1 3`).
+  - `#bot` (o `#bot 10`): lista solo los chats pausados; se responde con el número para reactivar.
+  - La lista queda en `pending_commands` y vence a los 10 minutos. Comandos atrasados (llegados con el bot apagado) no se ejecutan.
 - La pausa expira sola tras un plazo configurable por conexión (24 h por defecto); se puede reanudar antes con comando o desde el panel.
 - Seguimientos que vencen durante la pausa se descartan.
 - Mensajes manuales enviados desde el teléfono se registran como `human` pero no pausan el bot.
@@ -77,6 +80,20 @@ API oficial de WhatsApp, permisos por rol, venta del servicio a terceros, más d
 - Horario de silencio: los envíos se corren al final del horario, salvo un recordatorio con hora pedida explícitamente por la clienta.
 - Si la clienta vuelve a escribir el disparador, el flujo se reinicia.
 - Jobs vencidos durante una caída: se ejecutan si el atraso es menor que `late_grace_min` (60 min por defecto); si no, se cancelan y se registran.
+
+### Motor de flujo (iteración 3)
+- Flujo como datos en `flows/<nombre>.json` (en git, sin datos bancarios), validado con zod al arrancar y guardado en `flows` con versión (nueva versión solo si cambia el contenido; cada ejecución sigue con su versión).
+- Configuración local por conexión, fuera de git: `data/conexiones/<id>/config.json` (`{"flujos": ["costura"], "silencio": "22:00-09:00"}`) y `data/conexiones/<id>/<variable>.txt` para cada `{{variable}}` (p. ej. `banco.txt`). Media en `data/media/<id>/`. Sin `config.json` la conexión no corre flujos. `npm run conexion:preparar` crea las plantillas y lista lo que falta.
+- El bot no arranca si falta un archivo, una variable o si `banco.txt` sigue diciendo "COMPLETAR".
+- Cada paso, espera, seguimiento y recordatorio es un job en `scheduled_jobs` (no `setTimeout` encadenados). Al terminar un job, en la misma transacción se marca hecho y se agenda el siguiente. Se toman con `UPDATE` condicional (idempotente) y `dedupe_key` única.
+- Tras un reinicio del proceso, los jobs que quedaron `running` se reintentan (se prefiere un posible duplicado a perder un envío). Un envío que falla se reintenta 2 veces (15 s, 30 s); si sigue fallando, la ejecución se corta y se avisa al chat "Yo".
+- Pausas: las de hasta 60 s se humanizan ±30 % y muestran "escribiendo…" ("grabando audio…" antes de la nota de voz); las largas son exactas. Respuestas, seguimientos y recordatorios muestran "escribiendo…" ~2 s antes.
+- Intenciones y comprobantes se evalúan desde el paso 15 (`waiting_payment`) y mientras se pregunta cuándo (`asking_when`); antes, los mensajes solo se guardan (salvo la respuesta a "¿Te lo mando?").
+- Comprobante dudoso: además de etiquetar y avisar, cancela el seguimiento de 30 min (ya envió algo parecido a un comprobante).
+- Pago más tarde: si no se entiende la fecha, el recordatorio queda para el día siguiente a las 10:00. Recordatorio con hora explícita → política `exact` (ignora el silencio); sin hora → `defer`.
+- Un job que vence durante una pausa se descarta; si era un paso de la secuencia, la ejecución termina con `end_reason = 'pausa'`. Si vence fuera de `late_grace_min`, se marca `expired` y la secuencia termina con `end_reason = 'atraso'`.
+- IA detrás de interfaces (`IntentClassifier`, `ReceiptReader`, `WhenParser`). Iteración 3: palabras clave, intérprete de fechas simple y lector que responde siempre "dudoso".
+- Modo solo para desarrollo: `DEV_ESCALA_TIEMPO=60` divide por 60 las esperas mayores de 60 s (seguimiento, recordatorios, duración de la pausa); `DEV_COMPROBANTE=valido` acepta cualquier imagen como comprobante.
 
 ### Avisos
 Al chat "Yo" de cada conexión (comprobante por revisar, errores). Si la conexión cae, el estado se ve en el panel.
@@ -106,10 +123,11 @@ Mixtas: algunas de la dueña, otras de personas de confianza que entran al panel
 | `contacts` | id, connection_id, lid, phone, name — UNIQUE(connection_id, lid) y UNIQUE(connection_id, phone) |
 | `messages` | id, connection_id, contact_id, wa_message_id, direction, type, body, media_path, sent_by (`flow`/`ai`/`human`/`contact`/`system`), offline, wa_timestamp, created_at — UNIQUE(connection_id, wa_message_id) |
 | `tags`, `contact_tags` | etiquetas por conexión |
+| `pending_commands` | connection_id, command, options_json, expires_at (lista de `#pausa`/`#bot` esperando un número) |
 | `chat_state` | connection_id, contact_id, paused_until, paused_by |
 | `flows` | id, connection_id, name, version, definition_json, active |
-| `flow_runs` | id, connection_id, contact_id, flow_id, flow_version, current_step, status, end_reason, started_at, ended_at |
-| `scheduled_jobs` | id, connection_id, contact_id, flow_run_id, kind, run_at, payload_json, status, attempts, last_error — índice (status, run_at) |
+| `flow_runs` | id, connection_id, contact_id, flow_id, flow_version, current_sequence, current_step, status, end_reason, started_at, ended_at — una sola activa por contacto |
+| `scheduled_jobs` | id, connection_id, contact_id, flow_run_id, kind, step_id, run_at, quiet_policy, payload_json, status, attempts, last_error, dedupe_key — índice (status, run_at) |
 | `flow_events` | connection_id, flow_run_id, step_id, event, created_at |
 | `payments` | id, connection_id, contact_id, flow_run_id, message_id, amount, recipient_match, confidence, status, raw_json |
 | `ai_calls` | connection_id, contact_id, kind, model, input_tokens, output_tokens, created_at |

@@ -14,7 +14,8 @@
     "lint": "eslint .",
     "test": "vitest run",
     "check": "npm run lint && npm run typecheck && npm test",
-    "db:resumen": "tsx src/scripts/db-resumen.ts"
+    "db:resumen": "tsx src/scripts/db-resumen.ts",
+    "conexion:preparar": "tsx src/scripts/preparar-conexion.ts"
   },
   "dependencies": {
     "baileys": "7.0.0",

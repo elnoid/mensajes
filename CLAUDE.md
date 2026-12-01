@@ -6,7 +6,8 @@ Plataforma personal de WhatsApp (Baileys + TypeScript + SQLite + Claude). Decisi
 - `npm install` — dependencias
 - `npm run dev` — arranca todas las conexiones habilitadas (crea `prueba` si no hay ninguna)
 - `npm run dev -- --connection <id>` — arranca solo esa conexión (la crea si no existe)
-- `npm run db:resumen` — estado, contactos y últimos mensajes por conexión
+- `npm run db:resumen` — estado, contactos, flujos y últimos mensajes por conexión
+- `npm run conexion:preparar -- --connection <id>` — crea la configuración local (`data/conexiones/<id>/`) y lista los archivos de media que faltan
 - En Windows/PowerShell usar `npm.cmd` en vez de `npm`
 - `npm run check` — lint + typecheck + tests (debe pasar antes de cada commit)
 - `npm test` — tests (vitest)
@@ -16,7 +17,8 @@ Plataforma personal de WhatsApp (Baileys + TypeScript + SQLite + Claude). Decisi
 - Responder y documentar en español.
 - Toda tabla, función y dato lleva `connection_id`.
 - WhatsApp solo a través de `src/whatsapp/adapter.ts`; tests con el adaptador falso, nunca con un número real.
-- Flujos como datos (JSON validado), nunca en el código.
+- Flujos como datos (`flows/*.json` validado con zod), nunca en el código. Textos exactos de `docs/flujo-costura.md`.
+- Datos bancarios solo en `data/conexiones/<id>/banco.txt`, nunca en git.
 - Estado y seguimientos en la base de datos, nunca solo en memoria.
 - Nunca commitear `.env`, `data/`, `auth_state/` ni bases de datos.
 - Desarrollo solo con el número de prueba; el número de ventas se conecta solo en el servidor.

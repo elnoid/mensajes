@@ -14,11 +14,17 @@ npm run check
 npm run dev -- --connection prueba
 ```
 
-## Verificación de la iteración 2 (Windows: usar `npm.cmd`)
+## Configurar una conexión (Windows: usar `npm.cmd`)
+1. `npm run conexion:preparar -- --connection prueba` crea `data/conexiones/prueba/` y `data/media/prueba/`.
+2. Escribe los datos de transferencia en `data/conexiones/prueba/banco.txt` (3 líneas).
+3. Copia en `data/media/prueba/` los archivos que lista el comando (nombres exactos de `docs/flujo-costura.md`).
+4. Repite el paso 1 hasta que diga "✅ La conexión está lista".
+
+## Verificación de la iteración 3
 1. `npm run check` en verde.
-2. `npm run dev` y desde otro teléfono enviar "hola": llega "eco: hola".
-3. Responder a mano desde el teléfono de prueba, llamar al número y escribir en el chat "Yo".
-4. Detener (Ctrl+C), enviar 1 mensaje desde el otro teléfono, volver a arrancar: ese mensaje recibe eco.
-5. `npm run db:resumen`: aparecen los mensajes (`contact`, `system`, `human` y la llamada) y nada del chat "Yo".
+2. Con `DEV_ESCALA_TIEMPO=60` en `.env`: `npm run dev -- --connection prueba`.
+3. Desde otro teléfono escribir "Quiero coser": llega la secuencia completa (texto, nota de voz, imagen, 3 PDF, aporte, datos, urgencia) y el seguimiento ~30 s después.
+4. En el chat "Yo": `#pausa`, responder con el número; escribir "Quiero coser" desde el otro teléfono: no responde. `#bot` y el número: vuelve a responder.
+5. `npm run db:resumen`: se ven el flujo, sus pasos y etiquetas.
 
 Las credenciales de sesión quedan en `data/auth_state/<connection_id>/` y la base en `data/app.db` (fuera de git).

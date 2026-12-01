@@ -11,6 +11,9 @@ import { type FlowDefinition, FlowSchema, mediaFiles, renderText, textVariables 
  *   data/conexiones/<id>/<variable>.txt → valor de {{variable}} (p. ej. banco.txt)
  *   data/media/<id>/                  → archivos que envían los flujos
  */
+/** Texto de las plantillas que crea `npm run conexion:preparar`: si sigue ahí, el bot no arranca. */
+export const PLACEHOLDER = 'COMPLETAR';
+
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const LocalConfigSchema = z.strictObject({
   flujos: z.array(z.string().regex(/^[a-z0-9_]+$/)).default([]),
@@ -124,6 +127,9 @@ export function loadConnectionSetup(paths: LoaderPaths, connectionId: string): C
     for (const v of textVariables(flow.definition)) {
       if (variables[v] === undefined) problems.push(`falta la variable {{${v}}}: crea ${path.join(configDir, `${v}.txt`)}`);
       else if (!variables[v]) problems.push(`la variable {{${v}}} está vacía (${path.join(configDir, `${v}.txt`)})`);
+      else if (variables[v]!.includes(PLACEHOLDER)) {
+        problems.push(`completa ${path.join(configDir, `${v}.txt`)} (todavía dice "${PLACEHOLDER}")`);
+      }
     }
     if (problems.length === 0) {
       for (const text of Object.values(flow.definition.texts)) renderText(text, variables);
