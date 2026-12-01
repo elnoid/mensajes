@@ -8,6 +8,9 @@ import type {
   ReceiptInput,
   ReceiptReader,
   ReceiptVerdict,
+  ReplyInput,
+  ReplyResult,
+  ReplyWriter,
   WhenInput,
   WhenParser,
   WhenResult,
@@ -66,5 +69,17 @@ export class FakeClaudeClient implements ClaudeClient {
     if (out === 'refusal') return { output: null, stopReason: 'refusal', usage: this.usage, model: 'fake' };
     const parsed = req.schema.safeParse(out);
     return { output: parsed.success ? parsed.data : null, stopReason: 'end_turn', usage: this.usage, model: 'fake' };
+  }
+}
+
+/** Redactor de respuestas programable: devuelve los resultados de `next` en orden (por defecto, no responder). */
+export class FakeReplyWriter implements ReplyWriter {
+  readonly calls: ReplyInput[] = [];
+  readonly next: (ReplyResult | null)[] = [];
+
+  async write(input: ReplyInput): Promise<ReplyResult | null> {
+    this.calls.push(input);
+    if (this.next.length > 0) return this.next.shift()!;
+    return { respond: false, reply: '', needsHuman: false, humanReason: null };
   }
 }

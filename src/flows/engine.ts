@@ -1,11 +1,12 @@
 import path from 'node:path';
-import type { AiServices, Intent } from '../ai/types.js';
+import type { AiServices, ChatLine, Intent } from '../ai/types.js';
 import { localDayAt } from '../core/time.js';
 import { SHORT_PAUSE_MS, scaleDelay } from '../core/time-scale.js';
 import { getChatState, isPaused } from '../db/repos/chat-state.js';
 import { getConnection, setQuietHours } from '../db/repos/connections.js';
 import { type ContactRow, getContact, toRef } from '../db/repos/contacts.js';
 import { logFlowEvent } from '../db/repos/events.js';
+import { listMessages, type MessageRow } from '../db/repos/messages.js';
 import { type FlowRow, getActiveFlow, getFlow, upsertFlowVersion } from '../db/repos/flows.js';
 import {
   cancelJob,
@@ -144,6 +145,7 @@ export class FlowEngine {
           connectionId: this.rt.connectionId,
           contactId: contact.id,
           text: msg.text,
+          recent: this.history(contact, 8, msg.id),
         });
         const decisive = intent === 'ya_pague' || intent === 'no_me_interesa';
         if (run.status === 'asking_when' && !decisive) return this.handleWhen(run, contact, msg.text);
@@ -236,7 +238,13 @@ export class FlowEngine {
     const now = this.rt.now();
     const quiet = this.quietHours();
     const timeZone = quiet?.timeZone ?? this.timeZone();
-    const parsed = await this.opts.ai.when.parse({ text, now, timeZone });
+    const parsed = await this.opts.ai.when.parse({
+      connectionId,
+      contactId: contact.id,
+      text,
+      now,
+      timeZone,
+    });
     const def = this.definition(run.flow_id);
     const reminderText = def.intents.pago_mas_tarde?.reminder;
     if (!reminderText) return 'stored';
@@ -287,6 +295,7 @@ export class FlowEngine {
       contactId: contact.id,
       messageId: msg.id,
       ...(msg.text ? { caption: msg.text } : {}),
+      account: this.opts.setup.variables.banco ?? '',
     });
     const now = this.rt.now();
     const receipt = def.receipt;
@@ -575,6 +584,18 @@ export class FlowEngine {
 
   // ───────────────────────────── utilidades ─────────────────────────────
 
+  /** Últimos mensajes del chat como líneas de conversación (sin `excludeId`, el mensaje que se está analizando). */
+  history(contact: ContactRow, limit: number, excludeId?: string): ChatLine[] {
+    const rows = listMessages(this.rt.db, this.rt.connectionId, contact.id)
+      .filter((m) => m.wa_message_id !== excludeId && m.type !== 'call')
+      .slice(-limit);
+    return rows.map((m) => ({
+      from: m.direction === 'in' ? 'clienta' : 'negocio',
+      text: describeMessage(m),
+      at: new Date(m.wa_timestamp),
+    }));
+  }
+
   private text(def: FlowDefinition, key: string): string {
     const raw = def.texts[key];
     if (raw === undefined) throw new Error(`El flujo ${def.name} no tiene el texto "${key}"`);
@@ -631,5 +652,22 @@ export class FlowEngine {
       detail,
       at: this.rt.now(),
     });
+  }
+}
+
+/** Texto de un mensaje para dar contexto a la IA (los archivos se describen entre corchetes). */
+export function describeMessage(m: MessageRow): string {
+  const body = m.body?.trim();
+  switch (m.type) {
+    case 'text':
+      return body ?? '';
+    case 'image':
+      return body ? `[imagen] ${body}` : '[imagen]';
+    case 'audio':
+      return m.direction === 'out' ? '[nota de voz de bienvenida]' : '[nota de voz]';
+    case 'document':
+      return body ? `[documento: ${body}]` : '[documento]';
+    default:
+      return `[${m.type}]`;
   }
 }

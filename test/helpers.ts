@@ -1,4 +1,4 @@
-import { FakeIntentClassifier, FakeReceiptReader, FakeWhenParser } from '../src/ai/fakes.js';
+import { FakeIntentClassifier, FakeReceiptReader, FakeReplyWriter, FakeWhenParser } from '../src/ai/fakes.js';
 import { FakeClock } from '../src/core/clock.js';
 import { createLogger } from '../src/core/logger.js';
 import { ConnectionManager } from '../src/connections/manager.js';
@@ -30,7 +30,12 @@ export type SetupOptions = {
 export function setup(opts: SetupOptions = {}) {
   const db = opts.db ?? openDatabase(':memory:');
   const clock = opts.clock ?? new FakeClock(MEDIODIA);
-  const ai = { intents: new FakeIntentClassifier(), receipts: new FakeReceiptReader(), when: new FakeWhenParser() };
+  const ai = {
+    intents: new FakeIntentClassifier(),
+    receipts: new FakeReceiptReader(),
+    when: new FakeWhenParser(),
+    replies: new FakeReplyWriter(),
+  };
   const adapters = new Map<string, FakeAdapter>();
   const dataDir = opts.dataDir;
   const manager = new ConnectionManager({

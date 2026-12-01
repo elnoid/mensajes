@@ -6,6 +6,8 @@ import type {
   IntentInput,
   ReceiptReader,
   ReceiptVerdict,
+  ReplyResult,
+  ReplyWriter,
   WhenInput,
   WhenParser,
   WhenResult,
@@ -92,5 +94,12 @@ export class SimpleWhenParser implements WhenParser {
     let at = localDayAt(now, addDays ?? 0, h, minute, timeZone);
     if (addDays === null && at.getTime() <= now.getTime()) at = localDayAt(now, 1, h, minute, timeZone);
     return { at, explicitTime: hour !== null };
+  }
+}
+
+/** Sin IA no se responden mensajes fuera del flujo: quedan guardados. */
+export class NoReplyWriter implements ReplyWriter {
+  async write(): Promise<ReplyResult | null> {
+    return null;
   }
 }

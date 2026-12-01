@@ -1,4 +1,4 @@
-import { FixedReceiptReader, KeywordIntentClassifier, SimpleWhenParser } from '../ai/simple.js';
+import { FixedReceiptReader, KeywordIntentClassifier, NoReplyWriter, SimpleWhenParser } from '../ai/simple.js';
 import type { AiServices } from '../ai/types.js';
 import { type Clock, systemClock } from '../core/clock.js';
 import type { Logger } from '../core/logger.js';
@@ -41,7 +41,12 @@ export type ManagerOptions = {
 type Running = { rt: ConnectionRuntime; engine: FlowEngine; status: ConnectionStatus; timer: NodeJS.Timeout };
 
 export function defaultAi(): AiServices {
-  return { intents: new KeywordIntentClassifier(), receipts: new FixedReceiptReader('doubtful'), when: new SimpleWhenParser() };
+  return {
+    intents: new KeywordIntentClassifier(),
+    receipts: new FixedReceiptReader('doubtful'),
+    when: new SimpleWhenParser(),
+    replies: new NoReplyWriter(),
+  };
 }
 
 /** Arranca y detiene conexiones. Cada una tiene su adaptador, runtime y motor, aislados por connection_id. */
