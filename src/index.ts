@@ -23,6 +23,12 @@ async function main(): Promise<void> {
     qrcode.generate(qr, { small: true });
   });
   adapter.on('status', (status) => log.info({ connectionId, status }, 'estado de conexión'));
+  adapter.on('message', (msg) =>
+    log.debug(
+      { connectionId, chatId: msg.chatId, chatIdAlt: msg.chatIdAlt, fromMe: msg.fromMe, type: msg.type },
+      'diagnóstico: mensaje normalizado',
+    ),
+  );
   attachCallRejection(adapter, { message: config.callRejectMessage }, log);
   attachEcho(adapter, log);
 

@@ -135,6 +135,20 @@ export class BaileysAdapter implements WhatsAppAdapter {
     });
 
     socket.ev.on('messages.upsert', ({ messages, type }) => {
+      for (const raw of messages) {
+        // Diagnóstico (LOG_LEVEL=debug): formato de JIDs, mensajes propios y offline. Sin contenido.
+        this.log.debug(
+          {
+            upsertType: type,
+            fromMe: raw.key.fromMe,
+            remoteJid: raw.key.remoteJid,
+            remoteJidAlt: raw.key.remoteJidAlt,
+            contentType: getContentType(normalizeMessageContent(raw.message)),
+            ts: Number(raw.messageTimestamp ?? 0),
+          },
+          'diagnóstico: messages.upsert',
+        );
+      }
       if (type !== 'notify') return;
       for (const raw of messages) {
         const msg = this.toIncoming(raw);
@@ -144,6 +158,10 @@ export class BaileysAdapter implements WhatsAppAdapter {
 
     socket.ev.on('call', (calls) => {
       for (const c of calls) {
+        this.log.debug(
+          { status: c.status, from: c.from, chatId: c.chatId, callerPn: c.callerPn, isVideo: c.isVideo },
+          'diagnóstico: call',
+        );
         if (c.status !== 'offer') continue;
         void this.emitter.emit('call', {
           connectionId: this.connectionId,
