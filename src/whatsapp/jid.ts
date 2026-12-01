@@ -43,6 +43,15 @@ export function chatJidFor(ref: ContactRef): string {
   throw new Error('Contacto sin identificador');
 }
 
+/**
+ * JID del chat "Yo" (contigo mismo) para avisos y respuestas a comandos. Se prefiere el teléfono:
+ * escribirse a uno mismo por número es la forma probada; el LID queda como respaldo.
+ */
+export function selfChatJid(self: ContactRef): string {
+  if (self.phone) return `${self.phone}@s.whatsapp.net`;
+  return chatJidFor(self);
+}
+
 /** "+56 9 1234-5678" → "56912345678". Devuelve null si no parece un número. */
 export function normalizePhone(input: string): string | null {
   const digits = input.replace(/[^\d]/g, '');

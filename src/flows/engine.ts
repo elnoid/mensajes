@@ -1,0 +1,635 @@
+import path from 'node:path';
+import type { AiServices, Intent } from '../ai/types.js';
+import { localDayAt } from '../core/time.js';
+import { SHORT_PAUSE_MS, scaleDelay } from '../core/time-scale.js';
+import { getChatState, isPaused } from '../db/repos/chat-state.js';
+import { getConnection, setQuietHours } from '../db/repos/connections.js';
+import { type ContactRow, getContact, toRef } from '../db/repos/contacts.js';
+import { logFlowEvent } from '../db/repos/events.js';
+import { type FlowRow, getActiveFlow, getFlow, upsertFlowVersion } from '../db/repos/flows.js';
+import {
+  cancelJob,
+  cancelRunJobs,
+  finishJob,
+  insertJob,
+  type JobKind,
+  type JobRow,
+  listJobs,
+  rescheduleJob,
+} from '../db/repos/jobs.js';
+import {
+  createRun,
+  endRun,
+  type FinalRunStatus,
+  type FlowRunRow,
+  getActiveRun,
+  getRun,
+  isActiveStatus,
+  updateRun,
+} from '../db/repos/runs.js';
+import { addTag } from '../db/repos/tags.js';
+import { describeContact } from '../pipeline/format.js';
+import type { ConnectionRuntime } from '../pipeline/runtime.js';
+import { sendMediaToContact, sendToContact } from '../pipeline/sender.js';
+import { applyQuiet, isQuiet, type QuietHours, quietEnd } from '../scheduler/quiet.js';
+import { Scheduler } from '../scheduler/scheduler.js';
+import type { ChatPresence, IncomingMessage, OutgoingMedia } from '../whatsapp/adapter.js';
+import { chatJidFor, selfChatJid } from '../whatsapp/jid.js';
+import type { ConnectionSetup } from './loader.js';
+import { matchesTrigger } from './normalize.js';
+import { type FlowDefinition, type IntentActionDef, isWaitStep, renderText, type SendStepDef } from './schema.js';
+
+export type EngineOptions = {
+  rt: ConnectionRuntime;
+  setup: ConnectionSetup;
+  ai: AiServices;
+  /** Azar inyectable (0..1) para las pausas humanizadas. */
+  random?: () => number;
+  /**
+   * Solo desarrollo: divide por este factor las esperas mayores de 60 s
+   * (seguimiento de 30 min → 30 s con 60). 1 = tiempo real.
+   */
+  timeScale?: number;
+  /** Variación de las pausas cortas: 0,3 = ±30 %. */
+  jitter?: number;
+  /** Si devuelve false (conexión caída), los jobs esperan. */
+  canRun?: () => boolean;
+};
+
+/** Qué pasó con un mensaje entrante (para registro y tests). */
+export type MessageOutcome =
+  | 'stored'
+  | 'started'
+  | 'restarted'
+  | 'reply_continues'
+  | 'deferred'
+  | `intent:${Exclude<Intent, 'otro'>}`
+  | 'when_scheduled'
+  | 'receipt_valid'
+  | 'receipt_doubtful'
+  | 'receipt_not_receipt';
+
+type StepPayload = { sequence: string; index: number };
+type TextPayload = { text: string };
+type PresenceHint = { contact: ContactRow; presence: ChatPresence } | null;
+
+/** Espera con "escribiendo…" antes de respuestas, seguimientos y recordatorios. */
+const TYPING_MS = 2_000;
+
+/**
+ * Motor de flujo de una conexión. Cada paso y cada espera es un job en scheduled_jobs;
+ * el estado de cada clienta vive en flow_runs. Nada depende de la memoria del proceso.
+ */
+export class FlowEngine {
+  readonly scheduler: Scheduler;
+  private readonly rt: ConnectionRuntime;
+  private readonly random: () => number;
+  private readonly timeScale: number;
+  private readonly jitter: number;
+  private readonly definitions = new Map<number, FlowDefinition>();
+  private activeFlows: FlowRow[] = [];
+
+  constructor(private readonly opts: EngineOptions) {
+    this.rt = opts.rt;
+    this.random = opts.random ?? Math.random;
+    this.timeScale = Math.max(1, opts.timeScale ?? 1);
+    this.jitter = opts.jitter ?? 0.3;
+    this.scheduler = new Scheduler({
+      db: opts.rt.db,
+      connectionId: opts.rt.connectionId,
+      clock: opts.rt.clock,
+      log: opts.rt.log,
+      handler: (job) => this.handleJob(job),
+      onFailed: (job, err) => this.onJobFailed(job, err),
+      ...(opts.canRun ? { canRun: opts.canRun } : {}),
+    });
+  }
+
+  /** Guarda los flujos (versionados) y el horario de silencio; recupera jobs interrumpidos. */
+  init(): void {
+    const { db, connectionId } = this.rt;
+    const { setup } = this.opts;
+    if (setup.quiet !== undefined) setQuietHours(db, connectionId, setup.quiet?.start ?? null, setup.quiet?.end ?? null);
+    this.activeFlows = setup.flows.map((f) => {
+      const row = upsertFlowVersion(db, connectionId, f.definition.name, f.json, f.hash);
+      this.definitions.set(row.id, f.definition);
+      return row;
+    });
+    this.scheduler.recover();
+  }
+
+  get flowNames(): string[] {
+    return this.activeFlows.map((f) => f.name);
+  }
+
+  // ───────────────────────────── mensajes entrantes ─────────────────────────────
+
+  async onMessage(contact: ContactRow, msg: IncomingMessage): Promise<MessageOutcome> {
+    for (const flow of this.activeFlows) {
+      if (matchesTrigger(msg.text, this.definition(flow.id).triggers)) return this.startRun(contact, flow, msg);
+    }
+
+    const run = getActiveRun(this.rt.db, this.rt.connectionId, contact.id);
+    if (!run) return 'stored';
+    const def = this.definition(run.flow_id);
+
+    switch (run.status) {
+      case 'waiting_reply':
+        return this.continueAfterReply(run, def, contact);
+      case 'waiting_payment':
+      case 'asking_when': {
+        if (msg.type === 'image') return this.handleReceipt(run, def, contact, msg);
+        if (!msg.text) return 'stored';
+        const intent = await this.opts.ai.intents.classify({
+          connectionId: this.rt.connectionId,
+          contactId: contact.id,
+          text: msg.text,
+        });
+        const decisive = intent === 'ya_pague' || intent === 'no_me_interesa';
+        if (run.status === 'asking_when' && !decisive) return this.handleWhen(run, contact, msg.text);
+        const action = intent === 'otro' ? undefined : def.intents[intent];
+        if (intent !== 'otro' && action) return this.applyIntent(run, def, contact, intent, action);
+        return 'stored';
+      }
+      case 'running':
+        // Durante la secuencia los mensajes se guardan; la IA responde desde la iteración 4.
+        return 'deferred';
+      default:
+        return 'stored';
+    }
+  }
+
+  private async startRun(contact: ContactRow, flow: FlowRow, msg: IncomingMessage): Promise<MessageOutcome> {
+    const { db, connectionId } = this.rt;
+    const now = this.rt.now();
+    const def = this.definition(flow.id);
+    let restarted = false;
+    const hint = db.transaction((): PresenceHint => {
+      const previous = getActiveRun(db, connectionId, contact.id);
+      if (previous) {
+        restarted = true;
+        cancelRunJobs(db, connectionId, previous.id, now);
+        endRun(db, connectionId, previous.id, 'cancelled', 'reinicio', now);
+        this.event(previous, null, 'run_restarted');
+      }
+      const run = createRun(db, {
+        connectionId,
+        contactId: contact.id,
+        flowId: flow.id,
+        flowVersion: flow.version,
+        sequence: def.start,
+        at: now,
+      });
+      this.event(run, null, 'run_started', { trigger: msg.text, messageId: msg.id });
+      return this.advance(run, def, contact, def.start, 0);
+    })();
+    await this.afterAdvance(hint);
+    return restarted ? 'restarted' : 'started';
+  }
+
+  private async continueAfterReply(run: FlowRunRow, def: FlowDefinition, contact: ContactRow): Promise<MessageOutcome> {
+    const { db, connectionId } = this.rt;
+    const now = this.rt.now();
+    const wait = listJobs(db, connectionId, { runId: run.id, status: 'pending' }).find((j) => j.kind === 'wait_timeout');
+    // Si el job ya se estaba ejecutando (venció justo ahora), gana él: no se avanza dos veces.
+    if (!wait || !cancelJob(db, connectionId, wait.id, now)) return 'stored';
+    const { sequence, index } = JSON.parse(wait.payload_json) as StepPayload;
+    const hint = db.transaction((): PresenceHint => {
+      updateRun(db, connectionId, run.id, { status: 'running' });
+      this.event(run, wait.step_id, 'reply_received');
+      return this.advance(run, def, contact, sequence, index + 1);
+    })();
+    await this.afterAdvance(hint);
+    return 'reply_continues';
+  }
+
+  private async applyIntent(
+    run: FlowRunRow,
+    def: FlowDefinition,
+    contact: ContactRow,
+    intent: Exclude<Intent, 'otro'>,
+    action: IntentActionDef,
+  ): Promise<MessageOutcome> {
+    const { db, connectionId } = this.rt;
+    const now = this.rt.now();
+    const applied = db.transaction((): boolean => {
+      const current = getRun(db, connectionId, run.id);
+      if (!current || !isActiveStatus(current.status)) return false;
+      if (action.cancel_followups) cancelRunJobs(db, connectionId, run.id, now, ['followup', 'reminder']);
+      if (action.tag) addTag(db, connectionId, contact.id, action.tag, now);
+      if (action.end) {
+        cancelRunJobs(db, connectionId, run.id, now);
+        endRun(db, connectionId, run.id, action.end, intent, now);
+      } else if (action.reminder) {
+        updateRun(db, connectionId, run.id, { status: 'asking_when' });
+      }
+      this.event(run, null, `intent:${intent}`);
+      return true;
+    })();
+    if (!applied) return 'stored';
+    if (action.reply) await this.reply(contact, def, action.reply);
+    return `intent:${intent}`;
+  }
+
+  private async handleWhen(run: FlowRunRow, contact: ContactRow, text: string): Promise<MessageOutcome> {
+    const { db, connectionId } = this.rt;
+    const now = this.rt.now();
+    const quiet = this.quietHours();
+    const timeZone = quiet?.timeZone ?? this.timeZone();
+    const parsed = await this.opts.ai.when.parse({ text, now, timeZone });
+    const def = this.definition(run.flow_id);
+    const reminderText = def.intents.pago_mas_tarde?.reminder;
+    if (!reminderText) return 'stored';
+
+    // Sin fecha entendible: se recuerda al día siguiente a las 10:00 (la IA lo mejora en la iteración 4).
+    const when = parsed ?? { at: localDayAt(now, 1, 10, 0, timeZone), explicitTime: false };
+    const policy = when.explicitTime ? 'exact' : 'defer';
+    let at = when.at.getTime() > now.getTime() ? when.at : new Date(now.getTime() + 60_000);
+    at = this.scaleAbsolute(now, at);
+    at = applyQuiet(at, policy, quiet);
+
+    const ok = db.transaction((): boolean => {
+      const current = getRun(db, connectionId, run.id);
+      if (current?.status !== 'asking_when') return false;
+      cancelRunJobs(db, connectionId, run.id, now, ['reminder']);
+      insertJob(db, {
+        connectionId,
+        contactId: contact.id,
+        flowRunId: run.id,
+        kind: 'reminder',
+        stepId: 'recordatorio',
+        runAt: at,
+        quietPolicy: policy,
+        payload: { text: reminderText } satisfies TextPayload,
+        dedupeKey: `run:${run.id}:reminder:${now.getTime()}`,
+      });
+      updateRun(db, connectionId, run.id, { status: 'waiting_payment' });
+      this.event(run, 'recordatorio', parsed ? 'reminder_scheduled' : 'reminder_default', {
+        text,
+        at: at.toISOString(),
+        explicitTime: when.explicitTime,
+      });
+      return true;
+    })();
+    return ok ? 'when_scheduled' : 'stored';
+  }
+
+  private async handleReceipt(
+    run: FlowRunRow,
+    def: FlowDefinition,
+    contact: ContactRow,
+    msg: IncomingMessage,
+  ): Promise<MessageOutcome> {
+    if (!def.receipt) return 'stored';
+    const { db, connectionId } = this.rt;
+    const verdict = await this.opts.ai.receipts.read({
+      connectionId,
+      contactId: contact.id,
+      messageId: msg.id,
+      ...(msg.text ? { caption: msg.text } : {}),
+    });
+    const now = this.rt.now();
+    const receipt = def.receipt;
+
+    if (verdict.status === 'valid') {
+      const hint = db.transaction((): PresenceHint | false => {
+        const current = getRun(db, connectionId, run.id);
+        if (!current || !isActiveStatus(current.status) || current.status === 'running') return false;
+        cancelRunJobs(db, connectionId, run.id, now);
+        if (receipt.valid.tag) addTag(db, connectionId, contact.id, receipt.valid.tag, now);
+        updateRun(db, connectionId, run.id, { status: 'running', sequence: receipt.valid.sequence, step: null });
+        this.event(run, null, 'receipt_valid', verdict);
+        return this.advance(run, def, contact, receipt.valid.sequence, 0);
+      })();
+      if (hint === false) return 'stored';
+      await this.afterAdvance(hint);
+      return 'receipt_valid';
+    }
+
+    if (verdict.status === 'doubtful') {
+      db.transaction(() => {
+        if (receipt.doubtful.tag) addTag(db, connectionId, contact.id, receipt.doubtful.tag, now);
+        // Ya mandó algo parecido a un comprobante: no se le insiste con el seguimiento.
+        cancelRunJobs(db, connectionId, run.id, now, ['followup']);
+        this.event(run, null, 'receipt_doubtful', verdict);
+      })();
+      if (receipt.doubtful.notify_self) {
+        await this.notifySelf(`⚠️ Comprobante por revisar: ${describeContact(contact)}`);
+      }
+      return 'receipt_doubtful';
+    }
+
+    this.event(run, null, 'receipt_not_receipt', verdict);
+    return 'receipt_not_receipt';
+  }
+
+  // ───────────────────────────── jobs ─────────────────────────────
+
+  private async handleJob(job: JobRow): Promise<void> {
+    const { db, connectionId } = this.rt;
+    const now = this.rt.now();
+    const run = job.flow_run_id ? getRun(db, connectionId, job.flow_run_id) : undefined;
+    const contact = getContact(db, connectionId, job.contact_id);
+    if (!run || !contact || !isActiveStatus(run.status)) {
+      finishJob(db, connectionId, job.id, 'cancelled', now);
+      return;
+    }
+    const breaksSequence = job.kind === 'step' || job.kind === 'wait_timeout';
+
+    // Pausa del chat: lo que vence durante la pausa se descarta.
+    if (isPaused(db, connectionId, contact.id, now)) {
+      db.transaction(() => {
+        finishJob(db, connectionId, job.id, 'discarded', now);
+        this.event(run, job.step_id, 'job_discarded_pause', { kind: job.kind, pausedBy: getChatState(db, connectionId, contact.id)?.paused_by });
+        if (breaksSequence) this.stopRun(run, 'cancelled', 'pausa');
+      })();
+      return;
+    }
+
+    // Atraso (proceso caído o sin conexión): se ejecuta solo dentro de late_grace_min.
+    const graceMs = (getConnection(db, connectionId)?.late_grace_min ?? 60) * 60_000;
+    const lateMs = now.getTime() - new Date(job.run_at).getTime();
+    if (lateMs > graceMs) {
+      db.transaction(() => {
+        finishJob(db, connectionId, job.id, 'expired', now);
+        this.event(run, job.step_id, 'job_expired', { kind: job.kind, lateMin: Math.round(lateMs / 60_000) });
+        if (breaksSequence) this.stopRun(run, 'cancelled', 'atraso');
+      })();
+      this.rt.log.warn({ jobId: job.id, kind: job.kind, lateMs }, 'job vencido fuera de margen: cancelado');
+      return;
+    }
+
+    // Horario de silencio revisado también al ejecutar (p. ej. tras una caída).
+    const quiet = this.quietHours();
+    if (job.quiet_policy === 'defer' && quiet && isQuiet(now, quiet)) {
+      rescheduleJob(db, connectionId, job.id, quietEnd(now, quiet), now);
+      return;
+    }
+
+    const def = this.definition(run.flow_id);
+    switch (job.kind) {
+      case 'step':
+        return this.runStep(job, run, def, contact);
+      case 'wait_timeout':
+        return this.runWaitTimeout(job, run, def, contact);
+      case 'followup':
+      case 'reminder':
+        return this.runTextJob(job, run, def, contact);
+    }
+  }
+
+  private async runStep(job: JobRow, run: FlowRunRow, def: FlowDefinition, contact: ContactRow): Promise<void> {
+    const { db, connectionId } = this.rt;
+    const { sequence, index } = JSON.parse(job.payload_json) as StepPayload;
+    const step = def.sequences[sequence]?.steps[index];
+    if (!step || isWaitStep(step) || run.current_sequence !== sequence) {
+      finishJob(db, connectionId, job.id, 'cancelled', this.rt.now());
+      return;
+    }
+    await this.sendStep(def, contact, step);
+    const now = this.rt.now();
+    const hint = db.transaction((): PresenceHint => {
+      finishJob(db, connectionId, job.id, 'done', now);
+      const current = getRun(db, connectionId, run.id);
+      // Si la ejecución se canceló mientras se enviaba (reinicio, pausa), no se agenda lo siguiente.
+      if (!current || !isActiveStatus(current.status) || current.current_sequence !== sequence) return null;
+      updateRun(db, connectionId, run.id, { step: step.id });
+      this.event(run, step.id, 'step_sent');
+      return this.advance(current, def, contact, sequence, index + 1);
+    })();
+    await this.afterAdvance(hint, true);
+  }
+
+  private async runWaitTimeout(job: JobRow, run: FlowRunRow, def: FlowDefinition, contact: ContactRow): Promise<void> {
+    const { db, connectionId } = this.rt;
+    const now = this.rt.now();
+    const { sequence, index } = JSON.parse(job.payload_json) as StepPayload;
+    const hint = db.transaction((): PresenceHint => {
+      if (run.status !== 'waiting_reply' || run.current_step !== job.step_id) {
+        finishJob(db, connectionId, job.id, 'cancelled', now);
+        return null;
+      }
+      finishJob(db, connectionId, job.id, 'done', now);
+      updateRun(db, connectionId, run.id, { status: 'running' });
+      this.event(run, job.step_id, 'wait_timeout');
+      return this.advance(run, def, contact, sequence, index + 1);
+    })();
+    await this.afterAdvance(hint, true);
+  }
+
+  private async runTextJob(job: JobRow, run: FlowRunRow, def: FlowDefinition, contact: ContactRow): Promise<void> {
+    const { db, connectionId } = this.rt;
+    const allowed = job.kind === 'followup' ? ['waiting_payment'] : ['waiting_payment', 'asking_when'];
+    if (!allowed.includes(run.status)) {
+      finishJob(db, connectionId, job.id, 'cancelled', this.rt.now());
+      return;
+    }
+    const { text } = JSON.parse(job.payload_json) as TextPayload;
+    await this.reply(contact, def, text);
+    const now = this.rt.now();
+    db.transaction(() => {
+      finishJob(db, connectionId, job.id, 'done', now);
+      if (job.kind === 'reminder') updateRun(db, connectionId, run.id, { status: 'waiting_payment' });
+      this.event(run, job.step_id, `${job.kind}_sent`);
+    })();
+  }
+
+  private async onJobFailed(job: JobRow, err: unknown): Promise<void> {
+    const { db, connectionId } = this.rt;
+    const run = job.flow_run_id ? getRun(db, connectionId, job.flow_run_id) : undefined;
+    if (run) {
+      db.transaction(() => {
+        this.event(run, job.step_id, 'job_failed', { kind: job.kind, error: String(err) });
+        if (job.kind === 'step' || job.kind === 'wait_timeout') this.stopRun(run, 'cancelled', 'error');
+      })();
+    }
+    const contact = getContact(db, connectionId, job.contact_id);
+    const who = contact ? describeContact(contact) : `contacto ${job.contact_id}`;
+    await this.notifySelf(`⚠️ No pude enviar "${job.step_id ?? job.kind}" a ${who}. Revisa la conexión.`);
+  }
+
+  // ───────────────────────────── secuencias ─────────────────────────────
+
+  /**
+   * Agenda el paso `index` de la secuencia (o la cierra si no quedan pasos).
+   * Debe llamarse dentro de una transacción. Devuelve la presencia a mostrar durante la pausa.
+   */
+  private advance(
+    run: FlowRunRow,
+    def: FlowDefinition,
+    contact: ContactRow,
+    sequence: string,
+    index: number,
+  ): PresenceHint {
+    const { db, connectionId } = this.rt;
+    const now = this.rt.now();
+    const seq = def.sequences[sequence]!;
+    const step = seq.steps[index];
+
+    if (!step) {
+      if (seq.end === 'waiting_payment') {
+        updateRun(db, connectionId, run.id, { status: 'waiting_payment' });
+        const quiet = this.quietHours();
+        for (const f of seq.followups) {
+          const runAt = applyQuiet(new Date(now.getTime() + this.scale(f.delay_min * 60_000)), 'defer', quiet);
+          this.schedule(run, contact, 'followup', f.id, runAt, 'defer', { text: f.text } satisfies TextPayload);
+        }
+      } else {
+        this.stopRun(run, seq.end, 'secuencia_terminada');
+      }
+      this.event(run, null, 'sequence_end', { sequence });
+      return null;
+    }
+
+    const payload: StepPayload = { sequence, index };
+    if (isWaitStep(step)) {
+      updateRun(db, connectionId, run.id, { status: 'waiting_reply', step: step.id });
+      const runAt = new Date(now.getTime() + this.scale(step.wait_reply_s * 1000));
+      this.schedule(run, contact, 'wait_timeout', step.id, runAt, 'always', payload);
+      return null;
+    }
+
+    const pause = this.humanize(step.pause_s * 1000);
+    this.schedule(run, contact, 'step', step.id, new Date(now.getTime() + pause), 'always', payload);
+    if (pause < 500) return null;
+    return { contact, presence: step.send === 'voice' ? 'recording' : 'composing' };
+  }
+
+  private schedule(
+    run: FlowRunRow,
+    contact: ContactRow,
+    kind: JobKind,
+    stepId: string,
+    runAt: Date,
+    quietPolicy: 'always' | 'defer',
+    payload: unknown,
+  ): void {
+    insertJob(this.rt.db, {
+      connectionId: this.rt.connectionId,
+      contactId: contact.id,
+      flowRunId: run.id,
+      kind,
+      stepId,
+      runAt,
+      quietPolicy,
+      payload,
+      dedupeKey: `run:${run.id}:${stepId}${kind === 'wait_timeout' ? ':timeout' : ''}`,
+    });
+  }
+
+  /** Cierra la ejecución y cancela todo lo pendiente (dentro de una transacción). */
+  private stopRun(run: FlowRunRow, status: FinalRunStatus, reason: string): void {
+    const now = this.rt.now();
+    cancelRunJobs(this.rt.db, this.rt.connectionId, run.id, now);
+    if (endRun(this.rt.db, this.rt.connectionId, run.id, status, reason, now)) {
+      this.event(run, null, `run_${status}`, { reason });
+    }
+  }
+
+  /**
+   * Tras agendar: muestra presencia y ejecuta lo que ya venció (pasos sin pausa).
+   * Desde un job no se llama a runDue: el bucle del programador vuelve a consultar al terminar
+   * cada job (esperarlo desde adentro sería un bloqueo circular).
+   */
+  private async afterAdvance(hint: PresenceHint, fromJob = false): Promise<void> {
+    if (hint) await this.rt.adapter.sendPresence(chatJidFor(toRef(hint.contact)), hint.presence).catch(() => {});
+    if (!fromJob) await this.scheduler.runDue();
+  }
+
+  // ───────────────────────────── envíos ─────────────────────────────
+
+  private async sendStep(def: FlowDefinition, contact: ContactRow, step: SendStepDef): Promise<void> {
+    const setup = this.opts.setup;
+    if (step.send === 'text') {
+      await sendToContact(this.rt, contact, this.text(def, step.text), 'flow');
+      return;
+    }
+    const file = path.join(setup.mediaDir, step.file);
+    let media: OutgoingMedia;
+    if (step.send === 'voice') media = { kind: 'voice', path: file };
+    else if (step.send === 'image') {
+      const caption = step.caption ? this.text(def, step.caption) : undefined;
+      media = { kind: 'image', path: file, ...(caption ? { caption } : {}) };
+    } else media = { kind: 'document', path: file, fileName: step.filename };
+    await sendMediaToContact(this.rt, contact, media, 'flow');
+  }
+
+  /** Respuesta con "escribiendo…" y una pausa corta antes de enviar. */
+  private async reply(contact: ContactRow, def: FlowDefinition, key: string): Promise<void> {
+    const text = this.text(def, key);
+    await this.rt.adapter.sendPresence(chatJidFor(toRef(contact)), 'composing').catch(() => {});
+    await this.rt.clock.sleep(this.humanize(TYPING_MS));
+    await sendToContact(this.rt, contact, text, 'flow');
+  }
+
+  /** Aviso al chat "Yo" de la conexión. Nunca corta el flujo si falla. */
+  async notifySelf(text: string): Promise<void> {
+    const self = this.rt.adapter.self();
+    if (!self) return;
+    try {
+      await this.rt.adapter.sendText(selfChatJid(self), text);
+    } catch (err) {
+      this.rt.log.error({ err }, 'no se pudo avisar al chat "Yo"');
+    }
+  }
+
+  // ───────────────────────────── utilidades ─────────────────────────────
+
+  private text(def: FlowDefinition, key: string): string {
+    const raw = def.texts[key];
+    if (raw === undefined) throw new Error(`El flujo ${def.name} no tiene el texto "${key}"`);
+    return renderText(raw, this.opts.setup.variables);
+  }
+
+  private definition(flowId: number): FlowDefinition {
+    let def = this.definitions.get(flowId);
+    if (!def) {
+      const row = getFlow(this.rt.db, this.rt.connectionId, flowId);
+      if (!row) throw new Error(`No existe el flujo ${flowId}`);
+      def = JSON.parse(row.definition_json) as FlowDefinition;
+      this.definitions.set(flowId, def);
+    }
+    return def;
+  }
+
+  activeFlow(name: string): FlowRow | undefined {
+    return getActiveFlow(this.rt.db, this.rt.connectionId, name);
+  }
+
+  private quietHours(): QuietHours | null {
+    const c = getConnection(this.rt.db, this.rt.connectionId);
+    if (!c?.quiet_start || !c.quiet_end) return null;
+    return { start: c.quiet_start, end: c.quiet_end, timeZone: c.timezone };
+  }
+
+  private timeZone(): string {
+    return getConnection(this.rt.db, this.rt.connectionId)?.timezone ?? 'America/Santiago';
+  }
+
+  /** Pausa corta humanizada (base ±30 %); las esperas largas no se alteran. */
+  private humanize(ms: number): number {
+    if (ms <= 0 || ms > SHORT_PAUSE_MS) return this.scale(ms);
+    return Math.round(ms * (1 + (this.random() * 2 - 1) * this.jitter));
+  }
+
+  /** Modo acelerado (solo desarrollo): acorta esperas mayores de 60 s. */
+  scale(ms: number): number {
+    return scaleDelay(ms, this.timeScale);
+  }
+
+  private scaleAbsolute(now: Date, at: Date): Date {
+    return new Date(now.getTime() + this.scale(at.getTime() - now.getTime()));
+  }
+
+  private event(run: FlowRunRow, stepId: string | null, event: string, detail?: unknown): void {
+    logFlowEvent(this.rt.db, {
+      connectionId: this.rt.connectionId,
+      contactId: run.contact_id,
+      runId: run.id,
+      stepId,
+      event,
+      detail,
+      at: this.rt.now(),
+    });
+  }
+}

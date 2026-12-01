@@ -5,11 +5,19 @@ import { z } from 'zod';
 const EnvSchema = z.object({
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   DATA_DIR: z.string().min(1).default('./data'),
+  FLOWS_DIR: z.string().min(1).default('./flows'),
+  /** Solo desarrollo: divide las esperas largas (30 min → 30 s con 60). */
+  DEV_ESCALA_TIEMPO: z.coerce.number().min(1).max(3600).default(1),
+  /** Solo desarrollo: veredicto del lector de comprobantes sin IA. */
+  DEV_COMPROBANTE: z.enum(['valido', 'dudoso']).default('dudoso'),
 });
 
 export type Config = {
   logLevel: z.infer<typeof EnvSchema>['LOG_LEVEL'];
   dataDir: string;
+  flowsDir: string;
+  devTimeScale: number;
+  devReceipt: 'valido' | 'dudoso';
 };
 
 /** Identificador de conexión: minúsculas, dígitos, guion y guion bajo (se usa en rutas de disco). */
@@ -25,6 +33,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, envFile = '.env
   return {
     logLevel: parsed.LOG_LEVEL,
     dataDir: path.resolve(parsed.DATA_DIR),
+    flowsDir: path.resolve(parsed.FLOWS_DIR),
+    devTimeScale: parsed.DEV_ESCALA_TIEMPO,
+    devReceipt: parsed.DEV_COMPROBANTE,
   };
 }
 

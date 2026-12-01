@@ -1,12 +1,13 @@
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import qrcode from 'qrcode-terminal';
+import { FixedReceiptReader } from './ai/simple.js';
 import { authStateDir, ConnectionIdSchema, loadConfig } from './core/config.js';
 import { createLogger } from './core/logger.js';
-import { ConnectionManager } from './connections/manager.js';
+import { ConnectionManager, defaultAi } from './connections/manager.js';
 import { openDatabase } from './db/database.js';
 import { ensureConnection, listEnabledConnections } from './db/repos/connections.js';
-import { echoResponder } from './pipeline/echo.js';
+import { type ConnectionSetup, FlowConfigError, loadConnectionSetup } from './flows/loader.js';
 import { BaileysAdapter } from './whatsapp/baileys/baileys-adapter.js';
 
 /**
@@ -30,10 +31,26 @@ async function main(): Promise<void> {
     if (ids.length === 0) ids = [ensureConnection(db, 'prueba').id];
   }
 
+  // Se valida todo antes de conectar: si falta un archivo o el banco, el bot no arranca.
+  const setups = new Map<string, ConnectionSetup>();
+  for (const id of ids) setups.set(id, loadConnectionSetup(config, id));
+
+  if (config.devTimeScale > 1) {
+    log.warn({ escala: config.devTimeScale }, '⚠️  MODO ACELERADO (DEV_ESCALA_TIEMPO): solo para pruebas, nunca en el número de ventas');
+  }
+  if (config.devReceipt === 'valido') {
+    log.warn('⚠️  DEV_COMPROBANTE=valido: toda imagen cuenta como comprobante válido (solo pruebas)');
+  }
+
+  const ai = defaultAi();
+  ai.receipts = new FixedReceiptReader(config.devReceipt === 'valido' ? 'valid' : 'doubtful');
+
   const manager = new ConnectionManager({
     db,
     log,
-    respond: echoResponder,
+    ai,
+    timeScale: config.devTimeScale,
+    setup: (id) => setups.get(id)!,
     factory: (connectionId) =>
       new BaileysAdapter({ connectionId, authDir: authStateDir(config, connectionId), logger: log }),
     onQr: (connectionId, qr) => {
@@ -56,6 +73,10 @@ async function main(): Promise<void> {
 }
 
 main().catch((err: unknown) => {
-  process.stderr.write(`Error fatal: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}\n`);
+  if (err instanceof FlowConfigError) {
+    process.stderr.write(`\n❌ ${err.message}\n\nCorrige lo anterior y vuelve a ejecutar el bot.\n`);
+  } else {
+    process.stderr.write(`Error fatal: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}\n`);
+  }
   process.exit(1);
 });

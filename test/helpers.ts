@@ -1,28 +1,68 @@
+import { FakeIntentClassifier, FakeReceiptReader, FakeWhenParser } from '../src/ai/fakes.js';
+import { FakeClock } from '../src/core/clock.js';
 import { createLogger } from '../src/core/logger.js';
 import { ConnectionManager } from '../src/connections/manager.js';
 import { type DB, openDatabase } from '../src/db/database.js';
-import { echoResponder } from '../src/pipeline/echo.js';
-import type { Responder } from '../src/pipeline/incoming.js';
+import { loadConnectionSetup } from '../src/flows/loader.js';
 import { FakeAdapter } from '../src/whatsapp/fake/fake-adapter.js';
+import { FLOWS_DIR } from './fixtures.js';
 
 export const silentLog = createLogger('silent');
 
-/** Base en memoria + gestor con adaptadores falsos. `adapters` se llena al arrancar cada conexión. */
-export function setup(opts: { db?: DB; now?: () => Date; respond?: Responder } = {}) {
+/** 2026-12-01 12:00 en Santiago (UTC-3 en verano). */
+export const MEDIODIA = '2026-12-01T15:00:00Z';
+
+export type SetupOptions = {
+  db?: DB;
+  clock?: FakeClock;
+  /** Carpeta de datos con config.json, banco.txt y media (ver fixtures.makeDataDir). */
+  dataDir?: string;
+  timeScale?: number;
+  /** Azar de las pausas humanizadas (0,5 = pausa exacta). */
+  random?: () => number;
+};
+
+/**
+ * Base en memoria + gestor con adaptadores falsos, reloj falso e IA falsa.
+ * `adapters` se llena al arrancar cada conexión. El programador no corre solo:
+ * el tiempo avanza con `advance(ms)`.
+ */
+export function setup(opts: SetupOptions = {}) {
   const db = opts.db ?? openDatabase(':memory:');
+  const clock = opts.clock ?? new FakeClock(MEDIODIA);
+  const ai = { intents: new FakeIntentClassifier(), receipts: new FakeReceiptReader(), when: new FakeWhenParser() };
   const adapters = new Map<string, FakeAdapter>();
+  const dataDir = opts.dataDir;
   const manager = new ConnectionManager({
     db,
     log: silentLog,
-    respond: opts.respond ?? echoResponder,
-    ...(opts.now ? { now: opts.now } : {}),
+    clock,
+    ai,
+    random: opts.random ?? (() => 0.5), // 0,5 = pausas exactamente en su valor base
+    schedulerIntervalMs: 0,
+    ...(opts.timeScale ? { timeScale: opts.timeScale } : {}),
+    ...(dataDir ? { setup: (id: string) => loadConnectionSetup({ flowsDir: FLOWS_DIR, dataDir }, id) } : {}),
     factory: (id) => {
-      const a = new FakeAdapter(id, { lid: `9${id.length}0000000001`, phone: `5690000000${id.length}` });
+      const a = new FakeAdapter(id, { lid: `9${id.length}0000000001`, phone: `5690000000${id.length}` }, () => clock.now());
       adapters.set(id, a);
       return a;
     },
   });
-  return { db, manager, adapters, adapter: (id: string) => adapters.get(id)! };
+
+  /** Avanza el reloj ejecutando cada job justo a su hora, como en tiempo real. */
+  async function advance(ms: number): Promise<void> {
+    const target = clock.now().getTime() + ms;
+    for (;;) {
+      const next = manager.nextRunAt();
+      if (!next || next.getTime() > target) break;
+      if (next.getTime() > clock.now().getTime()) clock.set(next);
+      for (const id of manager.connectionIds()) await manager.runDue(id);
+    }
+    if (target > clock.now().getTime()) clock.set(new Date(target));
+    for (const id of manager.connectionIds()) await manager.runDue(id);
+  }
+
+  return { db, manager, adapters, adapter: (id: string) => adapters.get(id)!, clock, ai, advance };
 }
 
 export const CLIENTA = { lid: '176400000000001', phone: '56911111111' };

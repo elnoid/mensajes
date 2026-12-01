@@ -1,3 +1,4 @@
+import { isPaused } from '../db/repos/chat-state.js';
 import { getConnection } from '../db/repos/connections.js';
 import { type ContactRow, upsertContact } from '../db/repos/contacts.js';
 import { insertMessage } from '../db/repos/messages.js';
@@ -6,8 +7,14 @@ import { hasIdentity } from '../whatsapp/jid.js';
 import { shouldProcessOffline } from './offline.js';
 import type { ConnectionRuntime } from './runtime.js';
 
-/** Lo que responde a un mensaje de una clienta (eco ahora; flujo + IA desde la iteración 3). */
-export type Responder = (rt: ConnectionRuntime, contact: ContactRow, msg: IncomingMessage) => Promise<void>;
+/** Lo que responde a un mensaje de una clienta (motor de flujo; IA desde la iteración 4). */
+export type Responder = (rt: ConnectionRuntime, contact: ContactRow, msg: IncomingMessage) => Promise<unknown>;
+
+export type IncomingHooks = {
+  respond: Responder;
+  /** Mensajes del chat "Yo" (comandos y respuestas a sus listas). */
+  command?: (rt: ConnectionRuntime, text: string) => Promise<unknown>;
+};
 
 export type IncomingResult =
   | 'ignored'
@@ -15,22 +22,24 @@ export type IncomingResult =
   | 'duplicate'
   | 'human'
   | 'late'
+  | 'paused'
   | 'responded';
 
 /**
  * Procesa un mensaje entrante de una conexión:
- * guardar (idempotente) → chat "Yo" → mensaje manual → atrasado → responder.
+ * chat "Yo" (comandos) → guardar (idempotente) → mensaje manual → atrasado → pausa → responder.
  */
 export async function handleIncoming(
   rt: ConnectionRuntime,
   msg: IncomingMessage,
-  respond: Responder,
+  hooks: IncomingHooks,
 ): Promise<IncomingResult> {
   if (msg.connectionId !== rt.connectionId || !hasIdentity(msg.contact)) return 'ignored';
 
-  // Los comandos del chat "Yo" llegan en la iteración 3; no se guardan como conversación.
+  // El chat "Yo" es el canal de comandos y avisos: no se guarda como conversación.
+  // Los atrasados (offline) no se ejecutan: un comando viejo no debe pausar a nadie.
   if (msg.isSelfChat) {
-    rt.log.debug({ connectionId: rt.connectionId }, 'mensaje en chat propio (comandos: iteración 3)');
+    if (msg.text && !msg.offline && hooks.command) await hooks.command(rt, msg.text);
     return 'self_chat';
   }
 
@@ -58,6 +67,8 @@ export async function handleIncoming(
     }
   }
 
-  await respond(rt, contact, msg);
+  if (isPaused(rt.db, rt.connectionId, contact.id, rt.now())) return 'paused';
+
+  await hooks.respond(rt, contact, msg);
   return 'responded';
 }

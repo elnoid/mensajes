@@ -1,3 +1,6 @@
+import { FixedReceiptReader, KeywordIntentClassifier, SimpleWhenParser } from '../ai/simple.js';
+import type { AiServices } from '../ai/types.js';
+import { type Clock, systemClock } from '../core/clock.js';
 import type { Logger } from '../core/logger.js';
 import type { DB } from '../db/database.js';
 import {
@@ -6,8 +9,11 @@ import {
   setConnectionStatus,
   touchConnectionOnline,
 } from '../db/repos/connections.js';
+import { FlowEngine } from '../flows/engine.js';
+import type { ConnectionSetup } from '../flows/loader.js';
 import { handleCall } from '../pipeline/calls.js';
-import { handleIncoming, type Responder } from '../pipeline/incoming.js';
+import { handleSelfCommand } from '../pipeline/commands.js';
+import { handleIncoming } from '../pipeline/incoming.js';
 import type { ConnectionRuntime } from '../pipeline/runtime.js';
 import type { ConnectionStatus, WhatsAppAdapter } from '../whatsapp/adapter.js';
 
@@ -17,26 +23,44 @@ export type ManagerOptions = {
   db: DB;
   log: Logger;
   factory: AdapterFactory;
-  respond: Responder;
-  now?: () => Date;
+  /** Flujos y configuración local validados de cada conexión. Sin esto, ninguna corre flujos. */
+  setup?: (connectionId: string) => ConnectionSetup;
+  ai?: AiServices;
+  clock?: Clock;
+  /** Azar para las pausas humanizadas (inyectable en tests). */
+  random?: () => number;
+  /** Solo desarrollo: acelera esperas largas (ver core/time-scale.ts). */
+  timeScale?: number;
   /** Cada cuánto se marca la conexión como viva (last_online_at). */
   heartbeatMs?: number;
+  /** Cada cuánto revisa el programador los jobs vencidos. 0 = sin bucle (tests). */
+  schedulerIntervalMs?: number;
   onQr?: (connectionId: string, qr: string) => void;
 };
 
-type Running = { rt: ConnectionRuntime; status: ConnectionStatus; timer: NodeJS.Timeout };
+type Running = { rt: ConnectionRuntime; engine: FlowEngine; status: ConnectionStatus; timer: NodeJS.Timeout };
 
-/** Arranca y detiene conexiones. Cada una tiene su adaptador y su runtime, aislados por connection_id. */
+export function defaultAi(): AiServices {
+  return { intents: new KeywordIntentClassifier(), receipts: new FixedReceiptReader('doubtful'), when: new SimpleWhenParser() };
+}
+
+/** Arranca y detiene conexiones. Cada una tiene su adaptador, runtime y motor, aislados por connection_id. */
 export class ConnectionManager {
   private readonly running = new Map<string, Running>();
-  private readonly now: () => Date;
+  private readonly clock: Clock;
+  private readonly ai: AiServices;
 
   constructor(private readonly opts: ManagerOptions) {
-    this.now = opts.now ?? (() => new Date());
+    this.clock = opts.clock ?? systemClock;
+    this.ai = opts.ai ?? defaultAi();
   }
 
   runtime(connectionId: string): ConnectionRuntime | undefined {
     return this.running.get(connectionId)?.rt;
+  }
+
+  engine(connectionId: string): FlowEngine | undefined {
+    return this.running.get(connectionId)?.engine;
   }
 
   async start(connectionId: string): Promise<ConnectionRuntime> {
@@ -50,15 +74,37 @@ export class ConnectionManager {
       db: this.opts.db,
       adapter,
       log: this.opts.log.child({ connectionId }),
-      now: this.now,
+      clock: this.clock,
+      now: () => this.clock.now(),
       previousOnlineAt: row.last_online_at ? new Date(row.last_online_at) : null,
     };
+    const setup: ConnectionSetup = this.opts.setup?.(connectionId) ?? {
+      connectionId,
+      flows: [],
+      quiet: undefined,
+      variables: {},
+      mediaDir: '',
+      configured: false,
+    };
+    const timeScale = this.opts.timeScale ?? 1;
+    const engine = new FlowEngine({
+      rt,
+      setup,
+      ai: this.ai,
+      timeScale,
+      ...(this.opts.random ? { random: this.opts.random } : {}),
+      canRun: () => this.running.get(connectionId)?.status === 'open',
+    });
+    engine.init();
+    if (!setup.configured) rt.log.warn('sin data/conexiones/<id>/config.json: esta conexión no corre flujos');
+    else rt.log.info({ flujos: engine.flowNames }, 'flujos cargados');
+
     const timer = setInterval(() => this.heartbeat(connectionId), this.opts.heartbeatMs ?? 60_000);
     timer.unref();
-    const entry: Running = { rt, status: 'stopped', timer };
+    const entry: Running = { rt, engine, status: 'stopped', timer };
     this.running.set(connectionId, entry);
 
-    adapter.on('status', (status) => {
+    adapter.on('status', async (status) => {
       entry.status = status;
       setConnectionStatus(this.opts.db, connectionId, status);
       rt.log.info({ status }, 'estado de conexión');
@@ -66,29 +112,58 @@ export class ConnectionManager {
         const self = adapter.self();
         if (self) setConnectionSelf(this.opts.db, connectionId, self);
         this.heartbeat(connectionId);
+        await engine.scheduler.runDue();
       }
     });
     adapter.on('qr', (qr) => this.opts.onQr?.(connectionId, qr));
     adapter.on('message', async (msg) => {
-      const result = await handleIncoming(rt, msg, this.opts.respond);
+      const result = await handleIncoming(rt, msg, {
+        respond: async (_rt, contact, m) => {
+          const outcome = await engine.onMessage(contact, m);
+          rt.log.debug({ outcome, contactId: contact.id }, 'flujo');
+        },
+        command: (_rt, text) => handleSelfCommand(rt, text, { timeScale }),
+      });
       rt.log.debug({ result, type: msg.type, offline: msg.offline }, 'mensaje procesado');
     });
     adapter.on('call', (call) => handleCall(rt, call));
 
+    const interval = this.opts.schedulerIntervalMs ?? 250;
+    if (interval > 0) engine.scheduler.start(interval);
     await adapter.start();
     return rt;
+  }
+
+  /** Ejecuta los jobs vencidos de una conexión (el bucle lo hace solo; útil en tests). */
+  async runDue(connectionId: string): Promise<number> {
+    return (await this.running.get(connectionId)?.engine.scheduler.runDue()) ?? 0;
+  }
+
+  /** Próximo job pendiente entre todas las conexiones corriendo. */
+  nextRunAt(): Date | null {
+    let next: Date | null = null;
+    for (const { engine } of this.running.values()) {
+      const t = engine.scheduler.nextRunAt();
+      if (t && (!next || t < next)) next = t;
+    }
+    return next;
+  }
+
+  connectionIds(): string[] {
+    return [...this.running.keys()];
   }
 
   /** Marca la conexión como viva si está abierta. */
   heartbeat(connectionId: string): void {
     const entry = this.running.get(connectionId);
-    if (entry?.status === 'open') touchConnectionOnline(this.opts.db, connectionId, this.now());
+    if (entry?.status === 'open') touchConnectionOnline(this.opts.db, connectionId, this.clock.now());
   }
 
   async stop(connectionId: string): Promise<void> {
     const entry = this.running.get(connectionId);
     if (!entry) return;
     clearInterval(entry.timer);
+    await entry.engine.scheduler.stop();
     this.heartbeat(connectionId);
     await entry.rt.adapter.stop();
     this.running.delete(connectionId);

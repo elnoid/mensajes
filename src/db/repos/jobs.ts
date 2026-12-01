@@ -154,3 +154,11 @@ export function resetStuckJobs(db: DB, connectionId: string, at: Date): number {
     .run(nowIso(at), connectionId);
   return info.changes;
 }
+
+/** Mueve un job tomado a otra hora sin contarlo como intento (p. ej. cayó en horario de silencio). */
+export function rescheduleJob(db: DB, connectionId: string, id: number, runAt: Date, at: Date): void {
+  db.prepare(
+    `UPDATE scheduled_jobs SET status = 'pending', run_at = ?, attempts = MAX(attempts - 1, 0), updated_at = ?
+     WHERE connection_id = ? AND id = ?`,
+  ).run(nowIso(runAt), nowIso(at), connectionId, id);
+}

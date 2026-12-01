@@ -106,7 +106,7 @@ export class FakeAdapter implements WhatsAppAdapter {
       fromMe: false,
       offline: false,
       type: 'text',
-      timestamp: new Date(),
+      timestamp: this.now(),
       ...partial,
       isSelfChat: sameContact(partial.contact, this.selfRef),
     };
@@ -125,7 +125,7 @@ export class FakeAdapter implements WhatsAppAdapter {
       from: chatJidFor(partial.contact),
       isVideo: false,
       isGroup: false,
-      date: new Date(),
+      date: this.now(),
       ...partial,
     });
   }
