@@ -75,7 +75,7 @@ API oficial de WhatsApp, permisos por rol, venta del servicio a terceros, más d
 
 ### Flujos
 - Flujo de costura rediseñado y aprobado (2026-12-01): ver `docs/flujo-costura.md` (textos exactos, pasos, archivos).
-- Decisiones del rediseño: espera de hasta 60 s tras "¿Te lo mando?"; un solo seguimiento a los 30 min tras el mensaje de urgencia; libros de bonificación enviados con cualquier comprobante válido, sin límite de fecha; horario de silencio 22:00–09:00 para la conexión de costura.
+- Decisiones del rediseño: espera de hasta 7 días tras "¿Te lo mando?" con un recordatorio a las 24 h y cierre silencioso (etiqueta `sin respuesta`) si no responde (cambio del 2026-12-02; antes 60 s); un solo seguimiento a los 30 min tras el mensaje de urgencia; libros de bonificación enviados con cualquier comprobante válido, sin límite de fecha; horario de silencio 22:00–09:00 para la conexión de costura.
 - Incluye: mensaje de agradecimiento tras pago, horario de silencio (por conexión), disparadores variables (normalizados: mayúsculas, tildes, texto extra; varios disparadores por flujo), pausas humanizadas ("escribiendo…" + retrasos aleatorios).
 - Horario de silencio: los envíos se corren al final del horario, salvo un recordatorio con hora pedida explícitamente por la clienta.
 - Si la clienta vuelve a escribir el disparador, el flujo se reinicia.

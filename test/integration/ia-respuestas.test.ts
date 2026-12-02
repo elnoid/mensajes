@@ -91,7 +91,7 @@ describe('respuestas de la IA', () => {
     const urgencia = textos.findIndex((x) => x?.startsWith('🎁 ¡Y eso no es todo!'));
     expect(textos[urgencia + 1]).toBe('¡Sí! Todos los moldes vienen a tamaño real 😊');
     const respuesta = t.aClienta()[urgencia + 1]!;
-    expect((respuesta.at.getTime() - t.t0) / S).toBeGreaterThan(80);
+    expect((respuesta.at.getTime() - t.t0) / S).toBeGreaterThan(20); // después de la urgencia (paso 15)
     expect(t.ai.replies.calls).toHaveLength(1);
     expect(t.ai.replies.calls[0]!.situation).toMatch(/^Ya recibió todo el material/);
   });
@@ -121,15 +121,18 @@ describe('respuestas de la IA', () => {
     const t = await iniciar();
     t.ai.intents.rules['ya pagué'] = 'ya_pague';
     await t.clienta('Quiero coser');
+    await t.advance(8 * S);
+    await t.clienta('sí');
     await t.advance(80 * S);
+    const antes = t.ai.replies.calls.length; // la IA vio el "sí" (y decidió no responder)
     await t.clienta('ya pagué');
     await t.advance(20 * S);
-    expect(t.ai.replies.calls).toHaveLength(0);
+    expect(t.ai.replies.calls).toHaveLength(antes);
     t.ai.replies.next.push({ ...RESPUESTA, reply: '¡Qué bueno que te gustó! 💖' });
     await t.clienta('me encantó el de los cojines');
     await t.advance(20 * S);
     expect(t.aClienta().at(-1)!.text).toBe('¡Qué bueno que te gustó! 💖');
-    expect(t.ai.replies.calls[0]!.situation).toContain('Dijo que ya pagó; se le pidió el comprobante.');
+    expect(t.ai.replies.calls.at(-1)!.situation).toContain('Dijo que ya pagó; se le pidió el comprobante.');
   });
 
   it('si la IA no está disponible, no responde y avisa como máximo una vez por hora', async () => {
@@ -194,6 +197,8 @@ describe('con el cliente de Claude simulado', () => {
     });
 
     await t.clienta('Quiero coser');
+    await t.advance(8 * S);
+    await t.clienta('sí');
     await t.advance(80 * S);
     await t.clienta('qué lindo todo');
     await t.advance(20 * S);
@@ -210,7 +215,7 @@ describe('con el cliente de Claude simulado', () => {
     expect(listRuns(t.db, 'ventas')[0]!.status).toBe('paid');
 
     const calls = listAiCalls(t.db, 'ventas');
-    expect(calls.map((c) => c.kind)).toEqual(['intent', 'reply', 'intent', 'receipt']);
+    expect(calls.map((c) => c.kind)).toEqual(['reply', 'intent', 'reply', 'intent', 'receipt']); // el primero: el "sí"
     expect(calls.every((c) => c.outcome === 'ok' && c.contactId === t.contacto().id && c.costUsd > 0)).toBe(true);
   });
 
@@ -238,11 +243,13 @@ describe('con el cliente de Claude simulado', () => {
     claude.handlers.reply = () => new Error('overloaded');
     const t = await iniciar({ claude });
     await t.clienta('Quiero coser');
+    await t.advance(8 * S);
+    await t.clienta('sí');
     await t.advance(80 * S);
     await t.clienta('No me interesa');
     await t.advance(20 * S);
     expect(t.aClienta().at(-1)!.text).toMatch(/^¡Gracias por contarnos!/);
     expect(listRuns(t.db, 'ventas')[0]!.status).toBe('lost');
-    expect(listAiCalls(t.db, 'ventas').map((c) => c.outcome)).toEqual(['error']);
+    expect(listAiCalls(t.db, 'ventas').map((c) => [c.kind, c.outcome])).toEqual([['reply', 'error'], ['intent', 'error']]);
   });
 });

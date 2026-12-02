@@ -33,7 +33,7 @@ Pausa = espera **antes** de enviar ese paso. Pausas humanizadas: base ±30 % ale
 | 4 | Inicio | texto | `lo_que_recibes` | 1 s |
 | 5 | Inicio | texto | `aporte_voluntario` | 1 s |
 | 6 | Inicio | texto | `te_lo_mando` | 1 s |
-| 7 | Inicio | espera respuesta | Hasta **60 s**: si la clienta responde, sigue de inmediato; si no, sigue igual | — |
+| 7 | Inicio | espera respuesta | Hasta **7 días**: si la clienta responde (o ya escribió algo durante los pasos 1–6), sigue de inmediato. A las **24 h** sin respuesta se envía `recordar_te_lo_mando`. A los 7 días sin respuesta el flujo se **cierra en silencio** (etiqueta `sin respuesta`) | — |
 | 8 | Entrega | texto | `ahora_enviamos` | 2 s |
 | 9 | Entrega | documento | `18-proyectos-costura-hogar.pdf` | 0 |
 | 10 | Entrega | texto | `aviso_regalos` | 2 s |
@@ -76,7 +76,7 @@ con monto mayor que 0.
 
 - Silencio **22:00–09:00** (America/Santiago): el seguimiento y los recordatorios que caigan ahí se corren
   a las 09:00. Excepción: un recordatorio con hora pedida explícitamente por la clienta.
-- La secuencia inicial (pasos 1–15) y "Si paga" se envían siempre (la clienta acaba de escribir).
+- La secuencia inicial (pasos 1–15) y "Si paga" se envían siempre (la clienta acaba de escribir). El recordatorio de la espera (paso 7) sí respeta el silencio.
 - Jobs vencidos durante una caída: se ejecutan si el atraso < `late_grace_min` (60); si no, se cancelan y registran.
 - Jobs que vencen durante una pausa del chat se descartan.
 
@@ -208,6 +208,12 @@ Solo avisame si vas a aportar para guardarte y luego confirmarte 💞
 ```
 
 ## Textos nuevos (borradores aprobados, editables después)
+
+### `recordar_te_lo_mando`
+
+```text
+¡Hola! 🤍 Te escribo por las guías de costura 🧵 ¿Te las mando? Solo respóndeme y te envío todo 😊
+```
 
 ### `pedir_comprobante`
 

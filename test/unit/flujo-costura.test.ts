@@ -49,7 +49,7 @@ describe('flows/costura.json frente a docs/flujo-costura.md', () => {
 
   it('cada texto es idéntico al aprobado y no falta ninguno', () => {
     const expected = docTexts();
-    expect(Object.keys(expected).length).toBe(16);
+    expect(Object.keys(expected).length).toBe(17);
     expect(flow.texts).toEqual(expected);
   });
 
@@ -60,7 +60,7 @@ describe('flows/costura.json frente a docs/flujo-costura.md', () => {
     const actual = [
       ...inicio.steps.map((s) =>
         isWaitStep(s)
-          ? { tipo: 'espera respuesta', contenido: '', pausa: null, espera: s.wait_reply_s }
+          ? { tipo: 'espera respuesta', contenido: s.reminders[0]?.text ?? '', pausa: null, espera: s.wait_reply_s }
           : { tipo: s.send, contenido: s.send === 'text' ? s.text : s.file, pausa: s.pause_s },
       ),
       ...inicio.followups.map((f) => ({ tipo: 'text', contenido: f.text, pausa: f.delay_min * 60 })),
@@ -78,7 +78,13 @@ describe('flows/costura.json frente a docs/flujo-costura.md', () => {
         pausa: actual[i]!.pausa,
       });
     });
-    expect(actual[6]).toMatchObject({ espera: 60 });
+    expect(actual[6]).toMatchObject({ espera: 7 * 24 * 3600 });
+    const espera = inicio.steps[6]!;
+    expect(espera).toMatchObject({
+      on_timeout: 'end',
+      timeout_tag: 'sin respuesta',
+      reminders: [{ text: 'recordar_te_lo_mando', delay_min: 24 * 60 }],
+    });
     expect(inicio.end).toBe('waiting_payment');
     expect(siPaga.end).toBe('paid');
   });

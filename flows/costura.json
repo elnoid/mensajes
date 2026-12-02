@@ -46,7 +46,16 @@
         },
         {
           "id": "espera_respuesta",
-          "wait_reply_s": 60
+          "wait_reply_s": 604800,
+          "on_timeout": "end",
+          "timeout_tag": "sin respuesta",
+          "reminders": [
+            {
+              "id": "recordatorio_espera",
+              "text": "recordar_te_lo_mando",
+              "delay_min": 1440
+            }
+          ]
         },
         {
           "id": "ahora_enviamos",
@@ -192,6 +201,7 @@
     "pedir_comprobante": "¡Gracias! 🤍 ¿Me envías el comprobante para confirmarlo?",
     "preguntar_cuando": "¡Claro, tranquila! 🤍 ¿Cuándo te acomoda que te lo recuerde?",
     "recordatorio": "¡Hola! 🤍 Te escribo como me pediste para recordarte el aporte. Cuando lo hagas, envíame el comprobante 😊",
-    "cierre_no_interesa": "¡Gracias por contarnos! 🤍 El material es tuyo igual, disfrútalo. Si algún día te animas, aquí estamos 🧵"
+    "cierre_no_interesa": "¡Gracias por contarnos! 🤍 El material es tuyo igual, disfrútalo. Si algún día te animas, aquí estamos 🧵",
+    "recordar_te_lo_mando": "¡Hola! 🤍 Te escribo por las guías de costura 🧵 ¿Te las mando? Solo respóndeme y te envío todo 😊"
   }
 }

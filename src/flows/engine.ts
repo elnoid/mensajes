@@ -8,7 +8,7 @@ import { getConnection, setConnectionAi, setQuietHours } from '../db/repos/conne
 import { type ContactRow, getContact, toRef } from '../db/repos/contacts.js';
 import { lastEventSince, logFlowEvent } from '../db/repos/events.js';
 import { countAiCalls } from '../db/repos/ai-calls.js';
-import { listMessages, type MessageRow, setMessageMediaPath } from '../db/repos/messages.js';
+import { hasIncomingAfter, listMessages, type MessageRow, setMessageMediaPath } from '../db/repos/messages.js';
 import { findOperationUsedByOther, insertPayment } from '../db/repos/payments.js';
 import { type FlowRow, getActiveFlow, getFlow, upsertFlowVersion } from '../db/repos/flows.js';
 import {
@@ -77,7 +77,8 @@ export type MessageOutcome =
   | 'receipt_not_receipt';
 
 type StepPayload = { sequence: string; index: number };
-type TextPayload = { text: string };
+/** `waitStep`: recordatorio de una espera (solo vale mientras se sigue esperando en ese paso). */
+type TextPayload = { text: string; waitStep?: string };
 type PresenceHint = { contact: ContactRow; presence: ChatPresence } | null;
 
 /** Espera con "escribiendo…" antes de respuestas, seguimientos y recordatorios. */
@@ -221,6 +222,7 @@ export class FlowEngine {
     const { sequence, index } = JSON.parse(wait.payload_json) as StepPayload;
     const hint = db.transaction((): PresenceHint => {
       updateRun(db, connectionId, run.id, { status: 'running' });
+      cancelRunJobs(db, connectionId, run.id, now, ['followup']); // recordatorios de la espera
       this.event(run, wait.step_id, 'reply_received');
       return this.advance(run, def, contact, sequence, index + 1);
     })();
@@ -496,8 +498,15 @@ export class FlowEngine {
         return null;
       }
       finishJob(db, connectionId, job.id, 'done', now);
-      updateRun(db, connectionId, run.id, { status: 'running' });
       this.event(run, job.step_id, 'wait_timeout');
+      const step = def.sequences[sequence]?.steps[index];
+      if (step && isWaitStep(step) && step.on_timeout === 'end') {
+        // Sin respuesta: se cierra en silencio (nada llega a la clienta).
+        if (step.timeout_tag) addTag(db, connectionId, contact.id, step.timeout_tag, now);
+        this.stopRun(run, 'cancelled', 'sin_respuesta');
+        return null;
+      }
+      updateRun(db, connectionId, run.id, { status: 'running' });
       return this.advance(run, def, contact, sequence, index + 1);
     })();
     await this.afterAdvance(hint, true);
@@ -505,12 +514,14 @@ export class FlowEngine {
 
   private async runTextJob(job: JobRow, run: FlowRunRow, def: FlowDefinition, contact: ContactRow): Promise<void> {
     const { db, connectionId } = this.rt;
-    const allowed = job.kind === 'followup' ? ['waiting_payment'] : ['waiting_payment', 'asking_when'];
-    if (!allowed.includes(run.status)) {
+    const { text, waitStep } = JSON.parse(job.payload_json) as TextPayload;
+    const allowed = waitStep
+      ? run.status === 'waiting_reply' && run.current_step === waitStep
+      : (job.kind === 'followup' ? ['waiting_payment'] : ['waiting_payment', 'asking_when']).includes(run.status);
+    if (!allowed) {
       finishJob(db, connectionId, job.id, 'cancelled', this.rt.now());
       return;
     }
-    const { text } = JSON.parse(job.payload_json) as TextPayload;
     await this.reply(contact, def, text);
     const now = this.rt.now();
     db.transaction(() => {
@@ -583,8 +594,9 @@ export class FlowEngine {
       return;
     }
     const run = getActiveRun(db, connectionId, contact.id);
-    if (run && (run.status === 'running' || run.status === 'waiting_reply')) {
-      // La secuencia sigue: se responde cuando termine (advance la adelanta al cerrar la secuencia).
+    if (run?.status === 'running') {
+      // La secuencia se está enviando (dura segundos): se responde al terminar (advance la adelanta).
+      // Durante la espera de "¿Te lo mando?" (hasta 7 días) no se pospone: responde la IA.
       rescheduleJob(db, connectionId, job.id, new Date(now.getTime() + SEQUENCE_RECHECK_MS), now);
       return;
     }
@@ -705,9 +717,20 @@ export class FlowEngine {
 
     const payload: StepPayload = { sequence, index };
     if (isWaitStep(step)) {
+      // Si ya escribió algo durante la secuencia (p. ej. una pregunta), cuenta como respuesta.
+      if (hasIncomingAfter(db, connectionId, contact.id, run.started_at)) {
+        updateRun(db, connectionId, run.id, { step: step.id });
+        this.event(run, step.id, 'reply_before_wait');
+        return this.advance(run, def, contact, sequence, index + 1);
+      }
       updateRun(db, connectionId, run.id, { status: 'waiting_reply', step: step.id });
       const runAt = new Date(now.getTime() + this.scale(step.wait_reply_s * 1000));
       this.schedule(run, contact, 'wait_timeout', step.id, runAt, 'always', payload);
+      const quiet = this.quietHours();
+      for (const r of step.reminders) {
+        const at = applyQuiet(new Date(now.getTime() + this.scale(r.delay_min * 60_000)), 'defer', quiet);
+        this.schedule(run, contact, 'followup', r.id, at, 'defer', { text: r.text, waitStep: step.id } satisfies TextPayload);
+      }
       return null;
     }
 

@@ -35,8 +35,21 @@ const DocumentStep = z.strictObject({
 });
 const SendStep = z.discriminatedUnion('send', [TextStep, VoiceStep, ImageStep, DocumentStep]);
 
-/** Espera hasta N segundos una respuesta; si llega, sigue de inmediato; si no, sigue igual. */
-const WaitStep = z.strictObject({ id: Id, wait_reply_s: z.number().int().min(1).max(3600) });
+/**
+ * Espera hasta N segundos una respuesta; si llega, sigue de inmediato.
+ * Al vencer: "continue" sigue con la secuencia; "end" cierra el flujo en silencio.
+ * Los recordatorios se envían mientras sigue esperando (respetan el horario de silencio).
+ */
+const WaitStep = z.strictObject({
+  id: Id,
+  wait_reply_s: z.number().int().min(1).max(30 * 24 * 3600),
+  on_timeout: z.enum(['continue', 'end']).default('continue'),
+  /** Etiqueta para quien no respondió (solo con on_timeout "end"). */
+  timeout_tag: z.string().min(1).optional(),
+  reminders: z
+    .array(z.strictObject({ id: Id, text: TextKey, delay_min: z.number().min(1).max(30 * 24 * 60) }))
+    .default([]),
+});
 
 export const StepSchema = z.union([SendStep, WaitStep]);
 
@@ -100,6 +113,15 @@ export const FlowSchema = z
         const path = ['sequences', name, 'steps', i];
         if (ids.has(step.id)) issue([...path, 'id'], `id de paso repetido "${step.id}"`);
         ids.add(step.id);
+        if ('wait_reply_s' in step) {
+          step.reminders.forEach((r, j) => {
+            const rp = [...path, 'reminders', j];
+            if (ids.has(r.id)) issue([...rp, 'id'], `id repetido "${r.id}"`);
+            ids.add(r.id);
+            hasText(r.text, [...rp, 'text']);
+            if (r.delay_min * 60 >= step.wait_reply_s) issue([...rp, 'delay_min'], 'el recordatorio debe ir antes del fin de la espera');
+          });
+        }
         if ('send' in step) {
           if (step.send === 'text') hasText(step.text, [...path, 'text']);
           if (step.send === 'image') hasText(step.caption, [...path, 'caption']);

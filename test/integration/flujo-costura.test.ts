@@ -78,13 +78,19 @@ async function iniciar(opts: Omit<SetupOptions, 'dataDir'> & { silencio?: string
   const run = () => listRuns(s.db, ids[0]!, contacto().id).at(-1)!;
   const segundos = (m: SentMessage) => (m.at.getTime() - t0) / S;
   const alYo = (conn = ids[0]!) => s.adapter(conn).sent.filter((m) => m.chatId === selfChatJid(s.adapter(conn).self()!));
-  return { ...s, a, t0, clienta, imagen, yo, aClienta, labels, contacto, run, segundos, alYo };
+  /** Escribe el disparador y responde "sí" a "¿Te lo mando?" (a los 8 s). */
+  const pedir = async (contact = CLIENTA, conn = ids[0]!) => {
+    await clienta('Hola! Quiero coser 😊', contact, conn);
+    await s.advance(8 * S);
+    await clienta('sí', contact, conn);
+  };
+  return { ...s, a, t0, clienta, imagen, yo, aClienta, labels, contacto, run, segundos, alYo, pedir };
 }
 
-/** Lleva el flujo hasta el paso 15 (urgencia) sin responder en la espera. */
+/** Lleva el flujo hasta el paso 15 (urgencia), respondiendo "sí" en la espera. */
 async function hastaUrgencia(t: Awaited<ReturnType<typeof iniciar>>) {
-  await t.clienta('Hola! Quiero coser 😊');
-  await t.advance(80 * S);
+  await t.pedir();
+  await t.advance(20 * S);
   expect(t.labels()).toEqual(SECUENCIA_INICIAL);
   expect(t.run().status).toBe('waiting_payment');
 }
@@ -92,7 +98,7 @@ async function hastaUrgencia(t: Awaited<ReturnType<typeof iniciar>>) {
 describe('flujo de costura: secuencia', () => {
   it('envía la secuencia completa en orden, con sus pausas, y el seguimiento a los 30 min', async () => {
     const t = await iniciar();
-    await t.clienta('Hola! Quiero coser 😊');
+    await t.pedir(); // responde "sí" a los 8 s
     await t.advance(40 * MIN);
 
     expect(t.labels()).toEqual([...SECUENCIA_INICIAL, 'seguimiento_30']);
@@ -104,15 +110,15 @@ describe('flujo de costura: secuencia', () => {
       lo_que_recibes: 5,
       aporte_voluntario: 6,
       te_lo_mando: 7,
-      ahora_enviamos: 69, // 7 + espera de 60 s sin respuesta + 2 s
-      '18-proyectos-costura-hogar.pdf': 69,
-      aviso_regalos: 71,
-      '12-accesorios-y-regalos-rapidos.pdf': 71,
-      'bolsos-carteras-y-mochilas.pdf': 71,
-      invitacion_aporte: 76,
-      datos_transferencia: 78,
-      urgencia: 80,
-      seguimiento_30: 80 + 30 * 60 + 2, // 30 min después de urgencia + "escribiendo…"
+      ahora_enviamos: 10, // respuesta a los 8 s + 2 s
+      '18-proyectos-costura-hogar.pdf': 10,
+      aviso_regalos: 12,
+      '12-accesorios-y-regalos-rapidos.pdf': 12,
+      'bolsos-carteras-y-mochilas.pdf': 12,
+      invitacion_aporte: 17,
+      datos_transferencia: 19,
+      urgencia: 21,
+      seguimiento_30: 21 + 30 * 60 + 2, // 30 min después de urgencia + "escribiendo…"
     });
 
     // Documentos con su nombre visible; audio como nota de voz; banco resuelto.
@@ -136,7 +142,7 @@ describe('flujo de costura: secuencia', () => {
     expect(t.run()).toMatchObject({ status: 'waiting_payment', current_sequence: 'inicio', current_step: 'urgencia' });
   });
 
-  it('si la clienta responde durante la espera de 60 s, sigue de inmediato', async () => {
+  it('si la clienta responde durante la espera, sigue de inmediato', async () => {
     const t = await iniciar();
     await t.clienta('Quiero coser');
     await t.advance(20 * S);
@@ -148,9 +154,61 @@ describe('flujo de costura: secuencia', () => {
     const tiempos = Object.fromEntries(t.aClienta().map((m) => [label(m), t.segundos(m)]));
     expect(tiempos.ahora_enviamos).toBe(22); // respuesta a los 20 s + 2 s
     expect(tiempos.urgencia).toBe(33);
-    expect(t.labels()).toEqual(SECUENCIA_INICIAL); // nada se repite al vencer los 60 s
-    const timeout = listJobs(t.db, 'ventas', { runId: t.run().id }).find((j) => j.kind === 'wait_timeout');
-    expect(timeout?.status).toBe('cancelled');
+    expect(t.labels()).toEqual(SECUENCIA_INICIAL);
+    const jobs = listJobs(t.db, 'ventas', { runId: t.run().id });
+    expect(jobs.find((j) => j.kind === 'wait_timeout')?.status).toBe('cancelled');
+    expect(jobs.find((j) => j.step_id === 'recordatorio_espera')?.status).toBe('cancelled');
+  });
+
+  it('sin respuesta: recordatorio a las 24 h y, si responde después, sigue con el material', async () => {
+    const t = await iniciar();
+    await t.clienta('Quiero coser');
+    await t.advance(23 * 60 * MIN);
+    expect(t.labels()).toEqual(SECUENCIA_INICIAL.slice(0, 6)); // sigue esperando
+    await t.advance(2 * 60 * MIN);
+    expect(t.labels().at(-1)).toBe('recordar_te_lo_mando');
+    expect(t.segundos(t.aClienta().at(-1)!)).toBe(7 + 24 * 3600 + 2); // 24 h después de "¿Te lo mando?"
+
+    await t.advance(2 * 24 * 60 * MIN);
+    await t.clienta('sí, mándamelo porfa');
+    await t.advance(MIN);
+    expect(t.labels()).toEqual([...SECUENCIA_INICIAL.slice(0, 6), 'recordar_te_lo_mando', ...SECUENCIA_INICIAL.slice(6)]);
+    expect(t.run().status).toBe('waiting_payment');
+  });
+
+  it('sin respuesta en 7 días: se cierra en silencio con la etiqueta "sin respuesta"', async () => {
+    const t = await iniciar();
+    await t.clienta('Quiero coser');
+    await t.advance(8 * 24 * 60 * MIN);
+    expect(t.labels()).toEqual([...SECUENCIA_INICIAL.slice(0, 6), 'recordar_te_lo_mando']); // nada al cerrar
+    expect(t.run()).toMatchObject({ status: 'cancelled', end_reason: 'sin_respuesta' });
+    expect(listContactTags(t.db, 'ventas', t.contacto().id)).toEqual(['sin respuesta']);
+    const cierre = listJobs(t.db, 'ventas', { runId: t.run().id }).find((j) => j.kind === 'wait_timeout')!;
+    expect(new Date(cierre.run_at).getTime() - t.t0).toBe((7 + 7 * 24 * 3600) * S);
+
+    // Si vuelve a escribir el disparador, empieza de nuevo.
+    await t.clienta('quiero coser');
+    expect(t.labels().at(-1)).toBe('bienvenida');
+  });
+
+  it('si escribió algo antes de "¿Te lo mando?", no espera: sigue con el material', async () => {
+    const t = await iniciar();
+    await t.clienta('Quiero coser');
+    await t.advance(3 * S);
+    await t.clienta('holaa 😊');
+    await t.advance(30 * S);
+    expect(t.labels()).toEqual(SECUENCIA_INICIAL);
+    const tiempos = Object.fromEntries(t.aClienta().map((m) => [label(m), t.segundos(m)]));
+    expect(tiempos.ahora_enviamos).toBe(9); // "¿Te lo mando?" a los 7 s + 2 s
+    expect(listJobs(t.db, 'ventas', { runId: t.run().id }).some((j) => j.kind === 'wait_timeout')).toBe(false);
+  });
+
+  it('el recordatorio de la espera respeta el horario de silencio', async () => {
+    const t = await iniciar({ clock: new FakeClock('2026-12-02T02:30:00Z') }); // 23:30 local
+    await t.clienta('quiero coser');
+    await t.advance(36 * 60 * MIN);
+    const recordatorio = t.aClienta().find((m) => label(m) === 'recordar_te_lo_mando')!;
+    expect(recordatorio.at.toISOString()).toBe('2026-12-03T12:00:02.000Z'); // 09:00 local del día siguiente
   });
 
   it('humaniza las pausas cortas ±30 %', async () => {
@@ -170,6 +228,8 @@ describe('flujo de costura: secuencia', () => {
     await t.clienta('Quiero coser');
     await t.advance(5 * S); // ya recibió bienvenida, audio, imagen y lo_que_recibes
     await t.clienta('QUIERO   CÓSER!!');
+    await t.advance(8 * S);
+    await t.clienta('sí');
     await t.advance(40 * MIN);
 
     const runs = listRuns(t.db, 'ventas', t.contacto().id);
@@ -193,13 +253,21 @@ describe('flujo de costura: secuencia', () => {
     expect(listMessages(t.db, 'ventas')).toHaveLength(1);
   });
 
-  it('modo acelerado (solo desarrollo): el seguimiento llega a los 30 s, la espera sigue en 60 s', async () => {
+  it('modo acelerado (solo desarrollo): seguimiento a los 30 s, recordatorio a los 24 min, cierre a las 2,8 h', async () => {
     const t = await iniciar({ timeScale: 60 });
-    await t.clienta('quiero coser');
+    await t.pedir();
     await t.advance(3 * MIN);
     const tiempos = Object.fromEntries(t.aClienta().map((m) => [label(m), t.segundos(m)]));
-    expect(tiempos.ahora_enviamos).toBe(69);
-    expect(tiempos.seguimiento_30).toBe(80 + 30 + 2);
+    expect(tiempos.ahora_enviamos).toBe(10);
+    expect(tiempos.seguimiento_30).toBe(21 + 30 + 2);
+
+    await t.clienta('quiero coser', CLIENTA2);
+    await t.advance(3 * 60 * MIN);
+    const bea = t.a.sent.filter((m) => m.chatId === `${CLIENTA2.lid}@lid`);
+    expect(label(bea.at(-1)!)).toBe('recordar_te_lo_mando');
+    expect((bea.at(-1)!.at.getTime() - bea[0]!.at.getTime()) / S).toBe(7 + 24 * 60 + 2);
+    const beaRun = listRuns(t.db, 'ventas', findContactByPhone(t.db, 'ventas', CLIENTA2.phone)!.id)[0]!;
+    expect(beaRun).toMatchObject({ status: 'cancelled', end_reason: 'sin_respuesta' });
   });
 });
 
@@ -275,6 +343,8 @@ describe('flujo de costura: intenciones', () => {
     await t.clienta('quiero coser');
     await t.advance(2 * S);
     await t.clienta('no me interesa');
+    await t.advance(8 * S);
+    await t.clienta('sí');
     await t.advance(40 * MIN);
     expect(t.labels()).toEqual([...SECUENCIA_INICIAL, 'seguimiento_30']);
     expect(t.ai.intents.calls).toHaveLength(0);
@@ -342,8 +412,8 @@ describe('flujo de costura: comprobantes', () => {
     await t.imagen();
     await t.advance(MIN);
 
-    await t.clienta('quiero coser', CLIENTA2);
-    await t.advance(80 * S);
+    await t.pedir(CLIENTA2);
+    await t.advance(20 * S);
     t.ai.receipts.next.push({ status: 'valid', amount: 5000, operationNumber: '555' });
     await t.imagen(CLIENTA2);
     await t.advance(MIN);
@@ -366,7 +436,7 @@ describe('flujo de costura: comprobantes', () => {
 describe('flujo de costura: horario de silencio', () => {
   it('la secuencia inicial se envía de noche, pero el seguimiento espera hasta las 09:00', async () => {
     const t = await iniciar({ clock: new FakeClock('2026-12-02T00:50:00Z') }); // 21:50 local
-    await t.clienta('quiero coser');
+    await t.pedir();
     await t.advance(12 * 60 * MIN);
     expect(t.labels()).toEqual([...SECUENCIA_INICIAL, 'seguimiento_30']);
     const seguimiento = t.aClienta().at(-1)!;
@@ -375,14 +445,14 @@ describe('flujo de costura: horario de silencio', () => {
 
   it('también responde a medianoche si la clienta escribe', async () => {
     const t = await iniciar({ clock: new FakeClock('2026-12-02T03:30:00Z') }); // 00:30 local
-    await t.clienta('quiero coser');
+    await t.pedir();
     await t.advance(2 * MIN);
     expect(t.labels()).toEqual(SECUENCIA_INICIAL);
   });
 
   it('sin horario de silencio configurado, el seguimiento sale a los 30 min aunque sea de noche', async () => {
     const t = await iniciar({ clock: new FakeClock('2026-12-02T00:50:00Z'), silencio: null });
-    await t.clienta('quiero coser');
+    await t.pedir();
     await t.advance(35 * MIN);
     expect(t.labels().at(-1)).toBe('seguimiento_30');
   });
@@ -417,6 +487,8 @@ describe('flujo de costura: reinicio del proceso', () => {
     clock.advance(10 * MIN); // vuelve 10 minutos después (dentro de late_grace_min)
     const s2 = setup({ db: openDatabase(file), clock, dataDir: d.dataDir });
     await s2.manager.start('ventas');
+    await s2.advance(10 * S); // termina la parte inicial y queda esperando la respuesta
+    await s2.adapter('ventas').simulateMessage({ contact: CLIENTA, text: 'sí' });
     await s2.advance(40 * MIN);
     expect(s2.adapter('ventas').sent.map(label)).toEqual([...SECUENCIA_INICIAL.slice(4), 'seguimiento_30']);
     s2.db.close();
@@ -535,7 +607,7 @@ describe('comandos del chat "Yo": pausa', () => {
     await t.yo('1');
     await t.advance(40 * MIN);
     expect(t.labels()).toEqual(SECUENCIA_INICIAL);
-    const seguimiento = listJobs(t.db, 'ventas', { runId: t.run().id }).find((j) => j.kind === 'followup')!;
+    const seguimiento = listJobs(t.db, 'ventas', { runId: t.run().id }).find((j) => j.step_id === 'seguimiento_30')!;
     expect(seguimiento.status).toBe('discarded');
     expect(t.run().status).toBe('waiting_payment');
 
@@ -555,18 +627,18 @@ describe('aislamiento entre conexiones', () => {
     const t = await iniciar({ conexiones: ['ventas', 'otra'] });
     await t.clienta('quiero coser', CLIENTA, 'ventas');
     await t.advance(30 * S);
-    await t.clienta('quiero coser', CLIENTA, 'otra');
+    await t.pedir(CLIENTA, 'otra');
     await t.yo('#pausa', 'ventas');
     await t.yo('1', 'ventas');
     await t.advance(40 * MIN);
 
-    // "ventas" quedó pausada a mitad de secuencia; "otra" siguió completa.
+    // "ventas" quedó pausada esperando la respuesta; "otra" siguió completa.
     expect(t.labels('ventas')).toEqual(SECUENCIA_INICIAL.slice(0, 6));
     expect(t.labels('otra')).toEqual([...SECUENCIA_INICIAL, 'seguimiento_30']);
     const enVentas = findContactByPhone(t.db, 'ventas', CLIENTA.phone)!;
     const enOtra = findContactByPhone(t.db, 'otra', CLIENTA.phone)!;
     expect(enVentas.id).not.toBe(enOtra.id);
-    expect(listRuns(t.db, 'ventas').map((r) => r.status)).toEqual(['cancelled']);
+    expect(listRuns(t.db, 'ventas').map((r) => r.status)).toEqual(['waiting_reply']);
     expect(listRuns(t.db, 'otra').map((r) => r.status)).toEqual(['waiting_payment']);
     expect(listJobs(t.db, 'otra').every((j) => j.connection_id === 'otra')).toBe(true);
     expect(t.alYo('otra')).toHaveLength(0);
