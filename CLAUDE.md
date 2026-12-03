@@ -28,7 +28,7 @@ Plataforma personal de WhatsApp (Baileys + TypeScript + SQLite + Claude). Decisi
 - Estado y seguimientos en la base de datos, nunca solo en memoria.
 - Panel (`src/panel/`): HTML solo con la plantilla `html` (escapa todo); cada ruta `/c/:conn/...` revisa el acceso del usuario; todo POST lleva `_csrf`; sin estilos ni scripts en línea (CSP). Tests de rutas con `fastify.inject` (`test/panel/`).
 - Las cuentas del panel requieren aprobación: `/registro` solo crea solicitudes pendientes.
-- Cada cuenta es dueña de sus números (`connections.owner_id`, tope `max_connections`, 5 por defecto) y ve solo esos; la administradora (`is_admin`) ve todo. El acceso se revisa con `canAccessConnection`/`userConnectionIds` (`src/db/repos/panel-users.ts`).
+- Cada cuenta es dueña de sus números (`connections.owner_id`, tope `max_connections`, 5 por defecto) y ve solo esos; la administradora (`is_admin`) ve todo. El acceso se revisa con `canAccessConnection`/`userConnectionIds` (`src/db/repos/panel-users.ts`); los números eliminados (`archived_at`) no se ven ni cuentan para el tope, pero sus datos no se borran.
 - Nunca commitear `.env`, `data/`, `auth_state/` ni bases de datos.
 - Desarrollo solo con el número de prueba; el número de ventas se conecta solo en el servidor.
 - Iteraciones cortas, cada una con su comando de verificación (ver `SPEC.md`).

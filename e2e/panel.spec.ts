@@ -172,7 +172,8 @@ test('pedir una cuenta: queda pendiente, se aprueba y la administradora le asign
   await expect(owner.getByRole('heading', { name: /Números sin dueña/ })).toHaveCount(0);
 
   await page.goto('/');
-  await expect(page).toHaveURL(/\/c\/tienda$/);
+  await expect(page.locator('a.tarjeta.conexion')).toHaveCount(1);
+  await expect(page.locator('a.tarjeta.conexion')).toContainText('Tienda (demo)');
 
   await cuenta().getByText('Cambiar').click();
   await cuenta().getByLabel('Tope de números de Marta').fill('1');
@@ -189,10 +190,40 @@ test('pedir una cuenta: queda pendiente, se aprueba y la administradora le asign
 
 test('una cuenta normal ve solo su número y no administra cuentas', async ({ page }) => {
   await login(page, 'vale');
-  await expect(page).toHaveURL(/\/c\/prueba$/);
+  await expect(page.getByRole('heading', { name: 'Mis números' })).toBeVisible();
+  await expect(page.locator('a.tarjeta.conexion')).toHaveCount(1);
   await expect(page.getByRole('link', { name: /Cuentas/ })).toHaveCount(0);
+  await page.locator('a.tarjeta.conexion', { hasText: 'Prueba (demo)' }).click();
   await page.locator('summary[aria-label="Cambiar de conexión"]').click();
   await expect(page.locator('.selector-lista')).not.toContainText('Costura');
   expect((await page.goto('/c/costura'))?.status()).toBe(404);
   expect((await page.goto('/cuentas'))?.status()).toBe(404);
+});
+
+test('agregar un número: QR, escaneo simulado, desvincular y eliminar', async ({ page }) => {
+  await login(page, 'vale');
+  await page.getByRole('link', { name: /Agregar número/ }).click();
+  await expect(page.getByText('Tienes 1 de 5 números')).toBeVisible();
+  await page.getByLabel('Nombre del número').fill('Clases de tejido');
+  await page.getByRole('button', { name: /Agregar y mostrar el QR/ }).click();
+  await expect(page).toHaveURL(/\/c\/clases-de-tejido/);
+  await expect(page.getByRole('status')).toContainText('Número agregado');
+  await expect(page.locator('#estado')).toContainText('Esperando QR');
+  await expect(page.locator('#estado svg')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Simular escaneo' }).click();
+  await expect(page.locator('#estado')).toContainText('Conectada');
+
+  await page.getByRole('link', { name: 'Desvincular WhatsApp' }).click();
+  await page.getByRole('button', { name: 'Sí, desvincular' }).click();
+  await expect(page.getByRole('status')).toContainText('WhatsApp desvinculado');
+  await expect(page.locator('#estado')).toContainText('Detenida');
+  await page.getByRole('button', { name: 'Conectar' }).click();
+  await expect(page.locator('#estado')).toContainText('Esperando QR');
+
+  await page.getByRole('link', { name: 'Eliminar número' }).click();
+  await page.getByRole('button', { name: 'Sí, eliminar número' }).click();
+  await expect(page.getByRole('status')).toContainText('Número eliminado');
+  await expect(page.locator('a.tarjeta.conexion')).toHaveCount(1);
+  expect((await page.goto('/c/clases-de-tejido'))?.status()).toBe(404);
 });

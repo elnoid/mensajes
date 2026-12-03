@@ -2,12 +2,13 @@ import { describe, expect, it } from 'vitest';
 import Database from 'better-sqlite3';
 import { migrate, openDatabase } from '../../src/db/database.js';
 import { migrations } from '../../src/db/migrations.js';
-import { createConnection } from '../../src/db/repos/connections.js';
+import { archiveConnection, connectionIdFromName, createConnection } from '../../src/db/repos/connections.js';
 import { clearFailedLogins, countAttempts, recordAttempt } from '../../src/db/repos/panel-auth.js';
 import {
   approvePanelUser,
   canAccessConnection,
   countOwnedConnections,
+  createNumberFor,
   createPanelUser,
   findPanelUser,
   getPanelUser,
@@ -109,6 +110,23 @@ describe('usuarios del panel', () => {
     expect(getPanelUser(db, anto)).toMatchObject({ is_admin: 1, max_connections: 5 });
     expect(getPanelUser(db, leo)).toMatchObject({ is_admin: 0 });
     expect(db.prepare(`SELECT name FROM sqlite_master WHERE name = 'user_connections'`).get()).toBeUndefined();
+  });
+
+  it('id de un número nuevo a partir del nombre, sin repetir (ni con eliminados); los eliminados no cuentan', () => {
+    const db = db3();
+    expect(connectionIdFromName(db, 'Ñandú Café & Té')).toBe('nandu-cafe-te');
+    expect(connectionIdFromName(db, '¿?')).toBe('numero');
+    expect(connectionIdFromName(db, 'A')).toBe('a-2');
+    expect(connectionIdFromName(db, 'x'.repeat(60))).toHaveLength(28);
+    const leo = createPanelUser(db, { username: 'leo', name: 'Leo', passwordHash: 'h', status: 'active', at: AT });
+    setMaxConnections(db, leo.id, 1);
+    expect(createNumberFor(db, leo.id, 'Ventas')).toEqual({ ok: true, id: 'ventas' });
+    expect(createNumberFor(db, leo.id, 'Otra')).toEqual({ ok: false, reason: 'tope', owned: 1, max: 1 });
+    archiveConnection(db, 'ventas', AT);
+    expect(userConnectionIds(db, leo)).toEqual([]);
+    expect(canAccessConnection(db, leo, 'ventas')).toBe(false);
+    expect(setConnectionOwner(db, 'ventas', leo.id)).toEqual({ ok: false, reason: 'sin_numero' });
+    expect(createNumberFor(db, leo.id, 'Ventas')).toEqual({ ok: true, id: 'ventas-2' });
   });
 
   it('cuenta intentos por IP o por usuario y los olvida tras entrar', () => {

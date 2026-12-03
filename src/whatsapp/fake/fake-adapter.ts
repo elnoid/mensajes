@@ -45,12 +45,17 @@ export class FakeAdapter implements WhatsAppAdapter {
   readonly rejectedCalls: IncomingCall[] = [];
   readonly errors: unknown[] = [];
   status: ConnectionStatus = 'stopped';
+  /** Veces que se desvinculó (logout). */
+  loggedOut = 0;
+  private qrSeq = 0;
   private readonly emitter = new AdapterEmitter((err) => this.errors.push(err));
 
   constructor(
     readonly connectionId: string,
     private readonly selfRef: ContactRef = { lid: '900000000000001', phone: '56900000001' },
     private readonly now: () => Date = () => new Date(),
+    /** 'qr': al iniciar pide escanear (como un número nuevo); por defecto se conecta de inmediato. */
+    private readonly startWith: 'open' | 'qr' = 'open',
   ) {}
 
   on<E extends keyof AdapterEvents>(event: E, handler: Handler<AdapterEvents[E]>): void {
@@ -62,11 +67,23 @@ export class FakeAdapter implements WhatsAppAdapter {
   }
 
   async start(): Promise<void> {
-    await this.setStatus('open');
+    if (this.startWith === 'qr') await this.simulateQr(this.nextQr());
+    else await this.setStatus('open');
   }
 
   async stop(): Promise<void> {
     await this.setStatus('stopped');
+  }
+
+  async logout(): Promise<void> {
+    this.loggedOut += 1;
+    await this.setStatus('stopped');
+  }
+
+  /** Texto de un QR de mentira (cambia cada vez, como el de WhatsApp). */
+  nextQr(): string {
+    this.qrSeq += 1;
+    return `QR-DE-PRUEBA-${this.connectionId}-${this.qrSeq}-NO-ES-REAL`;
   }
 
   async sendText(chatId: string, text: string): Promise<string> {

@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { ConnectionIdSchema } from '../../core/config.js';
-import { type ConnectionRow, getConnection, listConnections } from '../../db/repos/connections.js';
+import { type ConnectionRow, getConnection, listActiveConnections } from '../../db/repos/connections.js';
 import { logPanelAction } from '../../db/repos/panel-auth.js';
 import {
   approvePanelUser,
@@ -50,7 +50,7 @@ export function accountRoutes(app: FastifyInstance, ctx: PanelContext): void {
     const pending = listPanelUsers(db, 'pending');
     const others = listPanelUsers(db).filter((u) => u.status !== 'pending');
     const activeCount = others.filter((u) => u.status === 'active').length;
-    const conns = listConnections(db);
+    const conns = listActiveConnections(db);
     const ownedBy = (id: number) => conns.filter((c) => c.owner_id === id);
     const unowned = conns.filter((c) => c.owner_id === null);
     const assignable = others.filter((u) => u.status === 'active');
@@ -201,7 +201,8 @@ export function accountRoutes(app: FastifyInstance, ctx: PanelContext): void {
 
   const targetConnection = (req: FastifyRequest): ConnectionRow | undefined => {
     const parsed = ConnectionIdSchema.safeParse((req.params as { conn?: string }).conn);
-    return parsed.success ? getConnection(db, parsed.data) : undefined;
+    const c = parsed.success ? getConnection(db, parsed.data) : undefined;
+    return c && !c.archived_at ? c : undefined;
   };
 
   /** Asigna el número y vuelve a Cuentas, o explica por qué no se pudo. */
@@ -250,7 +251,8 @@ export function accountRoutes(app: FastifyInstance, ctx: PanelContext): void {
   app.post('/cuentas/:id/asignar', (req, reply) => {
     if (!adminOnly(req, reply)) return reply;
     const parsed = ConnectionIdSchema.safeParse(field(req.body, 'numero'));
-    return assign(req, reply, parsed.success ? getConnection(db, parsed.data) : undefined, target(req));
+    const c = parsed.success ? getConnection(db, parsed.data) : undefined;
+    return assign(req, reply, c && !c.archived_at ? c : undefined, target(req));
   });
 
   app.post('/cuentas/numero/:conn/asignar', (req, reply) => {

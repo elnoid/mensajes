@@ -148,4 +148,30 @@ describe('persistencia multi-conexión (adaptador falso)', () => {
     expect(adapter('ventas').sent).toHaveLength(0);
     expect(listMessages(db, 'ventas')).toHaveLength(1);
   });
+
+  it('encender y desvincular en marcha, sin tocar las demás conexiones; desvincular sin correr también borra la sesión', async () => {
+    const { db, manager, adapter, adapters } = setup();
+    createConnection(db, 'ventas', 'Ventas');
+    createConnection(db, 'otra', 'Otra');
+    await manager.start('ventas');
+    await manager.start('otra');
+    expect(getConnection(db, 'otra')!.self_phone).not.toBeNull();
+
+    const before = adapter('otra');
+    await manager.unlink('otra');
+    expect(before.loggedOut).toBe(1);
+    expect(manager.isRunning('otra')).toBe(false);
+    expect(manager.status('ventas')).toBe('open');
+    expect(getConnection(db, 'otra')).toMatchObject({ status: 'stopped', self_phone: null, self_lid: null });
+
+    await manager.unlink('otra'); // ya detenida: crea un adaptador solo para cerrar la sesión
+    expect(adapters.get('otra')).not.toBe(before);
+    expect(adapter('otra').loggedOut).toBe(1);
+
+    await manager.start('otra');
+    expect(manager.status('otra')).toBe('open');
+    await adapter('ventas').simulateMessage({ contact: CLIENTA, text: 'hola' });
+    expect(listMessages(db, 'ventas')).toHaveLength(1);
+    await manager.stopAll();
+  });
 });

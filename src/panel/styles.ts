@@ -621,6 +621,30 @@ input.numero-tope { flex: 0 0 5.5rem; width: 5.5rem; }
 .vacio-grande { text-align: center; padding: 2rem 1.2rem; }
 .vacio-grande h2 { margin-bottom: .4rem; }
 @media (max-width: 760px) { .numeros-sueltos form button { flex: 0 0 auto; } .ajuste-acciones .en-linea button { flex: 1 1 100%; } }
+/* ── Números: agregar, conectar, desvincular, eliminar ── */
+.agregar-tarjeta, a.agregar-tarjeta { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .3rem; min-height: 150px;
+  text-align: center; text-decoration: none; color: var(--acento); background: none; box-shadow: none;
+  border: 1.5px dashed var(--borde); }
+a.agregar-tarjeta:hover { border-color: var(--acento); background: var(--acento-suave); }
+.agregar-tarjeta .icono { width: 1.6rem; height: 1.6rem; }
+.agregar-tarjeta strong { font-size: 1rem; }
+.grilla > .tarjeta { margin-bottom: 0; }
+.agregar-lleno { color: var(--sutil); }
+.agregar-lleno:hover { border-color: var(--borde); background: none; }
+.agregar-numero { margin-top: .5rem; }
+.uso-texto { margin: -.6rem 0 1rem; font-size: .9rem; }
+.estado-accion { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem .8rem; margin: 0 0 .8rem; }
+.estado-accion small { font-size: .8rem; }
+.numero-acciones ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .6rem; }
+.numero-acciones a { font-weight: 600; text-decoration: none; }
+.numero-acciones a:hover { text-decoration: underline; }
+.numero-acciones small { font-size: .8rem; }
+a.peligro-enlace { color: var(--alerta); }
+.confirmar { max-width: 560px; }
+.confirmar .persona { margin: 0 0 1rem; }
+.confirmar-lista { margin: 0; padding-left: 1.2rem; display: flex; flex-direction: column; gap: .4rem; }
+.confirmar .solicitud-acciones { margin-top: 1.4rem; }
+.confirmar .solicitud-acciones .boton { text-decoration: none; }
 ${CHART_CSS}
 `;
 

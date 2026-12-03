@@ -168,8 +168,10 @@ const manager = new ConnectionManager({
     id === CONN
       ? setup
       : { connectionId: id, flows: [], quiet: undefined, variables: {}, mediaDir: '', configured: false, ai: null },
+  // Costura ya está vinculada; cualquier otro número (también los que se agregan en el panel) pide QR.
   factory: (id) => {
-    const a = new FakeAdapter(id, { lid: '900000000000001', phone: '56900000001' }, () => clock.now());
+    const n = adapters.size + 1;
+    const a = new FakeAdapter(id, { lid: `90000000000000${n}`, phone: `5690000000${n}` }, () => clock.now(), id === CONN ? 'open' : 'qr');
     adapters.set(id, a);
     return a;
   },
@@ -312,11 +314,11 @@ clock.goLive();
 manager.heartbeat(CONN);
 manager.engine(CONN)!.scheduler.start(1000);
 
-// La conexión "prueba" pide QR (un código de mentira que se renueva cada 20 s, como WhatsApp)
-const prueba = adapters.get('prueba')!;
-const fakeQr = () => prueba.simulateQr(`DEMO-NO-ES-UN-QR-REAL-${Date.now()}`);
-await fakeQr();
-const qrTimer = setInterval(() => void fakeQr(), 20_000);
+// Los números sin vincular muestran un QR de mentira que se renueva cada 20 s, como en WhatsApp
+for (const a of adapters.values()) if (a.status === 'qr') await a.simulateQr(a.nextQr());
+const qrTimer = setInterval(() => {
+  for (const a of adapters.values()) if (a.status === 'qr') void a.simulateQr(a.nextQr());
+}, 20_000);
 
 // Cuentas: la tuya de demostración (administradora, dueña de Costura), una cuenta normal y una solicitud pendiente
 const demoHash = await hashPassword(DEMO_PASSWORD);
@@ -339,7 +341,13 @@ const app = await startPanel({
   db,
   log,
   clock,
-  live: liveFromManager(manager, (id) => (id === CONN ? setup : undefined)),
+  live: {
+    ...liveFromManager(manager, (id) => (id === CONN ? setup : undefined)),
+    simulateScan: async (id) => {
+      const a = adapters.get(id);
+      if (a?.status === 'qr') await a.simulateStatus('open');
+    },
+  },
   dataDir,
   demo: true,
   host: config.panel.host,

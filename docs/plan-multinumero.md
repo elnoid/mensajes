@@ -44,7 +44,7 @@ cuenta funciona.** Reemplaza el modelo actual en que la dueña asigna conexiones
 - `panel:usuario`: `--admin` reemplaza `--todas`; `--numeros a,b` asigna dueña. Actualizar `CLAUDE.md` y `SPEC.md`.
 - `panel:demo`: dueña demo administradora + una cuenta normal con su número, para ver ambos lados.
 
-### Paso 2 — "Agregar número" desde el panel
+### Paso 2 — "Agregar número" desde el panel ✅ (2026-12-03)
 - Botón en el inicio: nombre del número → crea la conexión (id a partir del nombre), con dueña = la cuenta,
   respeta el tope y crea su configuración local por defecto (sin pedir terminal).
 - El gestor de conexiones (`src/connections/manager.ts`) debe poder iniciar y detener números en marcha,

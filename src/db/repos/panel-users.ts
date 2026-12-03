@@ -1,4 +1,5 @@
 import { type DB, nowIso } from '../database.js';
+import { connectionIdFromName, createOwnedConnection } from './connections.js';
 
 /**
  * Usuarios del panel. Cada cuenta es dueña de sus números (`connections.owner_id`), hasta
@@ -106,7 +107,9 @@ export function setPanelUserAdmin(db: DB, userId: number, admin: boolean): void 
 
 /** Cuántos números tiene la cuenta. */
 export function countOwnedConnections(db: DB, userId: number): number {
-  return (db.prepare('SELECT COUNT(*) n FROM connections WHERE owner_id = ?').get(userId) as { n: number }).n;
+  return (
+    db.prepare('SELECT COUNT(*) n FROM connections WHERE owner_id = ? AND archived_at IS NULL').get(userId) as { n: number }
+  ).n;
 }
 
 export type SetLimitResult = { ok: true } | { ok: false; reason: 'rango' | 'bajo_uso'; owned: number };
@@ -132,7 +135,7 @@ export type AssignResult =
  */
 export function setConnectionOwner(db: DB, connectionId: string, ownerId: number | null): AssignResult {
   return db.transaction((): AssignResult => {
-    const conn = db.prepare('SELECT owner_id FROM connections WHERE id = ?').get(connectionId) as
+    const conn = db.prepare('SELECT owner_id FROM connections WHERE id = ? AND archived_at IS NULL').get(connectionId) as
       | { owner_id: number | null }
       | undefined;
     if (!conn) return { ok: false, reason: 'sin_numero' };
@@ -148,11 +151,11 @@ export function setConnectionOwner(db: DB, connectionId: string, ownerId: number
   })();
 }
 
-/** Números que puede ver el usuario: la administradora, todos (también los futuros); una cuenta, los suyos. */
+/** Números que puede ver el usuario: la administradora, todos (también los futuros); una cuenta, los suyos. Nunca los eliminados. */
 export function userConnectionIds(db: DB, user: Pick<PanelUserRow, 'id' | 'is_admin'>): string[] {
   const rows = user.is_admin
-    ? db.prepare('SELECT id FROM connections ORDER BY id').all()
-    : db.prepare('SELECT id FROM connections WHERE owner_id = ? ORDER BY id').all(user.id);
+    ? db.prepare('SELECT id FROM connections WHERE archived_at IS NULL ORDER BY id').all()
+    : db.prepare('SELECT id FROM connections WHERE owner_id = ? AND archived_at IS NULL ORDER BY id').all(user.id);
   return (rows as { id: string }[]).map((r) => r.id);
 }
 
@@ -161,9 +164,27 @@ export function canAccessConnection(
   user: Pick<PanelUserRow, 'id' | 'is_admin'>,
   connectionId: string,
 ): boolean {
-  const row = db.prepare('SELECT owner_id FROM connections WHERE id = ?').get(connectionId) as
+  const row = db.prepare('SELECT owner_id FROM connections WHERE id = ? AND archived_at IS NULL').get(connectionId) as
     | { owner_id: number | null }
     | undefined;
   if (!row) return false;
   return Boolean(user.is_admin) || row.owner_id === user.id;
+}
+
+export type CreateNumberResult =
+  | { ok: true; id: string }
+  | { ok: false; reason: 'tope'; owned: number; max: number }
+  | { ok: false; reason: 'sin_cuenta' };
+
+/** Crea un número nuevo de la cuenta (id a partir del nombre), respetando su tope, en una sola transacción. */
+export function createNumberFor(db: DB, ownerId: number, name: string): CreateNumberResult {
+  return db.transaction((): CreateNumberResult => {
+    const owner = getPanelUser(db, ownerId);
+    if (!owner || owner.status !== 'active') return { ok: false, reason: 'sin_cuenta' };
+    const owned = countOwnedConnections(db, ownerId);
+    if (owned >= owner.max_connections) return { ok: false, reason: 'tope', owned, max: owner.max_connections };
+    const id = connectionIdFromName(db, name);
+    createOwnedConnection(db, id, name, ownerId);
+    return { ok: true, id };
+  })();
 }

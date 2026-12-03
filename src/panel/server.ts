@@ -7,6 +7,7 @@ import { html } from './html.js';
 import { accountRoutes } from './routes/accounts.js';
 import { authRoutes } from './routes/auth.js';
 import { chatRoutes } from './routes/chats.js';
+import { numberRoutes } from './routes/numbers.js';
 import { connectionRoutes } from './routes/connections.js';
 import { flowRoutes } from './routes/flows.js';
 import { funnelRoutes } from './routes/funnel.js';
@@ -115,6 +116,7 @@ export async function buildPanel(opts: PanelOptions): Promise<FastifyInstance> {
   authRoutes(app, ctx);
   accountRoutes(app, ctx);
   connectionRoutes(app, ctx);
+  numberRoutes(app, ctx);
   chatRoutes(app, ctx);
   funnelRoutes(app, ctx);
   flowRoutes(app, ctx);

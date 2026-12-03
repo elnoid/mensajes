@@ -132,7 +132,9 @@ describe('panel: cuentas con aprobación', () => {
 
     const assigned = await anto.post('/cuentas/numero/otra/asignar', { cuenta: String(leo.id) });
     expect(assigned.headers.location).toBe(`/cuentas?aviso=numero_asignado#cuenta-${leo.id}`);
-    expect((await visitante.get('/')).headers.location).toBe('/c/otra');
+    const mine = await visitante.get('/');
+    expect(mine.body).toContain('href="/c/otra"');
+    expect(mine.body).not.toContain('href="/c/ventas"');
     expect((await visitante.get('/c/otra')).statusCode).toBe(200);
     expect((await visitante.get('/c/ventas')).statusCode).toBe(404);
     expect((await visitante.get('/c/ventas/chats')).statusCode).toBe(404);

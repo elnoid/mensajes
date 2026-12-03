@@ -4,6 +4,7 @@ import { type Clock, systemClock } from '../core/clock.js';
 import type { Logger } from '../core/logger.js';
 import type { DB } from '../db/database.js';
 import {
+  clearConnectionSelf,
   getConnection,
   setConnectionSelf,
   setConnectionStatus,
@@ -196,6 +197,31 @@ export class ConnectionManager {
     this.heartbeat(connectionId);
     await entry.rt.adapter.stop();
     this.running.delete(connectionId);
+  }
+
+  /** true si la conexión corre en este proceso. */
+  isRunning(connectionId: string): boolean {
+    return this.running.has(connectionId);
+  }
+
+  /**
+   * Desvincula el número: cierra la sesión de WhatsApp, borra sus credenciales y lo detiene. Funciona
+   * aunque no esté corriendo (p. ej. tras cerrarse la sesión desde el teléfono). Los datos quedan.
+   */
+  async unlink(connectionId: string): Promise<void> {
+    const entry = this.running.get(connectionId);
+    if (entry) {
+      clearInterval(entry.timer);
+      await entry.engine.scheduler.stop();
+      this.heartbeat(connectionId);
+      await entry.rt.adapter.logout();
+      this.running.delete(connectionId);
+    } else {
+      await this.opts.factory(connectionId).logout();
+    }
+    setConnectionStatus(this.opts.db, connectionId, 'stopped');
+    // Al vincular otro teléfono se parte de cero: identidad nueva y sin responder mensajes atrasados.
+    clearConnectionSelf(this.opts.db, connectionId);
   }
 
   async stopAll(): Promise<void> {

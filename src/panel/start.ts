@@ -15,6 +15,14 @@ export function liveFromManager(
     qr: (id) => manager.qr(id),
     setup: setups,
     reloadFlows: (id) => manager.engine(id)?.reloadFlows(),
+    start: async (id) => {
+      if (manager.isRunning(id)) {
+        if (manager.status(id) !== 'logged_out') return;
+        await manager.unlink(id); // la sesión se cerró desde el teléfono: credenciales nuevas
+      }
+      await manager.start(id);
+    },
+    unlink: (id) => manager.unlink(id),
     timeScale,
   };
 }

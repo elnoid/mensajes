@@ -3,14 +3,14 @@ import QRCode from 'qrcode';
 import { localDayAt, localParts } from '../../core/time.js';
 import { aiCostSince } from '../../db/repos/ai-calls.js';
 import { type ConnectionRow, getConnection } from '../../db/repos/connections.js';
-import { isAdmin, listPanelUsers, userConnectionIds } from '../../db/repos/panel-users.js';
+import { countOwnedConnections, isAdmin, listPanelUsers, userConnectionIds } from '../../db/repos/panel-users.js';
 import { BoardDescriber } from '../board.js';
 import { avatar, chatCard } from '../cards.js';
 import { columnChart } from '../charts.js';
 import { type PanelContext, query } from '../context.js';
 import { dayKey, fmtDay, fmtShort, html, raw } from '../html.js';
 import { icon } from '../icons.js';
-import { connectionMark, statusBadge } from '../layout.js';
+import { connectionMark, csrfField, statusBadge } from '../layout.js';
 import { usageText } from './accounts.js';
 import { activityByDay, connectionSummary, listBoard } from '../queries.js';
 import { errorPage } from '../server.js';
@@ -25,7 +25,7 @@ export function requireConnection(ctx: PanelContext, req: FastifyRequest, reply:
   return conn;
 }
 
-async function statusFragment(ctx: PanelContext, conn: string) {
+async function statusFragment(ctx: PanelContext, req: FastifyRequest, conn: string) {
   const status = ctx.connectionStatus(conn);
   const row = getConnection(ctx.db, conn)!;
   const qr = ctx.opts.live.qr(conn);
@@ -36,15 +36,26 @@ async function statusFragment(ctx: PanelContext, conn: string) {
     connecting: 'Conectando con WhatsApp…',
     reconnecting: 'Se cortó la conexión; el bot reintenta solo.',
     qr: 'Escanea el código con el teléfono: WhatsApp › Dispositivos vinculados › Vincular un dispositivo.',
-    logged_out:
-      'La sesión se cerró desde el teléfono. Hay que borrar la carpeta de sesión en el servidor y escanear un QR nuevo.',
-    stopped: 'El bot no está corriendo para esta conexión.',
+    logged_out: 'La sesión se cerró desde el teléfono. Pulsa «Vincular de nuevo» para escanear un código nuevo.',
+    stopped: row.self_phone
+      ? 'El bot está apagado para este número. Pulsa «Conectar» para encenderlo.'
+      : 'Este número todavía no está vinculado. Pulsa «Conectar» para mostrar el código QR.',
   };
+  const csrf = csrfField(req.session?.csrf_token);
+  const action =
+    status === 'stopped' || status === 'logged_out'
+      ? html`<form method="post" action="/c/${conn}/conectar" class="estado-accion">${csrf}
+          <button class="primario">${status === 'logged_out' ? 'Vincular de nuevo' : 'Conectar'}</button></form>`
+      : status === 'qr' && ctx.opts.demo
+        ? html`<form method="post" action="/c/${conn}/simular-escaneo" class="estado-accion">${csrf}
+            <button class="primario">Simular escaneo</button><small>Solo en la demostración.</small></form>`
+        : '';
   return html`<div id="estado" class="tarjeta estado-conexion ${status === 'open' ? 'conectada' : 'desconectada'}" hx-get="/c/${conn}/estado" hx-trigger="every 3s"
       hx-swap="outerHTML">
     <h2>Conexión ${statusBadge(status)}</h2>
     <p>${help[status] ?? ''}</p>
     ${svg ? html`<figure class="qr">${raw(svg)}<figcaption>El código cambia cada ~20 segundos; esta página se actualiza sola.</figcaption></figure>` : ''}
+    ${action}
     <dl class="datos">
       <dt>Número</dt><dd>${row.self_phone ? `+${row.self_phone}` : '—'}</dd>
       <dt>Última actividad</dt><dd>${fmtShort(row.last_online_at, ctx.now())}</dd>
@@ -59,7 +70,6 @@ export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void 
     const user = req.user!;
     const admin = isAdmin(user);
     const ids = userConnectionIds(db, user);
-    if (ids.length === 1 && !admin) return reply.redirect(`/c/${ids[0]}`, 303);
     const now = ctx.now();
     const conns = ids.map((id) => getConnection(db, id)!);
 
@@ -79,7 +89,14 @@ export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void 
           : ''}
       </a>`;
     };
-    const grid = (list: ConnectionRow[]) => html`<div class="grilla">${list.map(card)}</div>`;
+    const owned = countOwnedConnections(db, user.id);
+    const addCard =
+      owned < user.max_connections
+        ? html`<a class="tarjeta agregar-tarjeta" href="/numeros/nuevo">${icon('mas')}<strong>Agregar número</strong>
+            <small>Te quedan ${user.max_connections - owned} de ${user.max_connections}</small></a>`
+        : html`<div class="tarjeta agregar-tarjeta agregar-lleno"><strong>Llegaste a tu tope</strong>
+            <small>${usageText(owned, user.max_connections)}. Elimina uno o pide que suban tu tope.</small></div>`;
+    const grid = (list: ConnectionRow[], add = false) => html`<div class="grilla">${list.map(card)}${add ? addCard : ''}</div>`;
 
     if (!admin) {
       return ctx.render(req, reply, {
@@ -89,9 +106,12 @@ export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void 
           ${ids.length === 0
             ? html`<section class="tarjeta vacio-grande">
                 <h2>Todavía no tienes números</h2>
-                <p class="ayuda">La administradora del panel te asigna tus números de WhatsApp. Cuando lo haga, aparecerán aquí.</p>
+                <p class="ayuda">Agrega tu número de WhatsApp: le pones un nombre y escaneas un código QR con el teléfono.</p>
+                ${owned < user.max_connections
+                  ? html`<p><a class="boton primario" href="/numeros/nuevo">${icon('mas')} Agregar mi primer número</a></p>`
+                  : ''}
               </section>`
-            : grid(conns)}`,
+            : grid(conns, true)}`,
       });
     }
 
@@ -113,7 +133,7 @@ export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void 
                 ? html` <span class="etiqueta etiqueta-gris">sin acceso</span>`
                 : ''}</span>
               <span class="uso">${usageText(g.list.length, g.u.max_connections)}</span></h2>
-            ${g.list.length === 0 ? html`<p class="vacio">No tienes números propios.</p>` : grid(g.list)}
+            ${g.u.id === user.id ? grid(g.list, true) : grid(g.list)}
           </section>`,
         )}
         ${unowned.length === 0
@@ -217,7 +237,14 @@ export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void 
             </section>
           </div>
           <aside class="resumen-lateral">
-            ${await statusFragment(ctx, conn)}
+            ${await statusFragment(ctx, req, conn)}
+            <section class="tarjeta numero-acciones">
+              <h2>Ajustes del número</h2>
+              <ul>
+                <li><a href="/c/${conn}/desvincular">Desvincular WhatsApp</a><small>Cierra la sesión; los datos quedan.</small></li>
+                <li><a class="peligro-enlace" href="/c/${conn}/eliminar">Eliminar número</a><small>Lo saca del panel y libera un lugar.</small></li>
+              </ul>
+            </section>
             <section class="tarjeta ahora-tarjeta">
               <h2>Ahora</h2>
               <ul class="ahora">
@@ -246,6 +273,6 @@ export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void 
   app.get('/c/:conn/estado', async (req, reply) => {
     const conn = requireConnection(ctx, req, reply);
     if (!conn) return reply;
-    return reply.type('text/html; charset=utf-8').send((await statusFragment(ctx, conn)).value);
+    return reply.type('text/html; charset=utf-8').send((await statusFragment(ctx, req, conn)).value);
   });
 }

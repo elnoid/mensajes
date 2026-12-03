@@ -70,6 +70,12 @@ export interface WhatsAppAdapter {
   readonly connectionId: string;
   start(): Promise<void>;
   stop(): Promise<void>;
+  /**
+   * Desvincula este dispositivo del teléfono (cierra la sesión de WhatsApp) y borra las credenciales
+   * locales. Sirve también cuando la sesión ya se cerró desde el teléfono. Termina con estado 'stopped';
+   * al volver a iniciar se pide un QR nuevo.
+   */
+  logout(): Promise<void>;
   /** Identidad del número conectado (null antes de conectar). */
   self(): ContactRef | null;
   /** Envía texto y devuelve el id del mensaje enviado. */

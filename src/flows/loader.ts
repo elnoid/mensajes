@@ -81,6 +81,21 @@ export function mediaDirFor(dataDir: string, connectionId: string): string {
   return path.join(dataDir, 'media', ConnectionIdSchema.parse(connectionId));
 }
 
+/** Configuración local con la que nace un número creado desde el panel: sin flujos y con silencio 22:00–09:00. */
+export const DEFAULT_LOCAL_CONFIG = { flujos: [] as string[], silencio: '22:00-09:00' };
+
+/**
+ * Crea data/conexiones/<id>/config.json (por defecto) y data/media/<id>/ si no existen. Nunca
+ * sobrescribe una configuración que ya esté.
+ */
+export function ensureLocalConfig(dataDir: string, connectionId: string): void {
+  const dir = connectionConfigDir(dataDir, connectionId);
+  mkdirSync(dir, { recursive: true });
+  mkdirSync(mediaDirFor(dataDir, connectionId), { recursive: true });
+  const file = path.join(dir, 'config.json');
+  if (!existsSync(file)) writeFileSync(file, `${JSON.stringify(DEFAULT_LOCAL_CONFIG, null, 2)}\n`);
+}
+
 /** Lee un .txt editado en Windows: quita BOM, pasa CRLF a LF y recorta espacios al final. */
 function readTextFile(file: string): string {
   return readFileSync(file, 'utf8').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trimEnd();

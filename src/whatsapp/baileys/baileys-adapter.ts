@@ -1,4 +1,4 @@
-import { chmod, mkdir } from 'node:fs/promises';
+import { chmod, mkdir, rm } from 'node:fs/promises';
 import {
   Browsers,
   DisconnectReason,
@@ -84,6 +84,25 @@ export class BaileysAdapter implements WhatsAppAdapter {
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     this.socket?.end(undefined);
     this.socket = null;
+    await this.emitter.emit('status', 'stopped');
+  }
+
+  async logout(): Promise<void> {
+    this.stopping = true;
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    const socket = this.socket;
+    this.socket = null;
+    if (socket) {
+      try {
+        await socket.logout();
+      } catch (err) {
+        // Sin conexión no se puede avisar al teléfono; igual se borran las credenciales locales.
+        this.log.warn({ err }, 'no se pudo cerrar la sesión en WhatsApp');
+      }
+      socket.end(undefined);
+    }
+    await rm(this.opts.authDir, { recursive: true, force: true });
+    this.log.info('sesión de WhatsApp cerrada y credenciales borradas');
     await this.emitter.emit('status', 'stopped');
   }
 
@@ -211,7 +230,8 @@ export class BaileysAdapter implements WhatsAppAdapter {
         const code = (lastDisconnect?.error as { output?: { statusCode?: number } } | undefined)?.output
           ?.statusCode;
         if (code === DisconnectReason.loggedOut) {
-          this.log.error('sesión cerrada desde el teléfono: borra la carpeta auth_state de esta conexión y escanea un QR nuevo');
+          if (this.stopping) return; // desvinculado a propósito desde el panel
+          this.log.error('sesión cerrada desde el teléfono: en el panel, «Vincular de nuevo» muestra un QR nuevo');
           void this.emitter.emit('status', 'logged_out');
           return;
         }

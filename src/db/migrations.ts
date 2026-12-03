@@ -292,4 +292,8 @@ export const migrations: string[] = [
   DROP TABLE user_connections;
   CREATE INDEX connections_owner ON connections(owner_id);
   `,
+  // 6: números eliminados desde el panel: dejan de verse y de contar para el tope, pero sus datos quedan para el historial.
+  `
+  ALTER TABLE connections ADD COLUMN archived_at TEXT;
+  `,
 ];

@@ -19,6 +19,12 @@ export interface PanelLive {
   setup(connectionId: string): ConnectionSetup | undefined;
   /** El motor vuelve a leer la versión activa de sus flujos. */
   reloadFlows(connectionId: string): void;
+  /** Enciende el número en este proceso (si ya corre, no hace nada). Un número nuevo muestra su QR. */
+  start(connectionId: string): Promise<void>;
+  /** Desvincula: cierra la sesión de WhatsApp, borra sus credenciales y lo detiene. */
+  unlink(connectionId: string): Promise<void>;
+  /** Solo en panel:demo: simula que se escaneó el QR. */
+  simulateScan?: (connectionId: string) => Promise<void>;
   /** Solo desarrollo: acelera la duración de las pausas, igual que #pausa. */
   timeScale?: number;
 }

@@ -41,7 +41,12 @@ async function main(): Promise<void> {
 
   // Se valida todo antes de conectar: si falta un archivo o el banco, el bot no arranca.
   const setups = new Map<string, ConnectionSetup>();
-  for (const id of ids) setups.set(id, loadConnectionSetup(config, id));
+  // Los números agregados desde el panel se cargan al encenderlos (si falla, el panel muestra el motivo).
+  const setupFor = (id: string): ConnectionSetup => {
+    if (!setups.has(id)) setups.set(id, loadConnectionSetup(config, id));
+    return setups.get(id)!;
+  };
+  for (const id of ids) setupFor(id);
 
   if (config.devTimeScale > 1) {
     log.warn({ escala: config.devTimeScale }, '⚠️  MODO ACELERADO (DEV_ESCALA_TIEMPO): solo para pruebas, nunca en el número de ventas');
@@ -79,7 +84,7 @@ async function main(): Promise<void> {
     ai: simpleAi,
     aiFor: (_id, setup) => (setup.ai && claudeAi ? claudeAi : simpleAi),
     timeScale: config.devTimeScale,
-    setup: (id) => setups.get(id)!,
+    setup: setupFor,
     factory: (connectionId) =>
       new BaileysAdapter({ connectionId, authDir: authStateDir(config, connectionId), logger: log }),
     onQr: (connectionId, qr) => {

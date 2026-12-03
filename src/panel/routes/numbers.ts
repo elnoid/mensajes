@@ -1,0 +1,184 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { archiveConnection, getConnection } from '../../db/repos/connections.js';
+import { logPanelAction } from '../../db/repos/panel-auth.js';
+import { countOwnedConnections, createNumberFor } from '../../db/repos/panel-users.js';
+import { ensureLocalConfig, FlowConfigError } from '../../flows/loader.js';
+import { field, type PanelContext } from '../context.js';
+import { html } from '../html.js';
+import { icon } from '../icons.js';
+import { connectionMark, csrfField } from '../layout.js';
+import { errorPage } from '../server.js';
+import { usageText } from './accounts.js';
+import { requireConnection } from './connections.js';
+
+/** Nombre visible de un número: 1 a 40 caracteres, con al menos una letra o número. */
+export function validNumberName(raw: string): string | null {
+  const name = raw.replace(/\s+/g, ' ').trim();
+  if (name.length === 0 || name.length > 40 || !/[\p{L}\p{N}]/u.test(name)) return null;
+  return name;
+}
+
+/**
+ * Números desde el panel: agregar (queda de la cuenta que lo crea, dentro de su tope), encender
+ * (muestra el QR), desvincular WhatsApp y eliminar. En panel:demo, además, simular el escaneo.
+ */
+export function numberRoutes(app: FastifyInstance, ctx: PanelContext): void {
+  const { db } = ctx;
+  const dataDir = ctx.opts.dataDir ?? 'data';
+
+  /** Enciende el número; si no puede, explica por qué (p. ej. su config.json tiene un error). */
+  const startOrExplain = async (req: FastifyRequest, reply: FastifyReply, conn: string): Promise<boolean> => {
+    try {
+      await ctx.opts.live.start(conn);
+      return true;
+    } catch (err) {
+      ctx.opts.log.error({ err, connectionId: conn }, 'no se pudo encender el número');
+      const detail = err instanceof FlowConfigError ? ` Falta corregir: ${err.problems.join(' · ')}` : ' El detalle quedó en el log.';
+      void errorPage(ctx, req, reply, 500, `No se pudo encender el número.${detail}`);
+      return false;
+    }
+  };
+
+  const newForm = (req: FastifyRequest, reply: FastifyReply, o: { error?: string; name?: string } = {}) => {
+    const user = req.user!;
+    const owned = countOwnedConnections(db, user.id);
+    const full = owned >= user.max_connections;
+    return ctx.render(req, reply, {
+      title: 'Agregar número',
+      body: html`<p class="volver"><a href="/">${icon('volver')} Números</a></p>
+        <div class="acceso acceso-ancho agregar-numero">
+          <section class="tarjeta acceso-tarjeta">
+            <h1>Agregar un número</h1>
+            <p class="sutil uso-texto">Tienes ${usageText(owned, user.max_connections)}.</p>
+            ${full
+              ? html`<p class="aviso aviso-info" role="status">Llegaste a tu tope de números. Para agregar otro, elimina uno que ya no uses
+                  o pídele a la administradora que suba tu tope.</p>`
+              : html`<ol class="pasos-solicitud">
+                    <li><span>1</span>Le pones un nombre para reconocerlo (por ejemplo, «Ventas tejido»).</li>
+                    <li><span>2</span>Aparece un código QR en su resumen.</li>
+                    <li><span>3</span><span>En el teléfono: WhatsApp › Dispositivos vinculados › Vincular un dispositivo, y escaneas el código.</span></li>
+                  </ol>
+                  ${o.error ? html`<p class="aviso aviso-error" role="alert">${icon('alerta')}${o.error}</p>` : ''}
+                  <form method="post" action="/numeros/nuevo" class="formulario">
+                    ${csrfField(req.session!.csrf_token)}
+                    <label>Nombre del número <input name="nombre" required maxlength="40" value="${o.name ?? ''}"
+                      placeholder="Ej.: Ventas tejido" autocomplete="off"></label>
+                    <button class="primario ancho-completo">${icon('mas')} Agregar y mostrar el QR</button>
+                  </form>
+                  <p class="acceso-pie">Parte sin flujos: no responde a nadie hasta que le crees uno.</p>`}
+          </section>
+        </div>`,
+    });
+  };
+
+  app.get('/numeros/nuevo', (req, reply) => newForm(req, reply));
+
+  app.post('/numeros/nuevo', async (req, reply) => {
+    const raw = field(req.body, 'nombre');
+    const name = validNumberName(raw);
+    if (!name) {
+      reply.code(400);
+      return newForm(req, reply, { error: 'Escribe un nombre de hasta 40 caracteres, con letras o números.', name: raw });
+    }
+    const result = createNumberFor(db, req.user!.id, name);
+    if (!result.ok) {
+      reply.code(400);
+      return newForm(req, reply, { name: raw });
+    }
+    ensureLocalConfig(dataDir, result.id);
+    logPanelAction(db, { userId: req.user!.id, connectionId: result.id, action: 'crear_numero', detail: { nombre: name }, at: ctx.now() });
+    if (!(await startOrExplain(req, reply, result.id))) return reply;
+    return reply.redirect(`/c/${result.id}?aviso=numero_creado`, 303);
+  });
+
+  app.post('/c/:conn/conectar', async (req, reply) => {
+    const conn = requireConnection(ctx, req, reply);
+    if (!conn) return reply;
+    ensureLocalConfig(dataDir, conn);
+    if (!(await startOrExplain(req, reply, conn))) return reply;
+    logPanelAction(db, { userId: req.user!.id, connectionId: conn, action: 'conectar_numero', at: ctx.now() });
+    return reply.redirect(`/c/${conn}?aviso=conectando`, 303);
+  });
+
+  /** Página de confirmación (sin scripts: un segundo paso con su propio botón). */
+  const confirmPage = (
+    req: FastifyRequest,
+    reply: FastifyReply,
+    conn: string,
+    o: { title: string; points: string[]; action: string; button: string },
+  ) => {
+    const c = getConnection(db, conn)!;
+    return ctx.render(req, reply, {
+      title: o.title,
+      current: { id: conn, section: 'resumen' },
+      body: html`<p class="volver"><a href="/c/${conn}">${icon('volver')} Resumen</a></p>
+        <section class="tarjeta confirmar">
+          <h1>${o.title}</h1>
+          <p class="persona">${connectionMark(c, 'grande')}<span><strong>${c.name}</strong>
+            <small>${c.self_phone ? `+${c.self_phone}` : 'sin teléfono vinculado'}</small></span></p>
+          <ul class="confirmar-lista">${o.points.map((p) => html`<li>${p}</li>`)}</ul>
+          <form method="post" action="${o.action}" class="solicitud-acciones">
+            ${csrfField(req.session!.csrf_token)}
+            <a class="boton" href="/c/${conn}">Cancelar</a>
+            <button class="peligro">${o.button}</button>
+          </form>
+        </section>`,
+    });
+  };
+
+  app.get('/c/:conn/desvincular', (req, reply) => {
+    const conn = requireConnection(ctx, req, reply);
+    if (!conn) return reply;
+    return confirmPage(req, reply, conn, {
+      title: 'Desvincular WhatsApp',
+      points: [
+        'Se cierra la sesión: el teléfono deja de tener este dispositivo vinculado y el bot deja de responder.',
+        'Las conversaciones, pagos y flujos quedan guardados.',
+        'Después puedes vincular este u otro teléfono con «Conectar» (muestra un QR nuevo).',
+      ],
+      action: `/c/${conn}/desvincular`,
+      button: 'Sí, desvincular',
+    });
+  });
+
+  app.post('/c/:conn/desvincular', async (req, reply) => {
+    const conn = requireConnection(ctx, req, reply);
+    if (!conn) return reply;
+    await ctx.opts.live.unlink(conn);
+    logPanelAction(db, { userId: req.user!.id, connectionId: conn, action: 'desvincular_numero', at: ctx.now() });
+    return reply.redirect(`/c/${conn}?aviso=desvinculado`, 303);
+  });
+
+  app.get('/c/:conn/eliminar', (req, reply) => {
+    const conn = requireConnection(ctx, req, reply);
+    if (!conn) return reply;
+    return confirmPage(req, reply, conn, {
+      title: 'Eliminar número',
+      points: [
+        'Se cierra la sesión de WhatsApp y se cancelan los envíos programados.',
+        'El número desaparece del panel y libera un lugar en tu tope.',
+        'Sus conversaciones y pagos quedan guardados para el historial.',
+      ],
+      action: `/c/${conn}/eliminar`,
+      button: 'Sí, eliminar número',
+    });
+  });
+
+  app.post('/c/:conn/eliminar', async (req, reply) => {
+    const conn = requireConnection(ctx, req, reply);
+    if (!conn) return reply;
+    await ctx.opts.live.unlink(conn);
+    archiveConnection(db, conn, ctx.now());
+    logPanelAction(db, { userId: req.user!.id, connectionId: conn, action: 'eliminar_numero', at: ctx.now() });
+    return reply.redirect('/?aviso=numero_eliminado', 303);
+  });
+
+  app.post('/c/:conn/simular-escaneo', async (req, reply) => {
+    const simulate = ctx.opts.demo ? ctx.opts.live.simulateScan : undefined;
+    if (!simulate) return errorPage(ctx, req, reply, 404, 'Esta página no existe o no tienes acceso.');
+    const conn = requireConnection(ctx, req, reply);
+    if (!conn) return reply;
+    await simulate(conn);
+    return reply.redirect(`/c/${conn}?aviso=escaneo_simulado`, 303);
+  });
+}

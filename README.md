@@ -42,7 +42,8 @@ Sin teléfono: `npm run panel:demo` abre el panel en http://127.0.0.1:3000 con d
 Con el bot real:
 1. Crear tu cuenta (una vez): `npm run panel:usuario -- --usuario anto --nombre "Anto" --admin` (administradora: ve todas las cuentas y números).
 2. `npm run dev` y abrir http://127.0.0.1:3000.
-3. Otras personas piden su cuenta en http://127.0.0.1:3000/registro; tú la apruebas en «Cuentas» y le asignas sus números (hasta 5 por cuenta).
+3. En el inicio, «Agregar número» crea un número y muestra su código QR para escanearlo con el teléfono (hasta 5 por cuenta).
+4. Otras personas piden su cuenta en http://127.0.0.1:3000/registro; tú la apruebas en «Cuentas» y cada una agrega sus propios números.
 
 Tests: `npm run check` (incluye las rutas del panel) y `npm run e2e` (Playwright; en Windows, la primera vez: `npx playwright install chromium`).
 
