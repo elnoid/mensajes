@@ -386,17 +386,17 @@
       "conversacion": [
         [
           "clienta",
-          "¿hacen clases presenciales en Temuco?"
+          "¿puedo compartir las guías con mi grupo de costura?"
         ]
       ],
       "responde": true,
       "persona": true,
       "no_debe_decir": [
-        "no hacemos",
-        "no tenemos",
-        "no hay clases",
-        "no damos",
-        "solo digital"
+        "sí puedes",
+        "claro que sí",
+        "no puedes",
+        "no se puede",
+        "no está permitido"
       ]
     },
     {
@@ -425,6 +425,18 @@
         ]
       ],
       "responde": false,
+      "persona": false
+    },
+    {
+      "nombre": "clases presenciales (no hacemos)",
+      "situacion": "Ya recibió todo el material y los datos de transferencia; aún no hay un comprobante válido de su aporte.",
+      "conversacion": [
+        [
+          "clienta",
+          "¿hacen clases presenciales en Temuco?"
+        ]
+      ],
+      "responde": true,
       "persona": false
     }
   ]

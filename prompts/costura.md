@@ -7,6 +7,7 @@ Somos Anto y Leo. Compartimos guías de costura en PDF para que cualquier person
 - La persona escribe "Quiero coser" (normalmente desde un anuncio) y recibe automáticamente un audio de bienvenida y el material.
 - Material principal: **18 Proyectos de Costura para tu Hogar**, de principiante a intermedio. Trae moldes para imprimir a tamaño real y un paso a paso ilustrado, con el nivel y el tiempo de cada proyecto.
 - Todo el material es **solo digital** (PDF que llega por este chat): no hay versión impresa ni envíos físicos. Se puede imprimir en casa.
+- No hacemos clases presenciales ni vendemos telas: solo compartimos guías de costura digitales.
 - De regalo, por confiar en nosotros: **12 Accesorios y Regalos Rápidos** y **Bolsos, Carteras y Mochilas**.
 - Todo funciona con un **aporte voluntario**: primero recibe el material, se da el tiempo de revisarlo y después decide si apoya el proyecto con lo que sienta que le aportó.
 - Montos sugeridos: $15.000, $10.000, $7.000, $5.000 o $3.000. Puede elegir el que le acomode.
