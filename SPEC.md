@@ -156,7 +156,7 @@ Mixtas: algunas de la dueña, otras de personas de confianza que entran al panel
 
 ## Iteraciones
 
-Estado: 1, 2 y 3 cerradas y probadas en Windows con el número de prueba (iteración 3: secuencia completa con audio, imagen y PDF, seguimiento, comprobante, `#pausa`/`#bot` y `db:resumen`, el 2026-12-01). Iteración 4: tests en verde, `npm run ai:eval` aprobado con la API real (intenciones 39/39, fechas 15/15, comprobantes 3/3, respuestas 10/11) y `npm run simular` revisado caso a caso (2026-12-03). Pendiente: descargar un comprobante real desde WhatsApp con un número de prueba (se hará en la prueba local, iteración 5b). Iteración 5 (panel): tests de rutas y `npm run e2e` en verde (2026-12-03); falta la prueba manual con `npm run panel:demo` en Windows.
+Estado: 1, 2, 3 y 5 cerradas y probadas en Windows con el número de prueba (iteración 3: secuencia completa con audio, imagen y PDF, seguimiento, comprobante, `#pausa`/`#bot` y `db:resumen`, el 2026-12-01). Iteración 4: tests en verde, `npm run ai:eval` aprobado con la API real (intenciones 39/39, fechas 15/15, comprobantes 3/3, respuestas 10/11) y `npm run simular` revisado caso a caso (2026-12-03). Pendiente: descargar un comprobante real desde WhatsApp con un número de prueba (se hará en la prueba local, iteración 5b). Iteración 5 (panel) cerrada: tests de rutas y `npm run e2e` en verde, y prueba manual con `npm run panel:demo` en Windows aprobada (2026-12-03).
 
 | # | Entrega | Criterio de término |
 |---|---|---|
