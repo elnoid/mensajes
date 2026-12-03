@@ -119,6 +119,14 @@ test('flujos: agregar un mensaje y crear un flujo nuevo', async ({ page }) => {
   await expect(page.locator('textarea[name="texto:mensaje_1"]')).toBeVisible();
   await expect(page.locator('textarea[name="texto:mensaje_1"]')).toHaveValue('Escribe aquí tu mensaje ✍️');
 
+  const pdf = page.locator('#p-pdf_bolsos');
+  await pdf.locator('input[type=file]').setInputFiles({ name: 'Bolsos Nuevos.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 e2e') });
+  await pdf.getByRole('button', { name: 'Subir archivo' }).click();
+  await expect(page.locator('select[name="archivo:pdf_bolsos"]')).toHaveValue('bolsos-nuevos.pdf');
+  await expect(page.locator('input[name="nombre:pdf_bolsos"]')).toHaveValue('Bolsos Nuevos.pdf');
+  // El borrador sigue: el mensaje agregado antes no se perdió
+  await expect(page.locator('textarea[name="texto:mensaje_1"]')).toBeVisible();
+
   await page.goto('/c/costura/flujos');
   await page.getByLabel('Nombre').fill('Clases de tejido');
   await page.getByLabel('Frase que lo inicia').fill('quiero tejer');

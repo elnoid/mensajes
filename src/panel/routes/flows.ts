@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import multipart, { type Multipart, type MultipartFile } from '@fastify/multipart';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   activateFlowVersion,
@@ -26,6 +27,9 @@ import { field, type PanelContext, query } from '../context.js';
 import {
   applyAction,
   applyFields,
+  applyUploads,
+  MAX_UPLOAD_BYTES,
+  uploadAccept,
   cleanText,
   diffFlows,
   flowSlug,
@@ -51,6 +55,7 @@ import { fmtDateTime, type Html, html } from '../html.js';
 import { icon, type IconName } from '../icons.js';
 import { csrfField } from '../layout.js';
 import { errorPage } from '../server.js';
+import { loadSession } from '../session.js';
 import { requireConnection } from './connections.js';
 
 const BANK_EXAMPLE = 'Banco Estado · Cuenta RUT\nNombre Apellido\n12.345.678-9\nCuenta 12345678\ncorreo@ejemplo.cl';
@@ -69,6 +74,11 @@ function mediaType(file: string, data: Buffer): string {
   if (head[0] === 0xff && head[1] === 0xd8) return 'image/jpeg';
   return MEDIA_TYPES[path.extname(file).toLowerCase()] ?? 'application/octet-stream';
 }
+
+type Upload = { filename: string; data: Buffer };
+
+/** Archivos subidos en cada pedido (fuera del body, para que un campo de texto no se haga pasar por archivo). */
+const uploadsByRequest = new WeakMap<FastifyRequest, Record<string, Upload>>();
 
 type Validation = { problems: string[]; warnings: string[]; definition?: FlowDefinition; json?: string; hash?: string };
 
@@ -98,6 +108,7 @@ function fileInput(id: string, current: string, options: string[], label: string
 
 export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
   const { db } = ctx;
+  const mediaDirOf = (conn: string): string => ctx.opts.live.setup(conn)?.mediaDir || mediaDirFor(ctx.opts.dataDir ?? 'data', conn);
 
   const flowFor = (req: FastifyRequest, reply: FastifyReply): { conn: string; name: string; active: FlowRow } | null => {
     const conn = requireConnection(ctx, req, reply);
@@ -229,6 +240,12 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
         ${btn('subir', id, `Subir ${what}`, 'arriba', i === 0)}${btn('bajar', id, `Bajar ${what}`, 'abajo', i === n - 1)}
         ${dup ? btn('duplicar', id, `Duplicar ${what}`, 'copiar') : ''}${btn('borrar', id, `Borrar ${what}`, 'borrar')}
       </span>`;
+    const upload = (id: string, kind: 'voice' | 'image' | 'document') =>
+      html`<span class="subir">
+        <label><span class="oculto">Subir un archivo nuevo</span>
+          <input type="file" name="subir:${id}" accept="${uploadAccept(kind)}"></label>
+        <button name="accion" value="subir:${id}" formaction="${action}#p-${id}">${icon('subir')} Subir archivo</button>
+      </span>`;
     const bubble = (key: string, label: string) =>
       html`<textarea name="texto:${key}" class="burbuja-editor" rows="${rowsFor(draft.texts[key] ?? '')}" aria-label="${label}">${draft.texts[key] ?? ''}</textarea>`;
 
@@ -262,6 +279,7 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
       else if (step.send === 'voice') {
         body = html`<div class="adjunto adjunto-columna">
           <span class="adjunto-fila">${icon('archivo')} ${fileInput(step.id, step.file, media.voice, 'Archivo de la nota de voz')}</span>
+          ${upload(step.id, 'voice')}
           ${media.voice.includes(step.file)
             ? html`<audio controls preload="none" src="${mediaUrl(step.file)}" aria-label="Escuchar la nota de voz"></audio>`
             : ''}
@@ -272,10 +290,14 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
               ? html`<img class="vista-imagen" src="${mediaUrl(step.file)}" alt="Vista previa de ${step.file}" loading="lazy">`
               : ''}
             <span class="adjunto-fila">${icon('archivo')} ${fileInput(step.id, step.file, media.image, 'Archivo de la imagen')}</span>
+            ${upload(step.id, 'image')}
           </div>
           ${step.caption ? bubble(step.caption, 'Texto bajo la imagen') : ''}`;
       } else {
-        body = html`<div class="adjunto">${icon('archivo')} ${fileInput(step.id, step.file, media.document, 'Archivo del PDF')}</div>
+        body = html`<div class="adjunto adjunto-columna">
+            <span class="adjunto-fila">${icon('archivo')} ${fileInput(step.id, step.file, media.document, 'Archivo del PDF')}</span>
+            ${upload(step.id, 'document')}
+          </div>
           <label class="nombre-pdf">Nombre que verá la clienta <input name="nombre:${step.id}" value="${step.filename}"></label>`;
       }
       return html`<li class="paso-editor paso-${kind}" id="p-${step.id}">
@@ -310,7 +332,7 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
     );
     const endText = { completed: 'Al terminar, el flujo se cierra.', waiting_payment: 'Al terminar, queda esperando su comprobante.', paid: 'Al terminar, queda como pagada.' };
 
-    return html`<form method="post" action="${action}" class="editor-flujo">
+    return html`<form method="post" action="${action}" class="editor-flujo" enctype="multipart/form-data">
       ${csrfField(csrf)}<input type="hidden" name="base" value="${o.base.version}">
       <input type="hidden" name="borrador" value="${JSON.stringify(draft)}">
       <button class="oculto" name="accion" value="actualizar" tabindex="-1" aria-hidden="true">Actualizar</button>
@@ -385,7 +407,7 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
     const saved = JSON.parse(o.base.definition_json) as FlowDefinition;
     const draft = o.draft ?? saved;
     const versions = listFlowVersions(db, o.conn, o.name);
-    const media = listMedia(ctx.opts.live.setup(o.conn)?.mediaDir);
+    const media = listMedia(mediaDirOf(o.conn));
     const variables = textVariables(draft);
     const [latest, ...older] = versions;
     const bank = readVariable(ctx.opts.live.setup(o.conn), connectionConfigDir(ctx.opts.dataDir ?? 'data', o.conn), 'banco');
@@ -479,7 +501,7 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
     return editor(req, reply, { conn: found.conn, name: found.name, base: found.active, advanced: query(req, 'modo') === 'avanzado' });
   });
 
-  app.post('/c/:conn/flujos/:name/revisar', (req, reply) => {
+  const review = async (req: FastifyRequest, reply: FastifyReply) => {
     const found = flowFor(req, reply);
     if (!found) return reply;
     const { conn, name, active } = found;
@@ -501,10 +523,11 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
       draft = (sent ? parseDraft(sent) : null) ?? structuredClone(base);
       if (sent && !parseDraft(sent)) pre.push('No se pudo leer el borrador: se volvió a la versión guardada.');
       pre.push(...applyFields(draft, req.body));
+      pre.push(...applyUploads(draft, uploadsByRequest.get(req) ?? {}, mediaDirOf(conn)));
       const accion = field(req.body, 'accion');
       if (accion && accion !== 'revisar') {
         if (accion !== 'actualizar' && accion !== 'editar') {
-          const r = applyAction(draft, accion, listMedia(ctx.opts.live.setup(conn)?.mediaDir));
+          const r = applyAction(draft, accion, listMedia(mediaDirOf(conn)));
           if (r.problem) pre.push(r.problem);
         }
         return editor(req, reply, { conn, name, base: baseRow, advanced: false, draft, problems: pre });
@@ -563,6 +586,42 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
           </div>
         </section>`,
     });
+  };
+
+  // «Revisar» recibe el formulario del editor, que puede traer archivos (multipart). Solo esta ruta los
+  // acepta, y solo con sesión iniciada: el archivo se lee después de revisar quién lo envía.
+  void app.register(async (scope) => {
+    await scope.register(multipart, {
+      attachFieldsToBody: true,
+      limits: { fileSize: MAX_UPLOAD_BYTES, files: 20, fields: 3000, parts: 3100 },
+    });
+    scope.addHook('onRequest', async (req, reply) => {
+      if (!req.isMultipart()) return;
+      loadSession(db, req, ctx.opts.https ?? false, ctx.now());
+      if (!req.user) return reply.code(401).send('Inicia sesión');
+    });
+    scope.addHook('preValidation', async (req) => {
+      if (!req.isMultipart() || !req.body) return;
+      const flat: Record<string, unknown> = {};
+      const files: Record<string, Upload> = {};
+      for (const [k, v] of Object.entries(req.body as Record<string, Multipart | Multipart[]>)) {
+        for (const part of Array.isArray(v) ? v : [v]) {
+          if (part.type === 'file') {
+            if (part.filename) files[k] = { filename: part.filename, data: await (part as MultipartFile).toBuffer() };
+          } else {
+            const value = typeof part.value === 'string' ? part.value : '';
+            flat[k] = k in flat ? ([] as unknown[]).concat(flat[k], value) : value;
+          }
+        }
+      }
+      req.body = flat;
+      uploadsByRequest.set(req, files);
+    });
+    scope.setErrorHandler((err: { code?: string }, req, reply) => {
+      if (err.code === 'FST_REQ_FILE_TOO_LARGE') return errorPage(ctx, req, reply, 413, 'El archivo pesa más de 16 MB.');
+      return reply.send(err);
+    });
+    scope.post('/c/:conn/flujos/:name/revisar', review);
   });
 
   app.post('/c/:conn/flujos/:name/banco', (req, reply) => {
@@ -583,7 +642,7 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
     const conn = requireConnection(ctx, req, reply);
     if (!conn) return reply;
     const file = (req.params as { file: string }).file;
-    const dir = ctx.opts.live.setup(conn)?.mediaDir || mediaDirFor(ctx.opts.dataDir ?? 'data', conn);
+    const dir = mediaDirOf(conn);
     const full = path.join(dir, file);
     if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(file) || !existsSync(full)) {
       return errorPage(ctx, req, reply, 404, 'Ese archivo no existe.');

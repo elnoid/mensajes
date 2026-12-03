@@ -1,4 +1,5 @@
-import { readdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 import { type FlowDefinition, isWaitStep, type Step } from '../flows/schema.js';
 import { humanize } from './board.js';
 import { field } from './context.js';
@@ -315,6 +316,97 @@ export function listMedia(dir: string | undefined): MediaFiles {
     image: files.filter((f) => MEDIA_EXT.image.test(f)),
     document: files.filter((f) => MEDIA_EXT.document.test(f)),
   };
+}
+
+// ───────────────────────────── subir archivos ─────────────────────────────
+
+/** Tope por archivo: WhatsApp acepta hasta 16 MB en imágenes y notas de voz. */
+export const MAX_UPLOAD_BYTES = 16 * 1024 * 1024;
+
+/** Qué se puede subir en cada tipo de mensaje (extensión y cómo empieza el archivo por dentro). */
+const UPLOAD_RULES: Record<keyof MediaFiles, { ext: RegExp; accept: string; label: string; magic: (d: Buffer) => boolean }> = {
+  voice: {
+    ext: /\.(ogg|opus)$/i,
+    accept: '.ogg,.opus,audio/ogg',
+    label: 'Las notas de voz tienen que ser .ogg u .opus (el formato de los audios de WhatsApp).',
+    magic: (d) => d.subarray(0, 4).toString('latin1') === 'OggS',
+  },
+  image: {
+    ext: /\.(jpe?g|png|webp)$/i,
+    accept: '.jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp',
+    label: 'Las imágenes tienen que ser .jpg, .png o .webp.',
+    magic: (d) =>
+      (d[0] === 0xff && d[1] === 0xd8) ||
+      (d[0] === 0x89 && d.subarray(1, 4).toString('latin1') === 'PNG') ||
+      (d.subarray(0, 4).toString('latin1') === 'RIFF' && d.subarray(8, 12).toString('latin1') === 'WEBP'),
+  },
+  document: {
+    ext: /\.pdf$/i,
+    accept: '.pdf,application/pdf',
+    label: 'Los documentos tienen que ser PDF.',
+    magic: (d) => d.subarray(0, 5).toString('latin1') === '%PDF-',
+  },
+};
+
+export const uploadAccept = (kind: keyof MediaFiles): string => UPLOAD_RULES[kind].accept;
+
+/** "Mi Guía Nº 2.PDF" → "mi-guia-n-2.pdf": sin tildes, espacios ni carpetas. */
+export function safeFileName(original: string): string {
+  const base = path.basename(original.replace(/\\/g, '/'));
+  const ext = path.extname(base).toLowerCase().replace(/[^a-z0-9.]/g, '');
+  const stem = base
+    .slice(0, base.length - path.extname(base).length)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60);
+  return `${stem || 'archivo'}${ext}`;
+}
+
+/**
+ * Guarda un archivo subido en la carpeta de media de la conexión. Revisa la extensión y el contenido;
+ * si ya hay otro archivo con ese nombre, agrega -2, -3… (uno idéntico se reutiliza).
+ */
+export function storeUpload(dir: string, kind: keyof MediaFiles, original: string, data: Buffer): { file?: string; problem?: string } {
+  const rule = UPLOAD_RULES[kind];
+  const name = safeFileName(original);
+  if (!rule.ext.test(name) || !rule.magic(data)) return { problem: `«${original}»: ${rule.label}` };
+  if (data.length > MAX_UPLOAD_BYTES) return { problem: `«${original}» pesa más de 16 MB.` };
+  mkdirSync(dir, { recursive: true });
+  const ext = path.extname(name);
+  const stem = name.slice(0, -ext.length);
+  for (let n = 1; ; n++) {
+    const candidate = n === 1 ? name : `${stem}-${n}${ext}`;
+    const full = path.join(dir, candidate);
+    if (!existsSync(full)) {
+      writeFileSync(full, data);
+      return { file: candidate };
+    }
+    if (readFileSync(full).equals(data)) return { file: candidate };
+  }
+}
+
+/** Aplica al borrador los archivos subidos (campo "subir:<id del paso>"). */
+export function applyUploads(
+  def: FlowDefinition,
+  uploads: Record<string, { filename: string; data: Buffer }>,
+  dir: string,
+): string[] {
+  const problems: string[] = [];
+  for (const [name, up] of Object.entries(uploads)) {
+    if (!name.startsWith('subir:') || up.data.length === 0) continue;
+    const loc = locate(def, name.slice('subir:'.length));
+    const step = loc?.kind === 'step' ? loc.list[loc.index] : undefined;
+    if (!step || isWaitStep(step) || step.send === 'text') continue;
+    const r = storeUpload(dir, step.send, up.filename, up.data);
+    if (r.problem) problems.push(r.problem);
+    if (!r.file) continue;
+    step.file = r.file;
+    if (step.send === 'document') step.filename = path.basename(up.filename.replace(/\\/g, '/')).trim() || r.file;
+  }
+  return problems;
 }
 
 export const NEW_TEXT = 'Escribe aquí tu mensaje ✍️';

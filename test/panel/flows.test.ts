@@ -1,4 +1,4 @@
-import { readFileSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { getActiveFlow, listFlowVersions, syncFlowFromFile } from '../../src/db/repos/flows.js';
@@ -239,6 +239,61 @@ describe('panel: armar flujos', () => {
     await a.simulateMessage({ contact: CLIENTA, text: 'sí' });
     await env.advance(30 * 60_000);
     expect(a.sent.some((m) => m.text?.includes('Ana Pérez'))).toBe(true);
+  });
+
+  it('subir archivos desde el editor: se guardan en la carpeta de media y quedan elegidos en el borrador', async () => {
+    const { b } = await setup();
+    const page = (await b.get('/c/ventas/flujos/costura')).body;
+    expect(page).toContain('enctype="multipart/form-data"');
+    expect(page).toContain('name="subir:pdf_18_proyectos"');
+    const form = editorForm(page);
+    const pdf = Buffer.from('%PDF-1.4 guía de prueba');
+
+    const res = await b.postFiles('/c/ventas/flujos/costura/revisar', { ...form, accion: 'subir:pdf_18_proyectos' }, {
+      'subir:pdf_18_proyectos': { filename: 'Guía Nº 2 (final).PDF', data: pdf },
+    });
+    expect(res.statusCode).toBe(200);
+    const mediaDir = path.join(env.dataDir, 'media', 'ventas');
+    expect(readFileSync(path.join(mediaDir, 'guia-n-2-final.pdf')).equals(pdf)).toBe(true);
+    expect(res.body).toContain('<option value="guia-n-2-final.pdf" selected>');
+    expect(res.body).toContain('value="Guía Nº 2 (final).PDF"'); // nombre que verá la clienta
+    expect(listFlowVersions(env.db, 'ventas', 'costura')).toHaveLength(1); // no se guarda hasta revisar
+
+    // Otro archivo distinto con el mismo nombre no pisa el anterior
+    const otro = await b.postFiles('/c/ventas/flujos/costura/revisar', { ...editorForm(res.body), accion: 'subir:pdf_bolsos' }, {
+      'subir:pdf_bolsos': { filename: 'guia n 2 final.pdf', data: Buffer.from('%PDF-1.4 otra') },
+    });
+    expect(otro.body).toContain('<option value="guia-n-2-final-2.pdf" selected>');
+
+    // Tipo equivocado o contenido que no corresponde: no se guarda
+    const malo = await b.postFiles('/c/ventas/flujos/costura/revisar', { ...form, accion: 'subir:audio_apertura' }, {
+      'subir:audio_apertura': { filename: 'audio.mp3', data: Buffer.from('ID3 mp3') },
+    });
+    expect(malo.body).toContain('Las notas de voz tienen que ser .ogg u .opus');
+    const falso = await b.postFiles('/c/ventas/flujos/costura/revisar', { ...form, accion: 'subir:imagen_entrega' }, {
+      'subir:imagen_entrega': { filename: 'foto.jpg', data: Buffer.from('<html>no es imagen</html>') },
+    });
+    expect(falso.body).toContain('Las imágenes tienen que ser');
+    expect(existsSync(path.join(mediaDir, 'foto.jpg'))).toBe(false);
+
+    // Revisar y guardar con el archivo nuevo
+    const review = await submitEditor(b, {}, 'revisar', res.body);
+    expect(review.statusCode).toBe(200);
+    await b.post('/c/ventas/flujos/costura/guardar', { base: '1', json: hidden(review.body, 'json') });
+    const v2 = JSON.parse(getActiveFlow(env.db, 'ventas', 'costura')!.definition_json) as FlowDefinition;
+    expect(v2.sequences.inicio!.steps.find((st) => st.id === 'pdf_18_proyectos')).toMatchObject({ file: 'guia-n-2-final.pdf' });
+  });
+
+  it('sin sesión o sin el token no se acepta ningún archivo', async () => {
+    const { b } = await setup();
+    const form = editorForm((await b.get('/c/ventas/flujos/costura')).body);
+    const file = { 'subir:pdf_bolsos': { filename: 'x.pdf', data: Buffer.from('%PDF-1.4 x') } };
+    const anon = await b.postFiles('/c/ventas/flujos/costura/revisar', { ...form, accion: 'subir:pdf_bolsos' }, file, { cookie: false });
+    expect(anon.statusCode).toBe(401);
+    b.csrf = 'otro';
+    const forged = await b.postFiles('/c/ventas/flujos/costura/revisar', { ...form, accion: 'subir:pdf_bolsos' }, file);
+    expect(forged.statusCode).toBe(403);
+    expect(existsSync(path.join(env.dataDir, 'media', 'ventas', 'x.pdf'))).toBe(false);
   });
 
   it('no deja una secuencia sin mensajes', async () => {

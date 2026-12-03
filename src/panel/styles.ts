@@ -516,6 +516,13 @@ button.agregar-boton:hover { background: var(--acento-suave); }
 .ejemplo pre { margin: .5rem 0; padding: .6rem .75rem; background: var(--fondo); border-radius: var(--radio-chico); font-family: inherit;
   font-size: .88rem; line-height: 1.5; white-space: pre-wrap; }
 .banco button { align-self: flex-start; }
+.subir { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; font-size: .85rem; }
+.subir label { flex: 1 1 200px; min-width: 0; }
+.subir input[type=file] { padding: .25rem; font-size: .82rem; background: var(--tarjeta); color: var(--sutil); }
+.subir input[type=file]::file-selector-button { font: inherit; font-weight: 600; border: 1px solid var(--borde); border-radius: 8px;
+  background: var(--fondo); color: var(--texto); padding: .25rem .6rem; margin-right: .5rem; cursor: pointer; }
+.subir button { padding: .3rem .7rem; font-size: .85rem; }
+.subir .icono { width: 1rem; height: 1rem; }
 @media (max-width: 760px) {
   .inicio-campos { grid-template-columns: minmax(0, 1fr); }
   .hilo { padding: .6rem; }

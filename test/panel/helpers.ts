@@ -69,6 +69,36 @@ export class Browser {
     return res;
   }
 
+  /** Envía un formulario con archivos (multipart/form-data), como el editor de flujos. */
+  async postFiles(url: string, form: Record<string, string>, files: Record<string, { filename: string; data: Buffer }>, opts: { cookie?: boolean } = {}) {
+    const boundary = '----prueba' + Math.random().toString(16).slice(2);
+    const parts: Buffer[] = [];
+    const fields = { ...(this.csrf ? { _csrf: this.csrf } : {}), ...form };
+    for (const [k, v] of Object.entries(fields)) {
+      parts.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${k}"\r\n\r\n${v}\r\n`));
+    }
+    for (const [k, f] of Object.entries(files)) {
+      parts.push(
+        Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${k}"; filename="${f.filename}"\r\nContent-Type: application/octet-stream\r\n\r\n`),
+        f.data,
+        Buffer.from('\r\n'),
+      );
+    }
+    parts.push(Buffer.from(`--${boundary}--\r\n`));
+    const res = await this.app.inject({
+      method: 'POST',
+      url,
+      payload: Buffer.concat(parts),
+      headers: {
+        'content-type': `multipart/form-data; boundary=${boundary}`,
+        host: 'localhost:80',
+        ...(this.cookie && opts.cookie !== false ? { cookie: this.cookie } : {}),
+      },
+    });
+    this.remember(res);
+    return res;
+  }
+
   async login(username: string, password = CLAVE) {
     const res = await this.post('/login', { usuario: username, clave: password });
     if (res.statusCode === 303) {
