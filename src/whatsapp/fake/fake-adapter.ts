@@ -141,6 +141,16 @@ export class FakeAdapter implements WhatsAppAdapter {
     });
   }
 
+  /** Simula que WhatsApp pide escanear un QR (desconectado hasta que se "escanea" con simulateStatus('open')). */
+  async simulateQr(qr: string): Promise<void> {
+    await this.setStatus('qr');
+    await this.emitter.emit('qr', qr);
+  }
+
+  async simulateStatus(status: ConnectionStatus): Promise<void> {
+    await this.setStatus(status);
+  }
+
   private async setStatus(status: ConnectionStatus): Promise<void> {
     this.status = status;
     await this.emitter.emit('status', status);

@@ -10,7 +10,7 @@ import { lastEventSince, logFlowEvent } from '../db/repos/events.js';
 import { countAiCalls } from '../db/repos/ai-calls.js';
 import { hasIncomingAfter, listMessages, type MessageRow, setMessageMediaPath } from '../db/repos/messages.js';
 import { findOperationUsedByOther, insertPayment } from '../db/repos/payments.js';
-import { type FlowRow, getActiveFlow, getFlow, upsertFlowVersion } from '../db/repos/flows.js';
+import { type FlowRow, getActiveFlow, getFlow, syncFlowFromFile } from '../db/repos/flows.js';
 import {
   cancelJob,
   cancelRunJobs,
@@ -131,11 +131,19 @@ export class FlowEngine {
     if (setup.quiet !== undefined) setQuietHours(db, connectionId, setup.quiet?.start ?? null, setup.quiet?.end ?? null);
     if (setup.configured) setConnectionAi(db, connectionId, setup.ai?.promptName ?? null);
     this.activeFlows = setup.flows.map((f) => {
-      const row = upsertFlowVersion(db, connectionId, f.definition.name, f.json, f.hash);
-      this.definitions.set(row.id, f.definition);
+      const { row, replacedPanel } = syncFlowFromFile(db, connectionId, f.definition.name, f.json, f.hash);
+      if (replacedPanel) {
+        this.rt.log.warn({ flujo: row.name, version: row.version }, 'flows/<nombre>.json cambió: reemplaza la versión editada en el panel');
+      }
+      if (row.hash === f.hash) this.definitions.set(row.id, f.definition);
       return row;
     });
     this.scheduler.recover();
+  }
+
+  /** Vuelve a leer la versión activa de cada flujo (tras editarlo o cambiar de versión en el panel). */
+  reloadFlows(): void {
+    this.activeFlows = this.activeFlows.map((f) => getActiveFlow(this.rt.db, this.rt.connectionId, f.name) ?? f);
   }
 
   get flowNames(): string[] {

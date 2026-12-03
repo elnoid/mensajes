@@ -106,6 +106,48 @@ export function parseFlowFile(file: string): { flow?: LoadedFlow; problems: stri
 }
 
 /**
+ * Revisa que existan los archivos de media y las variables {{x}} que usa el flujo, y que los
+ * textos se puedan armar. Lo usan el arranque y el editor de flujos del panel.
+ */
+export function checkFlowResources(
+  def: FlowDefinition,
+  local: { variables: Record<string, string>; mediaDir: string; configDir: string },
+): string[] {
+  const { variables, mediaDir, configDir } = local;
+  const problems: string[] = [];
+  for (const file of mediaFiles(def)) {
+    if (!existsSync(path.join(mediaDir, file))) problems.push(`falta el archivo ${path.join(mediaDir, file)}`);
+  }
+  for (const v of textVariables(def)) {
+    if (variables[v] === undefined) problems.push(`falta la variable {{${v}}}: crea ${path.join(configDir, `${v}.txt`)}`);
+    else if (!variables[v]) problems.push(`la variable {{${v}}} está vacía (${path.join(configDir, `${v}.txt`)})`);
+    else if (variables[v]!.includes(PLACEHOLDER)) {
+      problems.push(`completa ${path.join(configDir, `${v}.txt`)} (todavía dice "${PLACEHOLDER}")`);
+    }
+  }
+  if (problems.length === 0) {
+    for (const [key, text] of Object.entries(def.texts)) {
+      try {
+        renderText(text, { ...RUNTIME_SAMPLE, ...variables });
+      } catch (err) {
+        problems.push(`texto "${key}": ${(err as Error).message}`);
+      }
+    }
+  }
+  return problems;
+}
+
+/** Valida una definición (objeto ya leído) y la normaliza como la guarda la tabla flows. */
+export function parseFlowDefinition(raw: unknown): { flow?: LoadedFlow; issues: { path: string; message: string }[] } {
+  const parsed = FlowSchema.safeParse(raw);
+  if (!parsed.success) {
+    return { issues: parsed.error.issues.map((i) => ({ path: i.path.map(String).join('.'), message: i.message })) };
+  }
+  const json = JSON.stringify(parsed.data);
+  return { flow: { definition: parsed.data, json, hash: createHash('sha256').update(json).digest('hex') }, issues: [] };
+}
+
+/**
  * Carga y valida todo lo que necesita una conexión para correr sus flujos. Falla al arrancar
  * (no al enviar) si falta un flujo, un archivo de media o una variable.
  */
@@ -133,19 +175,7 @@ export function loadConnectionSetup(paths: LoaderPaths, connectionId: string): C
     problems.push(...p);
     if (!flow) continue;
     if (flow.definition.name !== name) problems.push(`flows/${name}.json tiene "name": "${flow.definition.name}"`);
-    for (const file of mediaFiles(flow.definition)) {
-      if (!existsSync(path.join(mediaDir, file))) problems.push(`falta el archivo ${path.join(mediaDir, file)}`);
-    }
-    for (const v of textVariables(flow.definition)) {
-      if (variables[v] === undefined) problems.push(`falta la variable {{${v}}}: crea ${path.join(configDir, `${v}.txt`)}`);
-      else if (!variables[v]) problems.push(`la variable {{${v}}} está vacía (${path.join(configDir, `${v}.txt`)})`);
-      else if (variables[v]!.includes(PLACEHOLDER)) {
-        problems.push(`completa ${path.join(configDir, `${v}.txt`)} (todavía dice "${PLACEHOLDER}")`);
-      }
-    }
-    if (problems.length === 0) {
-      for (const text of Object.values(flow.definition.texts)) renderText(text, { ...RUNTIME_SAMPLE, ...variables });
-    }
+    problems.push(...checkFlowResources(flow.definition, { variables, mediaDir, configDir }));
     flows.push(flow);
   }
   let ai: ConnectionAi | null = null;

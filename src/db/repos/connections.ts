@@ -77,3 +77,7 @@ export function setConnectionAi(db: DB, id: string, promptName: string | null): 
     id,
   );
 }
+
+export function listConnections(db: DB): ConnectionRow[] {
+  return db.prepare('SELECT * FROM connections ORDER BY id').all() as ConnectionRow[];
+}

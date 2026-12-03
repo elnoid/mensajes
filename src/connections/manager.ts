@@ -40,7 +40,14 @@ export type ManagerOptions = {
   onQr?: (connectionId: string, qr: string) => void;
 };
 
-type Running = { rt: ConnectionRuntime; engine: FlowEngine; status: ConnectionStatus; timer: NodeJS.Timeout };
+type Running = {
+  rt: ConnectionRuntime;
+  engine: FlowEngine;
+  status: ConnectionStatus;
+  timer: NodeJS.Timeout;
+  /** Último QR por escanear (solo en memoria, para mostrarlo en el panel). */
+  qr: { qr: string; at: Date } | null;
+};
 
 export function defaultAi(): AiServices {
   return {
@@ -109,11 +116,12 @@ export class ConnectionManager {
 
     const timer = setInterval(() => this.heartbeat(connectionId), this.opts.heartbeatMs ?? 60_000);
     timer.unref();
-    const entry: Running = { rt, engine, status: 'stopped', timer };
+    const entry: Running = { rt, engine, status: 'stopped', timer, qr: null };
     this.running.set(connectionId, entry);
 
     adapter.on('status', async (status) => {
       entry.status = status;
+      if (status === 'open' || status === 'stopped') entry.qr = null;
       setConnectionStatus(this.opts.db, connectionId, status);
       rt.log.info({ status }, 'estado de conexión');
       if (status === 'open') {
@@ -123,7 +131,10 @@ export class ConnectionManager {
         await engine.scheduler.runDue();
       }
     });
-    adapter.on('qr', (qr) => this.opts.onQr?.(connectionId, qr));
+    adapter.on('qr', (qr) => {
+      entry.qr = { qr, at: this.clock.now() };
+      this.opts.onQr?.(connectionId, qr);
+    });
     adapter.on('message', async (msg) => {
       const result = await handleIncoming(rt, msg, {
         respond: async (_rt, contact, m) => {
@@ -155,6 +166,16 @@ export class ConnectionManager {
       if (t && (!next || t < next)) next = t;
     }
     return next;
+  }
+
+  /** Estado en vivo de una conexión corriendo en este proceso (null si no corre). */
+  status(connectionId: string): ConnectionStatus | null {
+    return this.running.get(connectionId)?.status ?? null;
+  }
+
+  /** QR pendiente de escanear, si lo hay. */
+  qr(connectionId: string): { qr: string; at: Date } | null {
+    return this.running.get(connectionId)?.qr ?? null;
   }
 
   connectionIds(): string[] {

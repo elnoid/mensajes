@@ -32,6 +32,7 @@ export type PaymentRow = {
   recipient_match: string | null;
   status: PaymentStatus;
   reason: string | null;
+  created_at: string;
 };
 
 export function insertPayment(db: DB, p: NewPayment): number {
