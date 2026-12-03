@@ -1,5 +1,8 @@
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import ffmpegPath from 'ffmpeg-static';
 import { afterEach, describe, expect, it } from 'vitest';
 import { getActiveFlow, listFlowVersions, syncFlowFromFile } from '../../src/db/repos/flows.js';
 import { listPanelAudit } from '../../src/db/repos/panel-auth.js';
@@ -269,7 +272,12 @@ describe('panel: armar flujos', () => {
     const malo = await b.postFiles('/c/ventas/flujos/costura/revisar', { ...form, accion: 'subir:audio_apertura' }, {
       'subir:audio_apertura': { filename: 'audio.mp3', data: Buffer.from('ID3 mp3') },
     });
-    expect(malo.body).toContain('Las notas de voz tienen que ser .ogg u .opus');
+    expect(malo.body).toContain('no se pudo convertir el audio');
+    expect(existsSync(path.join(mediaDir, 'audio.ogg'))).toBe(false);
+    const video = await b.postFiles('/c/ventas/flujos/costura/revisar', { ...form, accion: 'subir:audio_apertura' }, {
+      'subir:audio_apertura': { filename: 'audio.exe', data: Buffer.from('MZ') },
+    });
+    expect(video.body).toContain('las notas de voz tienen que ser .mp3, .m4a, .wav, .aac, .ogg u .opus');
     const falso = await b.postFiles('/c/ventas/flujos/costura/revisar', { ...form, accion: 'subir:imagen_entrega' }, {
       'subir:imagen_entrega': { filename: 'foto.jpg', data: Buffer.from('<html>no es imagen</html>') },
     });
@@ -283,6 +291,33 @@ describe('panel: armar flujos', () => {
     const v2 = JSON.parse(getActiveFlow(env.db, 'ventas', 'costura')!.definition_json) as FlowDefinition;
     expect(v2.sequences.inicio!.steps.find((st) => st.id === 'pdf_18_proyectos')).toMatchObject({ file: 'guia-n-2-final.pdf' });
   });
+
+  it('un audio .mp3 o .wav se convierte solo a nota de voz de WhatsApp (OGG Opus)', async () => {
+    const { b } = await setup();
+    const form = editorForm((await b.get('/c/ventas/flujos/costura')).body);
+    const mediaDir = path.join(env.dataDir, 'media', 'ventas');
+    const tmp = mkdtempSync(path.join(os.tmpdir(), 'audio-test-'));
+    const wav = toneWav(1);
+    writeFileSync(path.join(tmp, 'tono.wav'), wav);
+    execFileSync(ffmpegPath as unknown as string, ['-loglevel', 'error', '-i', path.join(tmp, 'tono.wav'), '-c:a', 'libmp3lame', path.join(tmp, 'tono.mp3')]);
+    const mp3 = readFileSync(path.join(tmp, 'tono.mp3'));
+    rmSync(tmp, { recursive: true, force: true });
+
+    const res = await b.postFiles('/c/ventas/flujos/costura/revisar', { ...form, accion: 'subir:audio_apertura' }, {
+      'subir:audio_apertura': { filename: 'Saludo Inicial.mp3', data: mp3 },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toContain('<option value="saludo-inicial.ogg" selected>');
+    const ogg = readFileSync(path.join(mediaDir, 'saludo-inicial.ogg'));
+    expect(ogg.subarray(0, 4).toString('latin1')).toBe('OggS');
+    expect(ogg.subarray(0, 200).includes('OpusHead')).toBe(true);
+    expect(existsSync(path.join(mediaDir, 'saludo-inicial.mp3'))).toBe(false);
+
+    const deWav = await b.postFiles('/c/ventas/flujos/costura/revisar', { ...editorForm(res.body), accion: 'subir:audio_apertura' }, {
+      'subir:audio_apertura': { filename: 'grabación.wav', data: wav },
+    });
+    expect(deWav.body).toContain('<option value="grabacion.ogg" selected>');
+  }, 30_000);
 
   it('sin sesión o sin el token no se acepta ningún archivo', async () => {
     const { b } = await setup();
@@ -375,3 +410,24 @@ describe('panel: embudo', () => {
     expect(empty.body).toContain('0 clientas iniciaron');
   });
 });
+
+/** WAV de 8 bits con un tono, para probar la conversión de audio. */
+function toneWav(seconds: number): Buffer {
+  const rate = 8000;
+  const n = Math.round(rate * seconds);
+  const buf = Buffer.alloc(44 + n);
+  buf.write('RIFF', 0, 'latin1');
+  buf.writeUInt32LE(36 + n, 4);
+  buf.write('WAVEfmt ', 8, 'latin1');
+  buf.writeUInt32LE(16, 16);
+  buf.writeUInt16LE(1, 20);
+  buf.writeUInt16LE(1, 22);
+  buf.writeUInt32LE(rate, 24);
+  buf.writeUInt32LE(rate, 28);
+  buf.writeUInt16LE(1, 32);
+  buf.writeUInt16LE(8, 34);
+  buf.write('data', 36, 'latin1');
+  buf.writeUInt32LE(n, 40);
+  for (let i = 0; i < n; i++) buf[44 + i] = 128 + Math.round(60 * Math.sin((2 * Math.PI * 440 * i) / rate));
+  return buf;
+}

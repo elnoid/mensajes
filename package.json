@@ -31,6 +31,7 @@
     "baileys": "7.0.0",
     "better-sqlite3": "13.2.0",
     "fastify": "5.12.8",
+    "ffmpeg-static": "5.3.0",
     "htmx.org": "2.0.11",
     "pino": "10.4.0",
     "qrcode": "1.5.4",

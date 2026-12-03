@@ -523,7 +523,7 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
       draft = (sent ? parseDraft(sent) : null) ?? structuredClone(base);
       if (sent && !parseDraft(sent)) pre.push('No se pudo leer el borrador: se volvió a la versión guardada.');
       pre.push(...applyFields(draft, req.body));
-      pre.push(...applyUploads(draft, uploadsByRequest.get(req) ?? {}, mediaDirOf(conn)));
+      pre.push(...(await applyUploads(draft, uploadsByRequest.get(req) ?? {}, mediaDirOf(conn))));
       const accion = field(req.body, 'accion');
       if (accion && accion !== 'revisar') {
         if (accion !== 'actualizar' && accion !== 'editar') {

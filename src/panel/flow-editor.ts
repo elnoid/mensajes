@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { isOggOpus, toVoiceNote } from './audio.js';
 import { type FlowDefinition, isWaitStep, type Step } from '../flows/schema.js';
 import { humanize } from './board.js';
 import { field } from './context.js';
@@ -327,9 +328,9 @@ export const MAX_UPLOAD_BYTES = 16 * 1024 * 1024;
 const UPLOAD_RULES: Record<keyof MediaFiles, { ext: RegExp; accept: string; label: string; magic: (d: Buffer) => boolean }> = {
   voice: {
     ext: /\.(ogg|opus)$/i,
-    accept: '.ogg,.opus,audio/ogg',
-    label: 'Las notas de voz tienen que ser .ogg u .opus (el formato de los audios de WhatsApp).',
-    magic: (d) => d.subarray(0, 4).toString('latin1') === 'OggS',
+    accept: '.mp3,.m4a,.wav,.aac,.ogg,.opus,audio/*',
+    label: 'Las notas de voz tienen que ser .mp3, .m4a, .wav, .aac, .ogg u .opus.',
+    magic: isOggOpus,
   },
   image: {
     ext: /\.(jpe?g|png|webp)$/i,
@@ -372,8 +373,8 @@ export function safeFileName(original: string): string {
 export function storeUpload(dir: string, kind: keyof MediaFiles, original: string, data: Buffer): { file?: string; problem?: string } {
   const rule = UPLOAD_RULES[kind];
   const name = safeFileName(original);
-  if (!rule.ext.test(name) || !rule.magic(data)) return { problem: `«${original}»: ${rule.label}` };
   if (data.length > MAX_UPLOAD_BYTES) return { problem: `«${original}» pesa más de 16 MB.` };
+  if (!rule.ext.test(name) || !rule.magic(data)) return { problem: `«${original}»: ${rule.label}` };
   mkdirSync(dir, { recursive: true });
   const ext = path.extname(name);
   const stem = name.slice(0, -ext.length);
@@ -388,19 +389,32 @@ export function storeUpload(dir: string, kind: keyof MediaFiles, original: strin
   }
 }
 
-/** Aplica al borrador los archivos subidos (campo "subir:<id del paso>"). */
-export function applyUploads(
+/**
+ * Aplica al borrador los archivos subidos (campo "subir:<id del paso>"). Los audios que no son
+ * nota de voz de WhatsApp (mp3, m4a…) se convierten a OGG Opus antes de guardarlos.
+ */
+export async function applyUploads(
   def: FlowDefinition,
   uploads: Record<string, { filename: string; data: Buffer }>,
   dir: string,
-): string[] {
+): Promise<string[]> {
   const problems: string[] = [];
   for (const [name, up] of Object.entries(uploads)) {
     if (!name.startsWith('subir:') || up.data.length === 0) continue;
     const loc = locate(def, name.slice('subir:'.length));
     const step = loc?.kind === 'step' ? loc.list[loc.index] : undefined;
     if (!step || isWaitStep(step) || step.send === 'text') continue;
-    const r = storeUpload(dir, step.send, up.filename, up.data);
+    let { filename, data } = up;
+    if (step.send === 'voice' && !isOggOpus(data) && data.length <= MAX_UPLOAD_BYTES) {
+      const c = await toVoiceNote(filename, data);
+      if (!c.data) {
+        problems.push(c.problem ?? `«${filename}»: no se pudo convertir el audio.`);
+        continue;
+      }
+      filename = `${path.basename(filename.replace(/\\/g, '/'), path.extname(filename))}.ogg`;
+      data = c.data;
+    }
+    const r = storeUpload(dir, step.send, filename, data);
     if (r.problem) problems.push(r.problem);
     if (!r.file) continue;
     step.file = r.file;
