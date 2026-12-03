@@ -34,13 +34,13 @@ describe('panel: chats', () => {
     expect(all.body).toContain('Ana &lt;b&gt;');
     expect(all.body).not.toContain('Ana <b>');
 
-    expect((await b.get('/c/ventas/chats?q=bea')).body).toMatch(/\b1 chat\s/);
+    expect((await b.get('/c/ventas/chats?q=bea')).body).toMatch(/\b1 chat\b/);
     expect((await b.get('/c/ventas/chats?q=2222')).body).toContain('Bea');
     const enFlujo = await b.get('/c/ventas/chats?estado=en_flujo');
     expect(enFlujo.body).toContain('Ana');
     expect(enFlujo.body).not.toContain('Bea');
     const paso = await b.get('/c/ventas/chats?paso=espera_respuesta');
-    expect(paso.body).toMatch(/\b1 chat\s/);
+    expect(paso.body).toMatch(/\b1 chat\b/);
     expect((await b.get('/c/ventas/chats?estado=sin_flujo')).body).toContain('Bea');
     // htmx pide la misma página; el navegador reemplaza solo #lista
     expect((await b.get('/c/ventas/chats?q=ana', { 'hx-request': 'true' })).body).toContain('id="lista"');
@@ -53,8 +53,8 @@ describe('panel: chats', () => {
     expect(res.body).toContain('Hola! Quiero coser');
     expect(res.body).toContain('Flujo ·');
     expect(res.body).toContain('Esperando su respuesta');
-    expect(res.body).toContain('<code>espera_respuesta</code>');
-    expect(res.body).toContain('fin de la espera');
+    expect(res.body).toMatch(/Esperando su respuesta<\/strong>\s+· Espera respuesta/);
+    expect(res.body).toContain('Fin de la espera · Espera respuesta');
     expect((await b.get('/c/ventas/chats/99999')).statusCode).toBe(404);
   });
 

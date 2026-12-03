@@ -25,6 +25,7 @@
   "dependencies": {
     "@anthropic-ai/sdk": "1.10.0",
     "@fastify/formbody": "9.0.2",
+    "@fontsource-variable/figtree": "5.3.0",
     "argon2": "0.45.2",
     "baileys": "7.0.0",
     "better-sqlite3": "13.2.0",

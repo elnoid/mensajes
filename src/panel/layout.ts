@@ -1,5 +1,6 @@
 import type { PanelUserRow } from '../db/repos/panel-users.js';
 import { type Html, html } from './html.js';
+import { colorIndex, icon, type IconName, initials } from './icons.js';
 
 export type NavConnection = { id: string; name: string; status: string };
 
@@ -15,12 +16,17 @@ export type PageOptions = {
   demo?: boolean;
 };
 
-const SECTIONS: { id: NonNullable<PageOptions['current']>['section']; label: string; path: string }[] = [
-  { id: 'resumen', label: 'Resumen', path: '' },
-  { id: 'chats', label: 'Chats', path: '/chats' },
-  { id: 'embudo', label: 'Embudo', path: '/embudo' },
-  { id: 'flujos', label: 'Flujos', path: '/flujos' },
+const SECTIONS: { id: NonNullable<PageOptions['current']>['section']; label: string; path: string; icon: IconName }[] = [
+  { id: 'resumen', label: 'Resumen', path: '', icon: 'inicio' },
+  { id: 'chats', label: 'Chats', path: '/chats', icon: 'chats' },
+  { id: 'embudo', label: 'Embudo', path: '/embudo', icon: 'embudo' },
+  { id: 'flujos', label: 'Flujos', path: '/flujos', icon: 'flujos' },
 ];
+
+/** Cuadrado con las iniciales y el color propio de la conexión. */
+export function connectionMark(c: { id: string; name: string }, extra = ''): Html {
+  return html`<span class="marca-conexion color-${colorIndex(c.id)}${extra ? ` ${extra}` : ''}" aria-hidden="true">${initials(c.name)}</span>`;
+}
 
 export const STATUS_LABEL: Record<string, string> = {
   open: 'Conectada',
@@ -43,55 +49,56 @@ export function csrfField(token: string | undefined): Html {
 
 export function page(o: PageOptions): string {
   const conns = o.connections ?? [];
-  const nav = o.user
-    ? html`<nav class="barra" aria-label="Principal">
+  const current = o.current ? (conns.find((c) => c.id === o.current!.id) ?? { id: o.current.id, name: o.current.id, status: 'stopped' }) : null;
+  const header = o.user
+    ? html`<header class="cabecera">
         <a class="marca" href="/">mensajes</a>
-        ${conns.length > 1 || !o.current
-          ? html`<ul class="conexiones">
-              ${conns.map(
-                (c) =>
-                  html`<li><a href="/c/${c.id}" class="${o.current?.id === c.id ? 'activa' : ''}"
-                    ><span class="punto punto-${c.status === 'open' ? 'ok' : 'off'}"></span>${c.name}</a></li>`,
+        ${current
+          ? html`<details class="selector">
+              <summary aria-label="Cambiar de conexión">${connectionMark(current)}<span class="selector-nombre">${current.name}</span>
+                <span class="punto punto-${current.status === 'open' ? 'ok' : 'off'}" title="${STATUS_LABEL[current.status] ?? current.status}"></span>${icon('abajo')}</summary>
+              <ul class="selector-lista">
+                ${conns.map(
+                  (c) => html`<li><a href="/c/${c.id}" class="${c.id === current.id ? 'activa' : ''}">${connectionMark(c)}
+                    <span>${c.name}<small>${STATUS_LABEL[c.status] ?? c.status}</small></span></a></li>`,
+                )}
+                <li><a href="/">Todas las conexiones</a></li>
+              </ul>
+            </details>
+            <nav class="secciones" aria-label="Secciones">
+              ${SECTIONS.map(
+                (s) => html`<a href="/c/${current.id}${s.path}" class="${s.id === o.current!.section ? 'activa' : ''}"
+                  ${s.id === o.current!.section ? html`aria-current="page"` : ''}>${icon(s.icon)}<span>${s.label}</span></a>`,
               )}
-            </ul>`
+            </nav>`
           : ''}
         <div class="usuario">
           ${o.user.all_connections
-            ? html`<a href="/cuentas" class="${o.pendingRequests ? 'con-aviso' : ''}">Cuentas${o.pendingRequests
-                ? html` <span class="contador">${o.pendingRequests}</span>`
+            ? html`<a href="/cuentas" class="cuentas" title="Cuentas">${icon('cuentas')}<span class="ocultar-movil">Cuentas</span>${o.pendingRequests
+                ? html`<span class="contador">${o.pendingRequests}</span>`
                 : ''}</a>`
             : ''}
-          <span class="nombre">${o.user.name}</span>
-          <form method="post" action="/logout">${csrfField(o.csrf)}<button class="enlace">Salir</button></form>
+          <span class="nombre ocultar-movil">${o.user.name}</span>
+          <form method="post" action="/logout">${csrfField(o.csrf)}<button class="boton-icono" title="Salir">${icon('salir')}<span class="ocultar-movil">Salir</span></button></form>
         </div>
-      </nav>`
-    : '';
-  const tabs = o.current
-    ? html`<nav class="pestanas" aria-label="Conexión">
-        <span class="conexion-actual">${conns.find((c) => c.id === o.current!.id)?.name ?? o.current.id}</span>
-        ${SECTIONS.map(
-          (s) =>
-            html`<a href="/c/${o.current!.id}${s.path}" class="${s.id === o.current!.section ? 'activa' : ''}"
-              ${s.id === o.current!.section ? html`aria-current="page"` : ''}>${s.label}</a>`,
-        )}
-      </nav>`
+      </header>`
     : '';
   return html`<!doctype html>
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false,"historyCacheSize":0}'>
 <title>${o.title} · mensajes</title>
+<link rel="preload" href="/static/figtree.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/panel.css">
 <script src="/static/htmx.min.js" defer></script>
 </head>
-<body>
+<body class="${current ? 'con-secciones' : ''}">
 ${o.demo ? html`<div class="demo">Datos de demostración: nada de esto es real ni se envía a WhatsApp.</div>` : ''}
-${nav}
+${header}
 <main>
-${tabs}
-${o.notice ? html`<p class="aviso aviso-${o.notice.kind}" role="status">${o.notice.text}</p>` : ''}
+${o.notice ? html`<p class="aviso aviso-${o.notice.kind} aviso-flotante" role="status">${o.notice.kind === 'ok' ? icon('check') : ''}${o.notice.text}</p>` : ''}
 ${o.body}
 </main>
 </body>

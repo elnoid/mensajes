@@ -16,9 +16,11 @@ import type { PanelOptions } from './types.js';
 
 const require = createRequire(import.meta.url);
 const HTMX = readFileSync(require.resolve('htmx.org/dist/htmx.min.js'));
+/** Tipografía Figtree (licencia OFL), servida desde el propio panel: sin CDN. */
+const FONT = readFileSync(require.resolve('@fontsource-variable/figtree/files/figtree-latin-wght-normal.woff2'));
 
 /** Rutas que no piden sesión. */
-const PUBLIC = new Set(['/login', '/registro', '/salud', '/static/htmx.min.js', '/static/panel.css', '/favicon.ico']);
+const PUBLIC = new Set(['/login', '/registro', '/salud', '/static/htmx.min.js', '/static/panel.css', '/static/figtree.woff2', '/favicon.ico']);
 
 const SECURITY_HEADERS: Record<string, string> = {
   'content-security-policy':
@@ -103,6 +105,9 @@ export async function buildPanel(opts: PanelOptions): Promise<FastifyInstance> {
   );
   app.get('/static/panel.css', (_req, reply) =>
     reply.type('text/css; charset=utf-8').header('cache-control', 'public, max-age=3600').send(CSS),
+  );
+  app.get('/static/figtree.woff2', (_req, reply) =>
+    reply.type('font/woff2').header('cache-control', 'public, max-age=604800').send(FONT),
   );
   app.get('/favicon.ico', (_req, reply) => reply.code(204).send());
   app.get('/salud', () => ({ ok: true }));

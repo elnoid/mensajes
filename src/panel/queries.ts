@@ -35,6 +35,9 @@ export type ChatListRow = {
   run_step: string | null;
   run_end_reason: string | null;
   flow_name: string | null;
+  run_id: number | null;
+  flow_id: number | null;
+  run_sequence: string | null;
   paused_until: string | null;
   tags: string | null;
 };
@@ -92,6 +95,7 @@ const CHAT_SELECT = `
     lm.sent_by AS last_sent_by,
     (SELECT COUNT(*) FROM messages m WHERE m.connection_id = c.connection_id AND m.contact_id = c.id) AS messages,
     r.status AS run_status, r.current_step AS run_step, r.end_reason AS run_end_reason, f.name AS flow_name,
+    r.id AS run_id, r.flow_id, r.current_sequence AS run_sequence,
     s.paused_until,
     (SELECT group_concat(t.name, '|') FROM contact_tags ct JOIN tags t ON t.id = ct.tag_id
       WHERE ct.connection_id = c.connection_id AND ct.contact_id = c.id) AS tags
@@ -181,4 +185,92 @@ export function connectionSummary(db: DB, connectionId: string, now: Date, daySt
     ),
     pendingJobs: n(`SELECT COUNT(*) n FROM scheduled_jobs WHERE connection_id = ? AND status = 'pending'`),
   };
+}
+
+/* ── Tablero de chats: cuatro columnas según qué hay que hacer ── */
+
+export const CARRILES = {
+  atencion: { label: 'Necesitan atención', hint: 'Revisa o responde tú' },
+  flujo: { label: 'En el flujo', hint: 'El bot está conversando' },
+  aporte: { label: 'Esperando aporte', hint: 'Seguimientos en marcha' },
+  cerradas: { label: 'Cerradas', hint: 'Pagaron, no siguieron o sin flujo' },
+} as const;
+export type Carril = keyof typeof CARRILES;
+
+export type BoardRow = ChatListRow & {
+  carril: Carril;
+  last_intent: string | null;
+  pay_status: string | null;
+  pay_amount: number | null;
+  pay_reason: string | null;
+  paid_amount: number | null;
+  next_job_kind: string | null;
+  next_job_at: string | null;
+};
+
+function boardSql(where: string): string {
+  return `
+  SELECT x.*, CASE
+      WHEN x.paused_until > @now THEN 'atencion'
+      WHEN x.pay_status = 'doubtful' AND COALESCE(x.run_status, '') <> 'paid' THEN 'atencion'
+      WHEN x.run_status IS NULL AND x.last_direction = 'in' THEN 'atencion'
+      WHEN x.run_status = 'waiting_payment' AND x.next_job_at IS NULL AND x.last_intent IS NOT NULL THEN 'atencion'
+      WHEN x.run_status IN ('running', 'waiting_reply') THEN 'flujo'
+      WHEN x.run_status IN ('waiting_payment', 'asking_when') THEN 'aporte'
+      ELSE 'cerradas' END AS carril
+  FROM (
+    SELECT q.*,
+      (SELECT substr(e.event, 8) FROM flow_events e WHERE e.connection_id = @conn AND e.flow_run_id = q.run_id
+         AND e.event LIKE 'intent:%' ORDER BY e.id DESC LIMIT 1) AS last_intent,
+      p.status AS pay_status, p.amount AS pay_amount, p.reason AS pay_reason,
+      (SELECT pv.amount FROM payments pv WHERE pv.connection_id = @conn AND pv.contact_id = q.id AND pv.status = 'valid'
+         ORDER BY pv.id DESC LIMIT 1) AS paid_amount,
+      j.kind AS next_job_kind, j.run_at AS next_job_at
+    FROM (${CHAT_SELECT} ${where}) q
+    LEFT JOIN payments p ON p.id = (SELECT y.id FROM payments y WHERE y.connection_id = @conn AND y.contact_id = q.id
+                                    ORDER BY y.id DESC LIMIT 1)
+    LEFT JOIN scheduled_jobs j ON j.id = (SELECT z.id FROM scheduled_jobs z WHERE z.connection_id = @conn
+                                          AND z.contact_id = q.id AND z.status = 'pending' ORDER BY z.run_at LIMIT 1)
+  ) x`;
+}
+
+/**
+ * Chats repartidos en carriles (los más recientes primero), con los mismos filtros que la lista.
+ * `carril` limita a uno solo (para "ver todas"); `perLane` corta cada carril.
+ */
+export function listBoard(
+  db: DB,
+  connectionId: string,
+  f: ChatFilters,
+  now: Date,
+  opts: { carril?: Carril; perLane: number; offset?: number },
+): { rows: BoardRow[]; counts: Record<Carril, number> } {
+  const w = chatWhere(f, now);
+  const params = { ...w.params, conn: connectionId };
+  const base = boardSql(w.sql);
+  const counts = { atencion: 0, flujo: 0, aporte: 0, cerradas: 0 } as Record<Carril, number>;
+  for (const r of db.prepare(`SELECT carril, COUNT(*) n FROM (${base}) GROUP BY carril`).all(params) as { carril: Carril; n: number }[]) {
+    counts[r.carril] = r.n;
+  }
+  const rows = db
+    .prepare(
+      `SELECT * FROM (SELECT b.*, ROW_NUMBER() OVER (PARTITION BY b.carril ORDER BY b.last_at DESC, b.id DESC) AS pos
+         FROM (${base}) b ${opts.carril ? 'WHERE b.carril = @carril' : ''})
+       WHERE pos > @offset AND pos <= @offset + @per ORDER BY last_at DESC, id DESC`,
+    )
+    .all({ ...params, carril: opts.carril ?? null, offset: opts.offset ?? 0, per: opts.perLane }) as BoardRow[];
+  return { rows, counts };
+}
+
+/** Definición (JSON sin validar) de una versión de flujo por id; para mostrar pasos e intenciones. */
+export function flowDefinitionById(db: DB, connectionId: string, flowId: number): unknown {
+  const row = db.prepare('SELECT definition_json FROM flows WHERE connection_id = ? AND id = ?').get(connectionId, flowId) as
+    | { definition_json: string }
+    | undefined;
+  if (!row) return null;
+  try {
+    return JSON.parse(row.definition_json) as unknown;
+  } catch {
+    return null;
+  }
 }

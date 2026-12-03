@@ -11,15 +11,19 @@ import { listRuns } from '../../db/repos/runs.js';
 import { addTag, listContactTags } from '../../db/repos/tags.js';
 import { formatPhone } from '../../pipeline/format.js';
 import { field, type PanelContext, query } from '../context.js';
-import { fmtDateTime, fmtShort, html } from '../html.js';
-import { END_REASON, JOB_KIND, messagePreview, PAYMENT_STATUS, RUN_STATUS, runLabel, SENT_BY } from '../labels.js';
+import { dayKey, fmtDateTime, fmtDay, fmtShort, fmtTime, type Html, html, whatsappText } from '../html.js';
+import { END_REASON, JOB_KIND, messagePreview, PAYMENT_STATUS, RUN_STATUS, SENT_BY } from '../labels.js';
 import { csrfField } from '../layout.js';
-import { type ChatFilters, ESTADOS, type Estado, listChats, listCurrentSteps, listTagNames, removeTag } from '../queries.js';
+import { BoardDescriber, type Card, humanize } from '../board.js';
+import { colorIndex, icon, initials } from '../icons.js';
+import { CARRILES, type Carril, type ChatFilters, ESTADOS, type Estado, listBoard, listCurrentSteps, listTagNames, removeTag } from '../queries.js';
 import { errorPage } from '../server.js';
 import { requireConnection } from './connections.js';
 import { exportChats } from './export.js';
 
 const PAGE = 50;
+/** Tarjetas por carril en el tablero; el resto con "Ver las N". */
+const PER_LANE = 30;
 const MAX_TAG = 40;
 
 export function readFilters(req: FastifyRequest): ChatFilters {
@@ -52,6 +56,32 @@ function pauseOptions(defaultMin: number): { min: number; label: string }[] {
   return opts;
 }
 
+/** Avatar con iniciales y un color estable por clienta. */
+export function avatar(name: string | null, key: string, extra = ''): Html {
+  return html`<span class="avatar av-${colorIndex(key, 6)}${extra ? ` ${extra}` : ''}" aria-hidden="true">${initials(name?.trim() || '?')}</span>`;
+}
+
+function chatCard(conn: string, c: Card, now: Date): Html {
+  const r = c.row;
+  const name = r.name?.trim() || formatPhone(r.phone) || 'Sin nombre';
+  const tags = (r.tags ?? '').split('|').filter(Boolean);
+  const pct = c.progress ? Math.round((c.progress.step / c.progress.total) * 10) : 0;
+  return html`<a class="ficha ${c.urgent ? 'urgente' : ''}" href="/c/${conn}/chats/${r.id}">
+    <span class="ficha-cabeza">${avatar(r.name, String(r.id))}<span class="ficha-nombre">${name}</span>
+      <time datetime="${r.last_at}">${fmtShort(r.last_at, now)}</time></span>
+    <span class="ficha-motivo">${c.reason}</span>
+    ${c.progress
+      ? html`<span class="avance"><span class="avance-barra"><i class="w-${pct}"></i></span>
+          <span>Paso ${c.progress.step} de ${c.progress.total} · ${c.progress.label}</span></span>`
+      : ''}
+    ${tags.length
+      ? html`<span class="ficha-pie">${tags.map(
+          (t) => html`<span class="etiqueta">${t}</span>`,
+        )}</span>`
+      : ''}
+  </a>`;
+}
+
 export function chatRoutes(app: FastifyInstance, ctx: PanelContext): void {
   const { db } = ctx;
 
@@ -60,58 +90,72 @@ export function chatRoutes(app: FastifyInstance, ctx: PanelContext): void {
     if (!conn) return reply;
     const now = ctx.now();
     const f = readFilters(req);
-    const offset = Math.max(0, Math.min(Number(query(req, 'desde')) || 0, 100_000));
-    const { rows, total } = listChats(db, conn, f, now, { limit: PAGE, offset });
+    const carrilParam = query(req, 'carril');
+    const carril = carrilParam in CARRILES ? (carrilParam as Carril) : undefined;
+    const offset = carril ? Math.max(0, Math.min(Number(query(req, 'desde')) || 0, 100_000)) : 0;
+    const { rows, counts } = listBoard(db, conn, f, now, { carril, perLane: carril ? PAGE : PER_LANE, offset });
+    const total = Object.values(counts).reduce((a, b) => a + b, 0);
     const tags = listTagNames(db, conn);
     const steps = listCurrentSteps(db, conn);
     if (f.paso && !steps.includes(f.paso)) steps.push(f.paso);
+    const describer = new BoardDescriber(db, conn, now, getConnection(db, conn)!.timezone);
+    const cards = rows.map((r) => describer.describe(r));
+    const filtered = Boolean(f.q || f.tag || f.paso || f.estado !== 'todos');
 
+    const lane = (k: Carril, items: Card[], n: number) => html`<section class="carril carril-${k}" aria-labelledby="carril-${k}">
+        <header><h2 id="carril-${k}">${CARRILES[k].label}<span class="n ${n === 0 ? 'cero' : ''}">${n}</span></h2>
+          <p>${CARRILES[k].hint}</p></header>
+        ${items.length === 0
+          ? html`<p class="vacio">${k === 'atencion' && !filtered ? 'Nada pendiente por ahora' : 'Sin chats aquí'}</p>`
+          : html`<ul class="chats">${items.map((c) => html`<li>${chatCard(conn, c, now)}</li>`)}</ul>`}
+        ${n > items.length ? html`<a class="ver-mas" href="/c/${conn}/chats${filterQuery(f, { carril: k })}">Ver las ${n}</a>` : ''}
+      </section>`;
+
+    const shown = carril ? counts[carril] : total;
     const list = html`<div id="lista">
-      <p class="sutil">${total} ${total === 1 ? 'chat' : 'chats'}${total > PAGE ? ` · mostrando ${offset + 1}–${Math.min(offset + PAGE, total)}` : ''}
-        · Exportar: <a href="/c/${conn}/exportar${filterQuery(f, { formato: 'csv' })}" hx-boost="false">CSV (Excel)</a>
-        · <a href="/c/${conn}/exportar${filterQuery(f, { formato: 'json' })}" hx-boost="false">JSON</a></p>
-      ${rows.length === 0
-        ? html`<p class="tarjeta vacio">No hay chats con estos filtros.</p>`
-        : html`<ul class="chats">
-            ${rows.map((r) => {
-              const paused = r.paused_until && r.paused_until > now.toISOString();
-              return html`<li><a href="/c/${conn}/chats/${r.id}">
-                <div class="chat-cabecera">
-                  <strong>${r.name?.trim() || 'Sin nombre'}</strong>
-                  <span class="sutil">${formatPhone(r.phone)}</span>
-                  <time datetime="${r.last_at}">${fmtShort(r.last_at, now)}</time>
-                </div>
-                <p class="chat-ultimo">${r.last_direction === 'out' ? html`<span class="sutil">${SENT_BY[r.last_sent_by] ?? ''}:</span> ` : ''}${messagePreview(r.last_type, r.last_body).slice(0, 140)}</p>
-                <div class="chat-etiquetas">
-                  ${paused ? html`<span class="etiqueta etiqueta-pausa">bot pausado</span>` : ''}
-                  ${r.run_status ? html`<span class="etiqueta etiqueta-flujo">${runLabel(r.run_status, r.run_end_reason)}${r.run_step && ['running', 'waiting_reply'].includes(r.run_status) ? ` · ${r.run_step}` : ''}</span>` : ''}
-                  ${(r.tags ?? '').split('|').filter(Boolean).map((t) => html`<span class="etiqueta">${t}</span>`)}
-                </div>
-              </a></li>`;
-            })}
-          </ul>`}
-      ${offset + PAGE < total ? html`<p><a class="boton" href="/c/${conn}/chats${filterQuery(f, { desde: String(offset + PAGE) })}">Ver más</a></p>` : ''}
+      <p class="sutil resumen-lista">${shown} ${shown === 1 ? 'chat' : 'chats'}${!carril && counts.atencion
+        ? html` · <strong>${counts.atencion} ${counts.atencion === 1 ? 'necesita' : 'necesitan'} atención</strong>`
+        : ''}${carril && shown > PAGE ? ` · mostrando ${offset + 1}–${Math.min(offset + PAGE, shown)}` : ''}</p>
+      ${carril
+        ? html`<section class="lista-carril"><h2>${CARRILES[carril].label}</h2>
+            ${cards.length === 0 ? html`<p class="tarjeta vacio">No hay chats con estos filtros.</p>`
+              : html`<ul class="chats">${cards.map((c) => html`<li>${chatCard(conn, c, now)}</li>`)}</ul>`}
+            ${offset + PAGE < shown
+              ? html`<p><a class="boton" href="/c/${conn}/chats${filterQuery(f, { carril, desde: String(offset + PAGE) })}">Ver más</a></p>`
+              : ''}</section>`
+        : html`<div class="tablero">${(Object.keys(CARRILES) as Carril[]).map((k) =>
+            lane(k, cards.filter((c) => c.row.carril === k), counts[k]),
+          )}</div>`}
     </div>`;
 
     return ctx.render(req, reply, {
       title: 'Chats',
       current: { id: conn, section: 'chats' },
-      body: html`<form class="filtros" method="get" action="/c/${conn}/chats" hx-get="/c/${conn}/chats"
+      body: html`<div class="encabezado">
+          ${carril ? html`<a class="boton" href="/c/${conn}/chats${filterQuery(f)}">${icon('volver')} Tablero</a>` : ''}
+          <h1>Chats</h1>
+          <div class="acciones"><span class="sutil">${icon('descargar')} Exportar</span>
+            <a class="boton" href="/c/${conn}/exportar${filterQuery(f, { formato: 'csv' })}" hx-boost="false">CSV (Excel)</a>
+            <a class="boton" href="/c/${conn}/exportar${filterQuery(f, { formato: 'json' })}" hx-boost="false">JSON</a></div>
+        </div>
+        <form class="filtros" method="get" action="/c/${conn}/chats" hx-get="/c/${conn}/chats"
           hx-target="#lista" hx-select="#lista" hx-swap="outerHTML" hx-push-url="true"
           hx-trigger="input changed delay:400ms from:input[name=q], change">
-        <label>Buscar <input type="search" name="q" value="${f.q}" placeholder="Nombre o teléfono"></label>
-        <label>Estado <select name="estado">
-          ${Object.entries(ESTADOS).map(([k, v]) => html`<option value="${k}" ${f.estado === k ? 'selected' : ''}>${v}</option>`)}
-        </select></label>
-        <label>Etiqueta <select name="etiqueta"><option value="">Todas</option>
-          ${tags.map((t) => html`<option ${f.tag === t ? 'selected' : ''}>${t}</option>`)}
-        </select></label>
-        <label>Paso actual <select name="paso"><option value="">Cualquiera</option>
-          ${steps.map((s) => html`<option ${f.paso === s ? 'selected' : ''}>${s}</option>`)}
-        </select></label>
-        <noscript><button>Filtrar</button></noscript>
-      </form>
-      ${list}`,
+          ${carril ? html`<input type="hidden" name="carril" value="${carril}">` : ''}
+          <label class="buscador">${icon('buscar')}<span class="oculto">Buscar</span>
+            <input type="search" name="q" value="${f.q}" placeholder="Buscar nombre o teléfono"></label>
+          <label>Estado <select name="estado">
+            ${Object.entries(ESTADOS).map(([k, v]) => html`<option value="${k}" ${f.estado === k ? 'selected' : ''}>${v}</option>`)}
+          </select></label>
+          <label>Etiqueta <select name="etiqueta"><option value="">Todas</option>
+            ${tags.map((t) => html`<option ${f.tag === t ? 'selected' : ''}>${t}</option>`)}
+          </select></label>
+          <label>Paso actual <select name="paso"><option value="">Cualquiera</option>
+            ${steps.map((s) => html`<option value="${s}" ${f.paso === s ? 'selected' : ''}>${humanize(s)}</option>`)}
+          </select></label>
+          <noscript><button>Filtrar</button></noscript>
+        </form>
+        ${list}`,
     });
   });
 
@@ -147,19 +191,28 @@ export function chatRoutes(app: FastifyInstance, ctx: PanelContext): void {
     return ctx.render(req, reply, {
       title: contact.name?.trim() || formatPhone(contact.phone),
       current: { id: conn, section: 'chats' },
-      body: html`<p><a href="/c/${conn}/chats">← Chats</a></p>
+      body: html`<div class="chat-cabecera">
+          <a class="boton-icono" href="/c/${conn}/chats" aria-label="Volver a los chats">${icon('volver')}<span class="ocultar-movil">Chats</span></a>
+          ${avatar(contact.name, String(contact.id), 'grande')}
+          <div class="chat-quien"><h1>${contact.name?.trim() || 'Sin nombre'}</h1>
+            <span class="sutil">${formatPhone(contact.phone)}${paused ? html` · <span class="etiqueta etiqueta-pausa">bot pausado</span>` : ''}${runs[0]
+              ? html` · <span class="etiqueta etiqueta-flujo">${RUN_STATUS[runs[0].status] ?? runs[0].status}</span>`
+              : ''}</span></div>
+        </div>
       <div class="columnas columnas-chat">
         <section class="tarjeta conversacion">
-          <h1>${contact.name?.trim() || 'Sin nombre'} <span class="sutil">${formatPhone(contact.phone)}</span></h1>
           ${messages.length > shown.length ? html`<p class="sutil">Se muestran los últimos ${shown.length} de ${messages.length} mensajes (exporta el chat para verlos todos).</p>` : ''}
-          <ol class="mensajes">
-            ${shown.map(
-              (m) => html`<li class="mensaje ${m.direction === 'in' ? 'entrante' : 'saliente'} por-${m.sent_by}">
-                <div class="burbuja">${messagePreview(m.type, m.body)}</div>
-                <div class="meta">${SENT_BY[m.sent_by] ?? m.sent_by} · ${fmtDateTime(m.wa_timestamp, c.timezone)}${m.offline ? ' · llegó con el bot apagado' : ''}</div>
-              </li>`,
-            )}
-          </ol>
+          <div class="desplazable"><ol class="mensajes">
+            ${shown.map((m, i) => {
+              const day = dayKey(m.wa_timestamp, c.timezone);
+              const newDay = i === 0 || dayKey(shown[i - 1]!.wa_timestamp, c.timezone) !== day;
+              return html`${newDay ? html`<li class="dia"><span>${fmtDay(m.wa_timestamp, now, c.timezone)}</span></li>` : ''}
+              <li class="mensaje ${m.direction === 'in' ? 'entrante' : 'saliente'} por-${m.sent_by}">
+                <div class="burbuja">${m.type === 'text' ? whatsappText(m.body ?? '') : messagePreview(m.type, m.body)}</div>
+                <div class="meta">${m.direction === 'out' ? `${SENT_BY[m.sent_by] ?? m.sent_by} · ` : ''}<span title="${fmtDateTime(m.wa_timestamp, c.timezone)}">${fmtTime(m.wa_timestamp, c.timezone)}</span>${m.offline ? ' · llegó con el bot apagado' : ''}</div>
+              </li>`;
+            })}
+          </ol></div>
         </section>
         <aside id="panel-contacto" class="lateral">
           <section class="tarjeta">
@@ -207,12 +260,12 @@ export function chatRoutes(app: FastifyInstance, ctx: PanelContext): void {
               ? html`<p class="sutil">No ha iniciado ningún flujo.</p>`
               : html`<ul class="historial">${runs.map(
                   (r) => html`<li><strong>${RUN_STATUS[r.status] ?? r.status}</strong>
-                    ${r.current_step ? html` · paso <code>${r.current_step}</code>` : ''}
-                    <span class="sutil">v${r.flow_version} · desde ${fmtShort(r.started_at, now)}${r.ended_at ? ` · terminó ${fmtShort(r.ended_at, now)}` : ''}${r.end_reason ? ` (${END_REASON[r.end_reason] ?? r.end_reason})` : ''}</span></li>`,
+                    ${r.current_step ? html` · ${humanize(r.current_step)}` : ''}
+                    <span class="sutil">versión ${r.flow_version} · desde ${fmtShort(r.started_at, now)}${r.ended_at ? ` · terminó ${fmtShort(r.ended_at, now)}` : ''}${r.end_reason ? ` (${END_REASON[r.end_reason] ?? r.end_reason})` : ''}</span></li>`,
                 )}</ul>`}
             ${pending.length
               ? html`<h3>Próximos envíos</h3><ul class="historial">${pending.map(
-                  (j) => html`<li>${JOB_KIND[j.kind] ?? j.kind} ${j.step_id ? html`<code>${j.step_id}</code>` : ''}
+                  (j) => html`<li>${humanize(JOB_KIND[j.kind] ?? j.kind)}${j.step_id ? ` · ${humanize(j.step_id)}` : ''}
                     <span class="sutil">${fmtShort(j.run_at, now)}</span></li>`,
                 )}</ul>`
               : ''}

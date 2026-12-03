@@ -49,15 +49,18 @@ export function fmtDateTime(iso: string | Date | null | undefined, timeZone = TZ
   return `${two(p.day)}-${two(p.month)}-${p.year} ${two(p.hour)}:${two(p.minute)}`;
 }
 
-/** "hoy 15:30", "ayer 09:10" o "28-11 18:00". */
+/** "hoy 15:30", "ayer 09:10", "mañana 10:00" o "28-11 18:00". */
 export function fmtShort(iso: string | Date | null | undefined, now: Date, timeZone = TZ): string {
   if (!iso) return '—';
   const p = localParts(new Date(iso), timeZone);
   const n = localParts(now, timeZone);
   const y = localParts(new Date(now.getTime() - 86_400_000), timeZone);
+  const t = localParts(new Date(now.getTime() + 86_400_000), timeZone);
   const hm = `${two(p.hour)}:${two(p.minute)}`;
-  if (p.year === n.year && p.month === n.month && p.day === n.day) return `hoy ${hm}`;
-  if (p.year === y.year && p.month === y.month && p.day === y.day) return `ayer ${hm}`;
+  const same = (a: typeof p) => p.year === a.year && p.month === a.month && p.day === a.day;
+  if (same(n)) return `hoy ${hm}`;
+  if (same(y)) return `ayer ${hm}`;
+  if (same(t)) return `mañana ${hm}`;
   return `${two(p.day)}-${two(p.month)}${p.year === n.year ? '' : `-${p.year}`} ${hm}`;
 }
 
@@ -69,4 +72,51 @@ export function fmtDuration(seconds: number): string {
   const h = min / 60;
   if (h < 48) return `${+h.toFixed(1)} h`;
   return `${+(h / 24).toFixed(1)} días`;
+}
+
+/**
+ * Formato de WhatsApp sobre texto ya escapado: *negrita*, _cursiva_ y ~tachado~.
+ * Solo agrega etiquetas fijas, así que sigue siendo seguro.
+ */
+export function whatsappText(text: string): Html {
+  let s = escapeHtml(text);
+  const wrap = (mark: string, tag: string) => {
+    const m = mark === '*' ? '\\*' : mark;
+    const re = new RegExp(`(^|[\\s(¡¿])${m}(?!\\s)([^\\n]*?[^\\s])${m}(?=$|[\\s).,!?:;…])`, 'gu');
+    s = s.replace(re, `$1<${tag}>$2</${tag}>`);
+  };
+  wrap('*', 'strong');
+  wrap('_', 'em');
+  wrap('~', 's');
+  return new Html(s);
+}
+
+const DAY_FMT = new Map<string, Intl.DateTimeFormat>();
+
+/** "Hoy", "Ayer" o "lunes 1 de diciembre" (con el año si no es el actual). */
+export function fmtDay(iso: string | Date, now: Date, timeZone = TZ): string {
+  const p = localParts(new Date(iso), timeZone);
+  const n = localParts(now, timeZone);
+  const y = localParts(new Date(now.getTime() - 86_400_000), timeZone);
+  if (p.year === n.year && p.month === n.month && p.day === n.day) return 'Hoy';
+  if (p.year === y.year && p.month === y.month && p.day === y.day) return 'Ayer';
+  const key = `${timeZone}|${p.year === n.year}`;
+  let f = DAY_FMT.get(key);
+  if (!f) {
+    f = new Intl.DateTimeFormat('es-CL', { weekday: 'long', day: 'numeric', month: 'long', timeZone, ...(p.year === n.year ? {} : { year: 'numeric' }) });
+    DAY_FMT.set(key, f);
+  }
+  return f.format(new Date(iso)).replace(',', '');
+}
+
+/** Clave del día local (para agrupar mensajes). */
+export function dayKey(iso: string | Date, timeZone = TZ): string {
+  const p = localParts(new Date(iso), timeZone);
+  return `${p.year}-${two(p.month)}-${two(p.day)}`;
+}
+
+/** "15:30" en hora local. */
+export function fmtTime(iso: string | Date, timeZone = TZ): string {
+  const p = localParts(new Date(iso), timeZone);
+  return `${two(p.hour)}:${two(p.minute)}`;
 }
