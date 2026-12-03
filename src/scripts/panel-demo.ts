@@ -1,3 +1,4 @@
+import { deflateSync } from 'node:zlib';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -61,6 +62,74 @@ class DemoClock implements Clock {
   }
 }
 
+// ── Archivos de muestra para la vista previa del editor (imagen y audio de verdad, sin depender de nada) ──
+function crc32(buf: Buffer): number {
+  let c = ~0;
+  for (const byte of buf) {
+    c ^= byte;
+    for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1));
+  }
+  return ~c >>> 0;
+}
+
+/** PNG con un degradado violeta (el navegador lo reconoce por su contenido, aunque se llame .jpg). */
+function demoPng(w: number, h: number): Buffer {
+  const rows = Buffer.alloc((w * 3 + 1) * h);
+  for (let y = 0; y < h; y++) {
+    rows[y * (w * 3 + 1)] = 0;
+    for (let x = 0; x < w; x++) {
+      const o = y * (w * 3 + 1) + 1 + x * 3;
+      rows[o] = 109 + Math.round((x / w) * 100);
+      rows[o + 1] = 79 + Math.round((y / h) * 90);
+      rows[o + 2] = 216;
+    }
+  }
+  const chunk = (type: string, data: Buffer) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(body));
+    return Buffer.concat([len, body, crc]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr.set([8, 2, 0, 0, 0], 8);
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', ihdr),
+    chunk('IDAT', deflateSync(rows)),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+/** WAV con dos tonos suaves. */
+function demoWav(seconds: number): Buffer {
+  const rate = 8000;
+  const n = Math.round(rate * seconds);
+  const buf = Buffer.alloc(44 + n);
+  buf.write('RIFF', 0, 'latin1');
+  buf.writeUInt32LE(36 + n, 4);
+  buf.write('WAVEfmt ', 8, 'latin1');
+  buf.writeUInt32LE(16, 16);
+  buf.writeUInt16LE(1, 20);
+  buf.writeUInt16LE(1, 22);
+  buf.writeUInt32LE(rate, 24);
+  buf.writeUInt32LE(rate, 28);
+  buf.writeUInt16LE(1, 32);
+  buf.writeUInt16LE(8, 34);
+  buf.write('data', 36, 'latin1');
+  buf.writeUInt32LE(n, 40);
+  for (let i = 0; i < n; i++) {
+    const t = i / rate;
+    const env = Math.min(1, t * 8, (seconds - t) * 8);
+    const f = t < seconds / 2 ? 523 : 659;
+    buf[44 + i] = 128 + Math.round(60 * env * Math.sin(2 * Math.PI * f * t));
+  }
+  return buf;
+}
+
 // ── Configuración local temporal: flujo real de flows/, banco y archivos de mentira ──
 const CONN = 'costura';
 const dataDir = mkdtempSync(path.join(tmpdir(), 'mensajes-demo-'));
@@ -72,7 +141,10 @@ writeFileSync(path.join(confDir, 'config.json'), JSON.stringify({ flujos: ['cost
 writeFileSync(path.join(confDir, 'banco.txt'), 'Banco de Demostración\nTitular Demo\nRUT 11.111.111-1');
 const flowFile = parseFlowFile(path.join(config.flowsDir, 'costura.json'));
 if (!flowFile.flow) throw new Error(flowFile.problems.join('\n'));
-for (const f of mediaFiles(flowFile.flow.definition)) writeFileSync(path.join(mediaDir, f), 'demo');
+for (const f of mediaFiles(flowFile.flow.definition)) {
+  const data = /\.(jpe?g|png|webp)$/i.test(f) ? demoPng(480, 320) : /\.(ogg|opus|mp3|m4a|aac)$/i.test(f) ? demoWav(1.6) : 'demo';
+  writeFileSync(path.join(mediaDir, f), data);
+}
 const setup = loadConnectionSetup({ flowsDir: config.flowsDir, dataDir }, CONN);
 
 // ── Bot real sobre WhatsApp simulado ──

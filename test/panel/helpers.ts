@@ -7,8 +7,6 @@ import { buildPanel } from '../../src/panel/server.js';
 import { liveFromManager } from '../../src/panel/start.js';
 import { setup as setupBot, silentLog } from '../helpers.js';
 import { makeDataDir } from '../fixtures.js';
-import { loadConnectionSetup } from '../../src/flows/loader.js';
-import { FLOWS_DIR } from '../fixtures.js';
 
 export const CLAVE = 'clave-de-prueba-123';
 
@@ -89,12 +87,11 @@ export async function panelWithBot(ids: string[] = ['ventas', 'otra']) {
   const bot = setupBot({ dataDir });
   for (const id of ids) createConnection(bot.db, id, id === 'ventas' ? 'Ventas costura' : id);
   for (const id of ids) await bot.manager.start(id);
-  const setups = new Map(ids.map((id) => [id, loadConnectionSetup({ flowsDir: FLOWS_DIR, dataDir }, id)]));
   const app = await buildPanel({
     db: bot.db,
     log: silentLog,
     clock: bot.clock,
-    live: liveFromManager(bot.manager, (id) => setups.get(id)),
+    live: liveFromManager(bot.manager, (id) => (ids.includes(id) ? bot.setupFor(id) : undefined)),
     dataDir,
   });
   return {

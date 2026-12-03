@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { ConnectionIdSchema } from '../core/config.js';
@@ -33,7 +33,13 @@ const LocalConfigSchema = z.strictObject({
 });
 
 /** IA activa en una conexión. */
-export type ConnectionAi = { promptName: string; prompt: string; dailyLimit: number };
+export type ConnectionAi = {
+  promptName: string;
+  prompt: string;
+  dailyLimit: number;
+  /** Prompt sin reemplazar las variables, para volver a armarlo si cambia una (p. ej. el banco desde el panel). */
+  template?: string;
+};
 
 export type LoadedFlow = {
   definition: FlowDefinition;
@@ -151,6 +157,31 @@ export function parseFlowDefinition(raw: unknown): { flow?: LoadedFlow; issues: 
  * Carga y valida todo lo que necesita una conexión para correr sus flujos. Falla al arrancar
  * (no al enviar) si falta un flujo, un archivo de media o una variable.
  */
+/**
+ * Guarda una variable en data/conexiones/<id>/<nombre>.txt (fuera de git) y la aplica en caliente:
+ * los mensajes, la revisión de comprobantes y el prompt de la IA la usan desde ya.
+ */
+export function saveVariable(setup: ConnectionSetup | undefined, configDir: string, name: string, value: string): void {
+  mkdirSync(configDir, { recursive: true });
+  writeFileSync(path.join(configDir, `${name}.txt`), `${value}\n`);
+  if (!setup) return;
+  setup.variables[name] = value;
+  if (setup.ai?.template) {
+    try {
+      setup.ai.prompt = renderText(setup.ai.template, setup.variables);
+    } catch {
+      // Falta otra variable del prompt: se queda el anterior.
+    }
+  }
+}
+
+/** Valor actual de una variable (el de memoria si la conexión corre; si no, el archivo). */
+export function readVariable(setup: ConnectionSetup | undefined, configDir: string, name: string): string {
+  if (setup?.variables[name] !== undefined) return setup.variables[name];
+  const file = path.join(configDir, `${name}.txt`);
+  return existsSync(file) ? readTextFile(file) : '';
+}
+
 export function loadConnectionSetup(paths: LoaderPaths, connectionId: string): ConnectionSetup {
   const configDir = connectionConfigDir(paths.dataDir, connectionId);
   const mediaDir = mediaDirFor(paths.dataDir, connectionId);
@@ -190,7 +221,7 @@ export function loadConnectionSetup(paths: LoaderPaths, connectionId: string): C
         .filter((v) => !variables[v] || variables[v]!.includes(PLACEHOLDER));
       for (const v of new Set(missing)) problems.push(`el prompt usa {{${v}}}: completa ${path.join(configDir, `${v}.txt`)}`);
       if (missing.length === 0) {
-        ai = { promptName: config.ia.prompt, prompt: renderText(raw, variables), dailyLimit: config.ia.limite_diario };
+        ai = { promptName: config.ia.prompt, prompt: renderText(raw, variables), dailyLimit: config.ia.limite_diario, template: raw };
       }
     }
   }

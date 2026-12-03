@@ -101,9 +101,10 @@ test('flujos: un error no se guarda; un cambio válido crea una versión nueva y
   await expect(page.locator('table.diferencias')).toContainText('(prueba e2e)');
   await page.getByRole('button', { name: 'Guardar como versión 2' }).click();
   await expect(page.getByRole('status')).toContainText('Flujo guardado');
-  await expect(page.locator('.historial')).toContainText('Versión 2');
+  await expect(page.locator('.version-actual')).toContainText('Versión 2');
 
   page.once('dialog', (d) => void d.accept());
+  await page.getByText('Versiones anteriores (1)').click();
   await page.locator('.historial li', { hasText: 'Versión 1' }).getByRole('button', { name: 'activar' }).click();
   await expect(page.getByRole('status')).toContainText('Versión activada');
   await expect(page.locator('textarea[name="texto:bienvenida"]')).toHaveValue(original);

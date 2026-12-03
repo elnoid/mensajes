@@ -491,6 +491,31 @@ button.agregar-secuencia:hover { color: var(--acento); border-color: var(--acent
 .variables code { background: var(--gris-suave); border-radius: 6px; padding: .1rem .4rem; }
 .historial li { display: flex; flex-direction: column; gap: .1rem; padding-bottom: .45rem; border-bottom: 1px dashed var(--borde); }
 .historial-acciones { display: inline-flex; gap: .8rem; font-size: .88rem; }
+.adjunto-columna { flex-direction: column; align-items: stretch; }
+.adjunto-fila { display: flex; align-items: center; gap: .5rem; }
+.vista-imagen { display: block; max-width: 100%; max-height: 260px; width: auto; object-fit: contain; border-radius: 10px;
+  align-self: flex-start; background: var(--gris-suave); }
+.adjunto audio { width: 100%; height: 2.4rem; }
+.seguimiento-editor .paso-barra .tipo { font-weight: 600; }
+.seguimiento-editor .tiempo-campo select, .seguimiento-editor .tiempo-campo input { background: var(--tarjeta); }
+button.agregar-boton { margin-top: .8rem; border: 1.5px dashed var(--acento); color: var(--acento); background: none; scroll-margin-top: 5rem; }
+button.agregar-boton:hover { background: var(--acento-suave); }
+.boton-chico { padding: .3rem .7rem; font-size: .85rem; white-space: nowrap; }
+.boton-chico .icono { width: 1rem; height: 1rem; }
+.version-actual { display: flex; align-items: flex-start; justify-content: space-between; gap: .75rem; }
+.version-actual > span { display: flex; flex-direction: column; gap: .1rem; }
+.version-actual .sutil { font-size: .85rem; }
+.version-actual .etiqueta { margin-left: .3rem; }
+.version-actual strong { display: inline; }
+.versiones-anteriores { margin-top: .8rem; font-size: .9rem; }
+.versiones-anteriores summary { cursor: pointer; color: var(--sutil); font-weight: 600; }
+.versiones-anteriores .historial { margin-top: .6rem; }
+.banco .formulario { gap: .6rem; margin-top: .7rem; }
+.banco .ayuda code { font-size: .8rem; }
+.ejemplo summary { cursor: pointer; color: var(--acento); font-size: .88rem; font-weight: 600; }
+.ejemplo pre { margin: .5rem 0; padding: .6rem .75rem; background: var(--fondo); border-radius: var(--radio-chico); font-family: inherit;
+  font-size: .88rem; line-height: 1.5; white-space: pre-wrap; }
+.banco button { align-self: flex-start; }
 @media (max-width: 760px) {
   .inicio-campos { grid-template-columns: minmax(0, 1fr); }
   .hilo { padding: .6rem; }

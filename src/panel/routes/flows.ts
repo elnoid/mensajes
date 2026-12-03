@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   activateFlowVersion,
@@ -10,12 +12,21 @@ import {
 } from '../../db/repos/flows.js';
 import { logPanelAction } from '../../db/repos/panel-auth.js';
 import { getPanelUser } from '../../db/repos/panel-users.js';
-import { checkFlowResources, connectionConfigDir, parseFlowDefinition } from '../../flows/loader.js';
+import {
+  checkFlowResources,
+  connectionConfigDir,
+  mediaDirFor,
+  parseFlowDefinition,
+  PLACEHOLDER,
+  readVariable,
+  saveVariable,
+} from '../../flows/loader.js';
 import { type FlowDefinition, isWaitStep, type Step, textVariables } from '../../flows/schema.js';
 import { field, type PanelContext, query } from '../context.js';
 import {
   applyAction,
   applyFields,
+  cleanText,
   diffFlows,
   flowSlug,
   flowTitle,
@@ -41,6 +52,23 @@ import { icon, type IconName } from '../icons.js';
 import { csrfField } from '../layout.js';
 import { errorPage } from '../server.js';
 import { requireConnection } from './connections.js';
+
+const BANK_EXAMPLE = 'Banco Estado · Cuenta RUT\nNombre Apellido\n12.345.678-9\nCuenta 12345678\ncorreo@ejemplo.cl';
+
+const MEDIA_TYPES: Record<string, string> = {
+  '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp',
+  '.ogg': 'audio/ogg', '.opus': 'audio/ogg', '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.pdf': 'application/pdf',
+};
+
+/** Tipo por el contenido (los primeros bytes) y, si no se reconoce, por la extensión. */
+function mediaType(file: string, data: Buffer): string {
+  const head = data.subarray(0, 12);
+  if (head.subarray(0, 4).toString('latin1') === 'OggS') return 'audio/ogg';
+  if (head.subarray(0, 4).toString('latin1') === 'RIFF' && head.subarray(8, 12).toString('latin1') === 'WAVE') return 'audio/wav';
+  if (head[0] === 0x89 && head.subarray(1, 4).toString('latin1') === 'PNG') return 'image/png';
+  if (head[0] === 0xff && head[1] === 0xd8) return 'image/jpeg';
+  return MEDIA_TYPES[path.extname(file).toLowerCase()] ?? 'application/octet-stream';
+}
 
 type Validation = { problems: string[]; warnings: string[]; definition?: FlowDefinition; json?: string; hash?: string };
 
@@ -192,6 +220,7 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
 
   const guidedForm = (o: EditorOpts, csrf: string, draft: FlowDefinition, media: MediaFiles): Html => {
     const action = `/c/${o.conn}/flujos/${o.name}/revisar`;
+    const mediaUrl = (file: string) => `/c/${o.conn}/media/${encodeURIComponent(file)}`;
     const btn = (verb: string, id: string, label: string, name: IconName, disabled = false, anchor = id) =>
       html`<button class="boton-icono" name="accion" value="${verb}:${id}" formaction="${action}#p-${anchor}" title="${label}"
         aria-label="${label}" ${disabled ? 'disabled' : ''}>${icon(name)}</button>`;
@@ -230,9 +259,20 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
       }
       let body: Html;
       if (step.send === 'text') body = bubble(step.text, 'Texto del mensaje');
-      else if (step.send === 'voice') body = html`<div class="adjunto">${icon('archivo')} ${fileInput(step.id, step.file, media.voice, 'Archivo de la nota de voz')}</div>`;
-      else if (step.send === 'image') {
-        body = html`<div class="adjunto">${icon('archivo')} ${fileInput(step.id, step.file, media.image, 'Archivo de la imagen')}</div>
+      else if (step.send === 'voice') {
+        body = html`<div class="adjunto adjunto-columna">
+          <span class="adjunto-fila">${icon('archivo')} ${fileInput(step.id, step.file, media.voice, 'Archivo de la nota de voz')}</span>
+          ${media.voice.includes(step.file)
+            ? html`<audio controls preload="none" src="${mediaUrl(step.file)}" aria-label="Escuchar la nota de voz"></audio>`
+            : ''}
+        </div>`;
+      } else if (step.send === 'image') {
+        body = html`<div class="adjunto adjunto-columna">
+            ${media.image.includes(step.file)
+              ? html`<img class="vista-imagen" src="${mediaUrl(step.file)}" alt="Vista previa de ${step.file}" loading="lazy">`
+              : ''}
+            <span class="adjunto-fila">${icon('archivo')} ${fileInput(step.id, step.file, media.image, 'Archivo de la imagen')}</span>
+          </div>
           ${step.caption ? bubble(step.caption, 'Texto bajo la imagen') : ''}`;
       } else {
         body = html`<div class="adjunto">${icon('archivo')} ${fileInput(step.id, step.file, media.document, 'Archivo del PDF')}</div>
@@ -245,6 +285,25 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
         ${body}
       </li>`;
     };
+
+    const followupCard = (seq: string, list: { id: string; text: string; delay_min: number }[]): Html =>
+      html`<section class="tarjeta secuencia-editor seguimiento-editor" id="seguimiento-${seq}">
+        <div class="secuencia-cabeza"><div>
+          <h2>Seguimiento${seq === draft.start ? '' : html` · ${sequenceTitle(draft, seq)}`}</h2>
+          <p class="sutil">Si no responde, se envían después del último mensaje de «${sequenceTitle(draft, seq)}». Se cancelan si
+            responde, paga o pausas el bot.</p></div></div>
+        ${list.length
+          ? html`<ol class="hilo">${list.map(
+              (f, i) => html`<li class="paso-editor paso-seguimiento" id="p-${f.id}">
+                <div class="paso-barra"><span class="tipo tipo-seguimiento">${icon('reloj')} ${timeInput(`demora:${f.id}`, f.delay_min * 60, LONG_UNITS, 'Cuándo se envía el seguimiento')} después</span>
+                  ${moveButtons(f.id, i, list.length, 'el seguimiento')}</div>
+                ${bubble(f.text, 'Texto del seguimiento')}
+              </li>`,
+            )}</ol>`
+          : html`<p class="vacio">Sin seguimientos: si no responde, no se le vuelve a escribir.</p>`}
+        <button class="agregar-boton" id="p-agregar-seguimiento-${seq}" name="accion" value="agregar:${seq}:seguimiento"
+          formaction="${action}#p-agregar-seguimiento-${seq}">${icon('mas')} Agregar seguimiento</button>
+      </section>`;
 
     const intentTexts = Object.entries(draft.intents).flatMap(([intent, a]) =>
       a ? (['reply', 'reminder', 'confirm'] as const).filter((k) => a[k]).map((k) => ({ key: a[k]!, label: INTENT_TEXT[intent]?.[k] ?? intent })) : [],
@@ -283,17 +342,6 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
               : html`<button class="enlace peligro-texto" name="accion" value="quitar_secuencia:${seq}" formaction="${action}">Quitar secuencia</button>`}
           </div>
           <ol class="hilo">${s.steps.map((st, i) => stepItem(st, i, s.steps.length))}</ol>
-          ${s.followups.length
-            ? html`<h3 class="hilo-titulo">${icon('reloj')} Si no responde, después del último mensaje</h3>
-                <ol class="hilo">${s.followups.map(
-                  (f, i) => html`<li class="paso-editor paso-seguimiento" id="p-${f.id}">
-                    <div class="paso-barra"><span class="tipo tipo-seguimiento">Seguimiento</span>
-                      <span class="tiempo">${timeInput(`demora:${f.id}`, f.delay_min * 60, LONG_UNITS, 'Cuándo se envía el seguimiento')} después</span>
-                      ${moveButtons(f.id, i, s.followups.length, 'el seguimiento')}</div>
-                    ${bubble(f.text, 'Texto del seguimiento')}
-                  </li>`,
-                )}</ol>`
-            : ''}
           <p class="sutil fin-secuencia">${endText[s.end]}</p>
           <details class="agregar" id="p-agregar-${seq}">
             <summary>${icon('mas')} Agregar</summary>
@@ -305,14 +353,14 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
                   ['imagen', 'Imagen'],
                   ['pdf', 'PDF'],
                   ['espera', 'Esperar respuesta'],
-                  ['seguimiento', 'Seguimiento si no responde'],
                 ] as const
               ).map(
                 ([k, label]) => html`<button name="accion" value="agregar:${seq}:${k}" formaction="${action}#p-agregar-${seq}">${label}</button>`,
               )}
             </div>
           </details>
-        </section>`;
+        </section>
+        ${seq === draft.start || s.followups.length ? followupCard(seq, s.followups) : ''}`;
       })}
       ${draft.receipt
         ? ''
@@ -339,6 +387,8 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
     const versions = listFlowVersions(db, o.conn, o.name);
     const media = listMedia(ctx.opts.live.setup(o.conn)?.mediaDir);
     const variables = textVariables(draft);
+    const [latest, ...older] = versions;
+    const bank = readVariable(ctx.opts.live.setup(o.conn), connectionConfigDir(ctx.opts.dataDir ?? 'data', o.conn), 'banco');
     const form: Html = o.advanced
       ? html`<form method="post" action="/c/${o.conn}/flujos/${o.name}/revisar" class="formulario editor tarjeta">
           ${csrfField(csrf)}<input type="hidden" name="base" value="${o.base.version}"><input type="hidden" name="modo" value="avanzado">
@@ -365,6 +415,47 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
         <div class="columnas columnas-editor">
           <div class="editor-principal">${form}</div>
           <aside class="lateral">
+            <section class="tarjeta versiones">
+              <h2>Versiones</h2>
+              ${latest
+                ? html`<div class="version-actual">
+                    <span><span><strong>Versión ${latest.version}</strong>${latest.active ? html`<span class="etiqueta etiqueta-flujo">activa</span>` : ''}</span>
+                      <span class="sutil">${authorName(latest)} · ${fmtDateTime(latest.created_at)}</span></span>
+                    <a class="boton boton-chico" href="/c/${o.conn}/flujos/${o.name}/versiones/${latest.version}/json" download>${icon('descargar')} Exportar</a>
+                  </div>`
+                : ''}
+              ${older.length
+                ? html`<details class="versiones-anteriores"><summary>Versiones anteriores (${older.length})</summary>
+                    <ul class="historial">${older.map(
+                      (v) => html`<li>
+                        <span><strong>Versión ${v.version}</strong> ${v.active ? html`<span class="etiqueta etiqueta-flujo">activa</span>` : ''}</span>
+                        <span class="sutil">${authorName(v)} · ${fmtDateTime(v.created_at)}</span>
+                        <span class="historial-acciones">
+                          <a href="/c/${o.conn}/flujos/${o.name}/versiones/${v.version}/json" download>exportar</a>
+                          ${v.active
+                            ? ''
+                            : html`<form method="post" action="/c/${o.conn}/flujos/${o.name}/versiones/${v.version}/activar" class="en-linea"
+                                hx-confirm="¿Volver a la versión ${v.version}? Las clientas nuevas recibirán esa versión.">
+                                ${csrfField(csrf)}<button class="enlace">activar</button></form>`}
+                        </span>
+                      </li>`,
+                    )}</ul>
+                  </details>`
+                : ''}
+            </section>
+            <section class="tarjeta banco" id="banco">
+              <h2>Datos de banco</h2>
+              <p class="ayuda">Van donde un mensaje dice <code>{{banco}}</code> y sirven para revisar los comprobantes. Son los mismos para
+                todos los flujos de esta conexión.</p>
+              <form method="post" action="/c/${o.conn}/flujos/${o.name}/banco" class="formulario">
+                ${csrfField(csrf)}
+                <label>Datos de transferencia
+                  <textarea name="banco" rows="5" placeholder="${BANK_EXAMPLE}">${bank.includes(PLACEHOLDER) ? '' : bank}</textarea></label>
+                <details class="ejemplo"><summary>Ver un ejemplo</summary><pre>${BANK_EXAMPLE}</pre>
+                  <p class="ayuda">Una línea por dato: banco y tipo de cuenta, titular, RUT y número de cuenta. El correo es opcional.</p></details>
+                <button>Guardar datos de banco</button>
+              </form>
+            </section>
             <section class="tarjeta">
               <h2>Cómo escribir</h2>
               <ul class="ayuda-formato">
@@ -373,29 +464,9 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
                 <li><code>~tachado~</code> → <s>tachado</s></li>
               </ul>
               ${variables.length
-                ? html`<p class="ayuda">Estos datos se completan solos al enviar, con lo guardado en el servidor. Déjalos tal cual, con llaves:</p>
+                ? html`<p class="ayuda">Estos datos se completan solos al enviar. Déjalos tal cual, con llaves:</p>
                     <p class="variables">${variables.map((v) => html`<code>{{${v}}}</code>`)}</p>`
                 : ''}
-            </section>
-            <section class="tarjeta">
-              <h2>Versiones</h2>
-              <p class="ayuda">Cada vez que guardas se crea una versión. Las clientas que ya empezaron siguen con la suya.</p>
-              <ul class="historial">
-                ${versions.map(
-                  (v) => html`<li>
-                    <span><strong>Versión ${v.version}</strong> ${v.active ? html`<span class="etiqueta etiqueta-flujo">activa</span>` : ''}</span>
-                    <span class="sutil">${authorName(v)} · ${fmtDateTime(v.created_at)}</span>
-                    <span class="historial-acciones">
-                      <a href="/c/${o.conn}/flujos/${o.name}/versiones/${v.version}/json" download>descargar</a>
-                      ${v.active
-                        ? ''
-                        : html`<form method="post" action="/c/${o.conn}/flujos/${o.name}/versiones/${v.version}/activar" class="en-linea"
-                            hx-confirm="¿Volver a la versión ${v.version}? Las clientas nuevas recibirán esa versión.">
-                            ${csrfField(csrf)}<button class="enlace">activar</button></form>`}
-                    </span>
-                  </li>`,
-                )}
-              </ul>
             </section>
           </aside>
         </div>`,
@@ -492,6 +563,33 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
           </div>
         </section>`,
     });
+  });
+
+  app.post('/c/:conn/flujos/:name/banco', (req, reply) => {
+    const found = flowFor(req, reply);
+    if (!found) return reply;
+    const { conn, name } = found;
+    const value = cleanText(field(req.body, 'banco'));
+    if (!value || value.includes(PLACEHOLDER) || value.length > 600) {
+      return errorPage(ctx, req, reply, 422, 'Escribe los datos de banco (una línea por dato, hasta 600 letras).');
+    }
+    saveVariable(ctx.opts.live.setup(conn), connectionConfigDir(ctx.opts.dataDir ?? 'data', conn), 'banco', value);
+    logPanelAction(db, { userId: req.user!.id, connectionId: conn, action: 'editar_banco', at: ctx.now() });
+    return reply.redirect(`/c/${conn}/flujos/${name}?aviso=banco_guardado`, 303);
+  });
+
+  /** Archivos de media de la conexión, para la vista previa del editor (solo quien tiene acceso a la conexión). */
+  app.get('/c/:conn/media/:file', (req, reply) => {
+    const conn = requireConnection(ctx, req, reply);
+    if (!conn) return reply;
+    const file = (req.params as { file: string }).file;
+    const dir = ctx.opts.live.setup(conn)?.mediaDir || mediaDirFor(ctx.opts.dataDir ?? 'data', conn);
+    const full = path.join(dir, file);
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(file) || !existsSync(full)) {
+      return errorPage(ctx, req, reply, 404, 'Ese archivo no existe.');
+    }
+    const data = readFileSync(full);
+    return reply.type(mediaType(file, data)).header('cache-control', 'private, max-age=300').send(data);
   });
 
   app.post('/c/:conn/flujos/:name/guardar', (req, reply) => {

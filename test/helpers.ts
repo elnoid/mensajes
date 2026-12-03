@@ -62,6 +62,12 @@ export function setup(opts: SetupOptions = {}) {
     : null;
   const adapters = new Map<string, FakeAdapter>();
   const dataDir = opts.dataDir;
+  // Una sola configuración por conexión, compartida con el panel (como en src/index.ts).
+  const setups = new Map<string, ReturnType<typeof loadConnectionSetup>>();
+  const setupFor = (id: string) => {
+    if (!setups.has(id)) setups.set(id, loadConnectionSetup({ flowsDir: FLOWS_DIR, dataDir: dataDir! }, id));
+    return setups.get(id)!;
+  };
   const manager = new ConnectionManager({
     db,
     log: silentLog,
@@ -70,7 +76,7 @@ export function setup(opts: SetupOptions = {}) {
     random: opts.random ?? (() => 0.5), // 0,5 = pausas exactamente en su valor base
     schedulerIntervalMs: 0,
     ...(opts.timeScale ? { timeScale: opts.timeScale } : {}),
-    ...(dataDir ? { setup: (id: string) => loadConnectionSetup({ flowsDir: FLOWS_DIR, dataDir }, id) } : {}),
+    ...(dataDir ? { setup: setupFor } : {}),
     factory: (id) => {
       const a = new FakeAdapter(id, { lid: `9${id.length}0000000001`, phone: `5690000000${id.length}` }, () => clock.now());
       adapters.set(id, a);
@@ -91,7 +97,7 @@ export function setup(opts: SetupOptions = {}) {
     for (const id of manager.connectionIds()) await manager.runDue(id);
   }
 
-  return { db, manager, adapters, adapter: (id: string) => adapters.get(id)!, clock, ai, advance };
+  return { db, manager, adapters, adapter: (id: string) => adapters.get(id)!, clock, ai, advance, setupFor };
 }
 
 export const CLIENTA = { lid: '176400000000001', phone: '56911111111' };

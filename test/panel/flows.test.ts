@@ -1,4 +1,4 @@
-import { rmSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { getActiveFlow, listFlowVersions, syncFlowFromFile } from '../../src/db/repos/flows.js';
@@ -203,6 +203,42 @@ describe('panel: armar flujos', () => {
     expect(ids).not.toContain('mensaje_2');
     expect(v2.texts.mensaje_2).toBeUndefined();
     expect(v2.sequences.inicio!.steps[0]).toMatchObject({ id: 'bienvenida', pause_s: 120 });
+  });
+
+  it('seguimiento en su propia tarjeta, vista previa de media y datos de banco que se usan al tiro', async () => {
+    const { b } = await setup();
+    const page = (await b.get('/c/ventas/flujos/costura')).body;
+    expect(page).toContain('id="seguimiento-inicio"');
+    expect(page).toContain('<img class="vista-imagen" src="/c/ventas/media/entrega.jpg"');
+    expect(page).toContain('<audio controls preload="none" src="/c/ventas/media/');
+    expect(page.indexOf('<h2>Versiones</h2>')).toBeLessThan(page.indexOf('<h2>Datos de banco</h2>'));
+    expect(page.indexOf('<h2>Datos de banco</h2>')).toBeLessThan(page.indexOf('<h2>Cómo escribir</h2>'));
+    expect(page).toContain('Exportar');
+
+    const img = await b.get('/c/ventas/media/entrega.jpg');
+    expect(img.statusCode).toBe(200);
+    expect((await b.get('/c/ventas/media/..%2Fconexiones%2Fventas%2Fbanco.txt')).statusCode).toBe(404);
+    await addUser(env.db, 'leo', { conns: ['otra'] });
+    const leo = new Browser(env.app);
+    await leo.login('leo');
+    expect((await leo.get('/c/ventas/media/entrega.jpg')).statusCode).toBe(404);
+    expect((await leo.post('/c/ventas/flujos/costura/banco', { banco: 'Otro banco' })).statusCode).toBe(404);
+
+    const nuevo = 'Banco Nuevo · Cuenta Vista\nAna Pérez\n12.345.678-9\nCuenta 999';
+    const saved = await b.post('/c/ventas/flujos/costura/banco', { banco: nuevo });
+    expect(saved.headers.location).toContain('aviso=banco_guardado');
+    expect(readFileSync(path.join(env.dataDir, 'conexiones', 'ventas', 'banco.txt'), 'utf8')).toBe(`${nuevo}\n`);
+    expect((await b.get('/c/ventas/flujos/costura')).body).toContain('Ana Pérez');
+    expect(listPanelAudit(env.db, 'ventas').at(-1)).toMatchObject({ action: 'editar_banco' });
+    expect((await b.post('/c/ventas/flujos/costura/banco', { banco: '  ' })).statusCode).toBe(422);
+
+    // El bot usa los datos nuevos sin reiniciar
+    const a = env.adapter('ventas');
+    await a.simulateMessage({ contact: CLIENTA, text: 'Quiero coser' });
+    await env.advance(60_000);
+    await a.simulateMessage({ contact: CLIENTA, text: 'sí' });
+    await env.advance(30 * 60_000);
+    expect(a.sent.some((m) => m.text?.includes('Ana Pérez'))).toBe(true);
   });
 
   it('no deja una secuencia sin mensajes', async () => {
