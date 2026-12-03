@@ -220,4 +220,57 @@ export const migrations: string[] = [
   ALTER TABLE scheduled_jobs_v3 RENAME TO scheduled_jobs;
   CREATE INDEX scheduled_jobs_due ON scheduled_jobs(status, run_at);
   `,
+
+  // 4: panel web (usuarios con aprobación, acceso por conexión, sesiones, intentos, auditoría) y origen de cada versión de flujo
+  `
+  CREATE TABLE panel_users (
+    id              INTEGER PRIMARY KEY,
+    username        TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    name            TEXT NOT NULL,
+    password_hash   TEXT NOT NULL,
+    status          TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'active', 'disabled')),
+    all_connections INTEGER NOT NULL DEFAULT 0,
+    request_note    TEXT,
+    approved_by     INTEGER REFERENCES panel_users(id),
+    approved_at     TEXT,
+    last_login_at   TEXT,
+    created_at      TEXT NOT NULL DEFAULT ${NOW}
+  );
+
+  CREATE TABLE user_connections (
+    user_id       INTEGER NOT NULL REFERENCES panel_users(id) ON DELETE CASCADE,
+    connection_id TEXT NOT NULL REFERENCES connections(id),
+    PRIMARY KEY (user_id, connection_id)
+  );
+
+  CREATE TABLE panel_sessions (
+    token_hash TEXT PRIMARY KEY,
+    user_id    INTEGER NOT NULL REFERENCES panel_users(id) ON DELETE CASCADE,
+    csrf_token TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL
+  );
+  CREATE INDEX panel_sessions_user ON panel_sessions(user_id);
+
+  CREATE TABLE auth_attempts (
+    id         INTEGER PRIMARY KEY,
+    kind       TEXT NOT NULL CHECK (kind IN ('login_failed', 'signup')),
+    username   TEXT,
+    ip         TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX auth_attempts_recent ON auth_attempts(kind, created_at);
+
+  CREATE TABLE panel_audit (
+    id            INTEGER PRIMARY KEY,
+    user_id       INTEGER REFERENCES panel_users(id) ON DELETE SET NULL,
+    connection_id TEXT REFERENCES connections(id),
+    action        TEXT NOT NULL,
+    detail_json   TEXT,
+    created_at    TEXT NOT NULL
+  );
+
+  ALTER TABLE flows ADD COLUMN source TEXT NOT NULL DEFAULT 'archivo' CHECK (source IN ('archivo', 'panel'));
+  ALTER TABLE flows ADD COLUMN created_by INTEGER REFERENCES panel_users(id);
+  `,
 ];
