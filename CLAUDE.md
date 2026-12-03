@@ -9,6 +9,7 @@ Plataforma personal de WhatsApp (Baileys + TypeScript + SQLite + Claude). Decisi
 - `npm run db:resumen` — estado, contactos, flujos y últimos mensajes por conexión
 - `npm run conexion:preparar -- --connection <id> [--ia]` — crea la configuración local (`data/conexiones/<id>/`), lista los archivos de media que faltan y, con `--ia`, activa la IA
 - `npm run ai:eval` — evalúa la IA contra la API real (requiere `ANTHROPIC_API_KEY`; gasta centavos)
+- `npm run simular [-- --caso c] [-- --sin-ia]` — corre el bot real sobre un WhatsApp simulado con tiempo acelerado e imprime las conversaciones (no conecta teléfonos ni toca `data/app.db`)
 - En Windows/PowerShell usar `npm.cmd` en vez de `npm`
 - `npm run check` — lint + typecheck + tests (debe pasar antes de cada commit)
 - `npm test` — tests (vitest)

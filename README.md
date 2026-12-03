@@ -28,6 +28,8 @@ npm run dev -- --connection prueba
 5. `npm run db:resumen`: se ven el flujo, sus pasos y etiquetas.
 
 ## Verificación de la iteración 4 (IA)
+Sin teléfono: `npm run simular` recorre los casos a–i con la IA real sobre un WhatsApp simulado.
+
 1. `npm run check` en verde.
 2. Clave de la API en `.env` (`ANTHROPIC_API_KEY=...`) y `npm run ai:eval`: todas las secciones sobre 90 %.
 3. `npm run conexion:preparar -- --connection prueba --ia` y `npm run dev -- --connection prueba`.
