@@ -11,15 +11,62 @@ import {
 import { logPanelAction } from '../../db/repos/panel-auth.js';
 import { getPanelUser } from '../../db/repos/panel-users.js';
 import { checkFlowResources, connectionConfigDir, parseFlowDefinition } from '../../flows/loader.js';
-import type { FlowDefinition } from '../../flows/schema.js';
+import { type FlowDefinition, isWaitStep, type Step, textVariables } from '../../flows/schema.js';
 import { field, type PanelContext, query } from '../context.js';
-import { applyGuidedForm, diffFlows, flowWarnings, numberFields, textFields } from '../flow-editor.js';
+import {
+  applyAction,
+  applyFields,
+  diffFlows,
+  flowSlug,
+  flowTitle,
+  flowWarnings,
+  friendlyProblems,
+  INTENT_TEXT,
+  LONG_UNITS,
+  listMedia,
+  type MediaFiles,
+  newFlow,
+  orderedSequences,
+  parseDraft,
+  PAUSE_UNITS,
+  sequenceTitle,
+  splitDuration,
+  STEP_KIND,
+  stepKind,
+  type Unit,
+  UNIT_LABEL,
+} from '../flow-editor.js';
 import { fmtDateTime, type Html, html } from '../html.js';
+import { icon, type IconName } from '../icons.js';
 import { csrfField } from '../layout.js';
 import { errorPage } from '../server.js';
 import { requireConnection } from './connections.js';
 
 type Validation = { problems: string[]; warnings: string[]; definition?: FlowDefinition; json?: string; hash?: string };
+
+/** Filas aproximadas de un texto (con field-sizing el navegador las ajusta solo). */
+const rowsFor = (text: string): number =>
+  Math.min(16, Math.max(2, text.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 52)), 0)));
+
+/** Cantidad + unidad: "Espera [2] [segundos] antes". */
+function timeInput(name: string, seconds: number, units: Unit[], label: string): Html {
+  const { n, unit } = splitDuration(seconds, units);
+  return html`<span class="tiempo-campo"><input name="${name}" inputmode="decimal" value="${String(n).replace('.', ',')}"
+      aria-label="${label}: cantidad" class="numero-corto"><select name="${name}:unidad" aria-label="${label}: unidad">${units.map(
+      (u) => html`<option value="${u}" ${u === unit ? 'selected' : ''}>${UNIT_LABEL[u]}</option>`,
+    )}</select></span>`;
+}
+
+function fileInput(id: string, current: string, options: string[], label: string): Html {
+  if (options.length === 0) {
+    return html`<input name="archivo:${id}" value="${current}" aria-label="${label}" placeholder="nombre-del-archivo">`;
+  }
+  const list = current && !options.includes(current) ? [current, ...options] : options;
+  return html`<select name="archivo:${id}" aria-label="${label}">
+    ${current ? '' : html`<option value="" selected>Elige un archivo…</option>`}
+    ${list.map((f) => html`<option value="${f}" ${f === current ? 'selected' : ''}>${f}${options.includes(f) ? '' : ' (no está en la carpeta)'}</option>`)}
+  </select>`;
+}
 
 export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
   const { db } = ctx;
@@ -59,103 +106,297 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
   };
 
   const authorName = (row: FlowRow): string =>
-    row.source === 'panel' ? `panel (${row.created_by ? (getPanelUser(db, row.created_by)?.username ?? '?') : '?'})` : 'archivo';
+    row.source === 'panel' ? (row.created_by ? (getPanelUser(db, row.created_by)?.username ?? 'panel') : 'panel') : 'archivo del servidor';
+
+  const stateBadge = (def: FlowDefinition | null): Html =>
+    def?.enabled === false
+      ? html`<span class="etiqueta etiqueta-gris">Apagado</span>`
+      : html`<span class="etiqueta etiqueta-ok">Encendido</span>`;
+
+  // ───────────────────────────── lista y creación ─────────────────────────────
+
+  const listPage = (req: FastifyRequest, reply: FastifyReply, conn: string, o: { problems?: string[]; body?: unknown } = {}) => {
+    const names = listFlowNames(db, conn);
+    const csrf = req.session!.csrf_token;
+    return ctx.render(req, reply, {
+      title: 'Flujos',
+      current: { id: conn, section: 'flujos' },
+      body: html`<div class="encabezado"><h1>Flujos</h1></div>
+        ${names.length === 0
+          ? html`<p class="tarjeta vacio">Esta conexión todavía no tiene flujos. Crea el primero abajo.</p>`
+          : html`<ul class="flujos-lista">${names.map((n) => {
+              const a = getActiveFlow(db, conn, n);
+              const def = a ? (JSON.parse(a.definition_json) as FlowDefinition) : null;
+              const count = def ? Object.values(def.sequences).reduce((s, q) => s + q.steps.filter((x) => !isWaitStep(x)).length, 0) : 0;
+              return html`<li><a class="tarjeta flujo-tarjeta" href="/c/${conn}/flujos/${n}">
+                <span class="flujo-tarjeta-cabeza"><strong>${flowTitle(n, def)}</strong>${stateBadge(def)}</span>
+                <span class="frases">${def?.triggers.map((t) => html`<span class="frase">«${t}»</span>`) ?? ''}</span>
+                <span class="sutil">${count} ${count === 1 ? 'mensaje' : 'mensajes'} · versión ${a?.version ?? '?'} ·
+                  ${a ? `${authorName(a)}, ${fmtDateTime(a.created_at)}` : ''}</span>
+              </a></li>`;
+            })}</ul>`}
+        <section class="tarjeta crear-flujo">
+          <h2>Crear un flujo</h2>
+          <p class="ayuda">Parte con un saludo y apagado: no responde a nadie hasta que lo enciendas en el editor.</p>
+          ${o.problems?.length
+            ? html`<div class="aviso aviso-error" role="alert"><ul>${o.problems.map((p) => html`<li>${p}</li>`)}</ul></div>`
+            : ''}
+          <form method="post" action="/c/${conn}/flujos/nuevo" class="formulario crear-flujo-form">
+            ${csrfField(csrf)}
+            <label>Nombre <input name="nombre" required maxlength="40" placeholder="Ej.: Clases de tejido" value="${field(o.body, 'nombre')}"></label>
+            <label>Frase que lo inicia <input name="frase" required maxlength="80" placeholder="Ej.: quiero tejer" value="${field(o.body, 'frase')}"></label>
+            <button class="primario">Crear flujo</button>
+          </form>
+        </section>`,
+    });
+  };
 
   app.get('/c/:conn/flujos', (req, reply) => {
     const conn = requireConnection(ctx, req, reply);
     if (!conn) return reply;
-    const names = listFlowNames(db, conn);
-    return ctx.render(req, reply, {
-      title: 'Flujos',
-      current: { id: conn, section: 'flujos' },
-      body: html`<h1>Flujos</h1>
-        ${names.length === 0
-          ? html`<p class="tarjeta vacio">Esta conexión no tiene flujos. Se cargan al arrancar el bot con su
-              <code>config.json</code>.</p>`
-          : html`<ul class="tarjetas-lista">${names.map((n) => {
-              const a = getActiveFlow(db, conn, n);
-              const def = a ? (JSON.parse(a.definition_json) as FlowDefinition) : null;
-              return html`<li class="tarjeta"><a href="/c/${conn}/flujos/${n}"><h2>${n}</h2></a>
-                <p>${def?.description ?? ''}</p>
-                <p class="sutil">Versión activa: v${a?.version ?? '?'} (${a ? authorName(a) : ''}, ${fmtDateTime(a?.created_at)}) ·
-                  disparadores: ${def?.triggers.join(', ') ?? ''}</p></li>`;
-            })}</ul>`}`,
-    });
+    return listPage(req, reply, conn);
   });
 
-  const editor = (
-    req: FastifyRequest,
-    reply: FastifyReply,
-    o: { conn: string; name: string; active: FlowRow; advanced: boolean; problems?: string[]; jsonText?: string; body?: unknown },
-  ) => {
+  app.post('/c/:conn/flujos/nuevo', (req, reply) => {
+    const conn = requireConnection(ctx, req, reply);
+    if (!conn) return reply;
+    const title = field(req.body, 'nombre').trim();
+    const trigger = field(req.body, 'frase').trim().toLowerCase();
+    const slug = flowSlug(title);
+    const problems: string[] = [];
+    if (!slug) problems.push('Escribe un nombre con letras o números.');
+    else if (listFlowNames(db, conn).includes(slug)) problems.push('Ya existe un flujo con ese nombre.');
+    if (!trigger) problems.push('Escribe la frase que inicia el flujo.');
+    const parsed = problems.length ? null : parseFlowDefinition(newFlow(slug, title, trigger)).flow;
+    if (!parsed) {
+      reply.code(422);
+      return listPage(req, reply, conn, { problems: problems.length ? problems : ['No se pudo crear el flujo.'], body: req.body });
+    }
+    savePanelFlowVersion(db, conn, slug, parsed.json, parsed.hash, req.user!.id);
+    ctx.opts.live.reloadFlows(conn);
+    logPanelAction(db, { userId: req.user!.id, connectionId: conn, action: 'crear_flujo', detail: { flujo: slug }, at: ctx.now() });
+    return reply.redirect(`/c/${conn}/flujos/${slug}?aviso=flujo_creado`, 303);
+  });
+
+  // ───────────────────────────── editor ─────────────────────────────
+
+  type EditorOpts = {
+    conn: string;
+    name: string;
+    base: FlowRow;
+    advanced: boolean;
+    draft?: FlowDefinition;
+    problems?: string[];
+    jsonText?: string;
+  };
+
+  const guidedForm = (o: EditorOpts, csrf: string, draft: FlowDefinition, media: MediaFiles): Html => {
+    const action = `/c/${o.conn}/flujos/${o.name}/revisar`;
+    const btn = (verb: string, id: string, label: string, name: IconName, disabled = false, anchor = id) =>
+      html`<button class="boton-icono" name="accion" value="${verb}:${id}" formaction="${action}#p-${anchor}" title="${label}"
+        aria-label="${label}" ${disabled ? 'disabled' : ''}>${icon(name)}</button>`;
+    const moveButtons = (id: string, i: number, n: number, what: string, dup = true) =>
+      html`<span class="paso-acciones">
+        ${btn('subir', id, `Subir ${what}`, 'arriba', i === 0)}${btn('bajar', id, `Bajar ${what}`, 'abajo', i === n - 1)}
+        ${dup ? btn('duplicar', id, `Duplicar ${what}`, 'copiar') : ''}${btn('borrar', id, `Borrar ${what}`, 'borrar')}
+      </span>`;
+    const bubble = (key: string, label: string) =>
+      html`<textarea name="texto:${key}" class="burbuja-editor" rows="${rowsFor(draft.texts[key] ?? '')}" aria-label="${label}">${draft.texts[key] ?? ''}</textarea>`;
+
+    const stepItem = (step: Step, i: number, n: number): Html => {
+      const kind = stepKind(step);
+      if (isWaitStep(step)) {
+        return html`<li class="paso-editor paso-espera" id="p-${step.id}">
+          <div class="paso-barra"><span class="tipo tipo-espera">${icon('reloj')} Esperar respuesta</span>${moveButtons(step.id, i, n, 'la espera')}</div>
+          <p class="espera-linea">Espera hasta ${timeInput(`espera:${step.id}`, step.wait_reply_s, LONG_UNITS, 'Tiempo máximo de espera')}
+            que responda. Si no responde:
+            <select name="alvencer:${step.id}" aria-label="Si no responde">
+              <option value="continue" ${step.on_timeout !== 'end' ? 'selected' : ''}>sigue con el siguiente mensaje</option>
+              <option value="end" ${step.on_timeout === 'end' ? 'selected' : ''}>termina el flujo</option>
+            </select></p>
+          ${step.reminders.length
+            ? html`<ol class="recordatorios">${step.reminders.map(
+                (r, j) => html`<li id="p-${r.id}">
+                  <div class="paso-barra"><span class="tipo tipo-recordatorio">Recordatorio</span>
+                    <span class="tiempo">a los ${timeInput(`demora:${r.id}`, r.delay_min * 60, LONG_UNITS, 'Cuándo se envía el recordatorio')} de espera</span>
+                    ${moveButtons(r.id, j, step.reminders.length, 'el recordatorio', false)}</div>
+                  ${bubble(r.text, 'Texto del recordatorio')}
+                </li>`,
+              )}</ol>`
+            : ''}
+          <button class="enlace agregar-chico" name="accion" value="recordatorio:${step.id}" formaction="${action}#p-${step.id}">
+            ${icon('mas')} Recordatorio mientras espera</button>
+        </li>`;
+      }
+      let body: Html;
+      if (step.send === 'text') body = bubble(step.text, 'Texto del mensaje');
+      else if (step.send === 'voice') body = html`<div class="adjunto">${icon('archivo')} ${fileInput(step.id, step.file, media.voice, 'Archivo de la nota de voz')}</div>`;
+      else if (step.send === 'image') {
+        body = html`<div class="adjunto">${icon('archivo')} ${fileInput(step.id, step.file, media.image, 'Archivo de la imagen')}</div>
+          ${step.caption ? bubble(step.caption, 'Texto bajo la imagen') : ''}`;
+      } else {
+        body = html`<div class="adjunto">${icon('archivo')} ${fileInput(step.id, step.file, media.document, 'Archivo del PDF')}</div>
+          <label class="nombre-pdf">Nombre que verá la clienta <input name="nombre:${step.id}" value="${step.filename}"></label>`;
+      }
+      return html`<li class="paso-editor paso-${kind}" id="p-${step.id}">
+        <div class="paso-barra"><span class="tipo tipo-${kind}">${STEP_KIND[kind]}</span>
+          <span class="tiempo">Espera ${timeInput(`pausa:${step.id}`, step.pause_s, PAUSE_UNITS, 'Pausa antes de enviar')} antes</span>
+          ${moveButtons(step.id, i, n, 'el mensaje')}</div>
+        ${body}
+      </li>`;
+    };
+
+    const intentTexts = Object.entries(draft.intents).flatMap(([intent, a]) =>
+      a ? (['reply', 'reminder', 'confirm'] as const).filter((k) => a[k]).map((k) => ({ key: a[k]!, label: INTENT_TEXT[intent]?.[k] ?? intent })) : [],
+    );
+    const endText = { completed: 'Al terminar, el flujo se cierra.', waiting_payment: 'Al terminar, queda esperando su comprobante.', paid: 'Al terminar, queda como pagada.' };
+
+    return html`<form method="post" action="${action}" class="editor-flujo">
+      ${csrfField(csrf)}<input type="hidden" name="base" value="${o.base.version}">
+      <input type="hidden" name="borrador" value="${JSON.stringify(draft)}">
+      <button class="oculto" name="accion" value="actualizar" tabindex="-1" aria-hidden="true">Actualizar</button>
+      <section class="tarjeta inicio-flujo">
+        <h2>Cómo empieza</h2>
+        <div class="inicio-campos">
+          <label>Frases que lo inician <small>Una por línea. Empieza si el mensaje la contiene, sin importar mayúsculas ni tildes.</small>
+            <textarea name="disparadores" rows="${Math.max(2, draft.triggers.length + 1)}">${draft.triggers.join('\n')}</textarea></label>
+          <label>Estado <small>Apagado no inicia con nadie nuevo; las que ya empezaron siguen.</small>
+            <select name="estado">
+              <option value="encendido" ${draft.enabled !== false ? 'selected' : ''}>Encendido</option>
+              <option value="apagado" ${draft.enabled === false ? 'selected' : ''}>Apagado</option>
+            </select></label>
+        </div>
+      </section>
+      ${orderedSequences(draft).map((seq) => {
+        const s = draft.sequences[seq]!;
+        const paid = draft.receipt?.valid.sequence === seq;
+        return html`<section class="tarjeta secuencia-editor" id="secuencia-${seq}">
+          <div class="secuencia-cabeza">
+            <div><h2>${sequenceTitle(draft, seq)}</h2>
+              <p class="sutil">${seq === draft.start
+                ? 'Se envía a quien escribe una de las frases de inicio.'
+                : paid
+                  ? 'Se envía cuando la clienta manda un comprobante válido.'
+                  : ''}</p></div>
+            ${seq === draft.start
+              ? ''
+              : html`<button class="enlace peligro-texto" name="accion" value="quitar_secuencia:${seq}" formaction="${action}">Quitar secuencia</button>`}
+          </div>
+          <ol class="hilo">${s.steps.map((st, i) => stepItem(st, i, s.steps.length))}</ol>
+          ${s.followups.length
+            ? html`<h3 class="hilo-titulo">${icon('reloj')} Si no responde, después del último mensaje</h3>
+                <ol class="hilo">${s.followups.map(
+                  (f, i) => html`<li class="paso-editor paso-seguimiento" id="p-${f.id}">
+                    <div class="paso-barra"><span class="tipo tipo-seguimiento">Seguimiento</span>
+                      <span class="tiempo">${timeInput(`demora:${f.id}`, f.delay_min * 60, LONG_UNITS, 'Cuándo se envía el seguimiento')} después</span>
+                      ${moveButtons(f.id, i, s.followups.length, 'el seguimiento')}</div>
+                    ${bubble(f.text, 'Texto del seguimiento')}
+                  </li>`,
+                )}</ol>`
+            : ''}
+          <p class="sutil fin-secuencia">${endText[s.end]}</p>
+          <details class="agregar" id="p-agregar-${seq}">
+            <summary>${icon('mas')} Agregar</summary>
+            <div class="agregar-opciones">
+              ${(
+                [
+                  ['texto', 'Mensaje'],
+                  ['audio', 'Nota de voz'],
+                  ['imagen', 'Imagen'],
+                  ['pdf', 'PDF'],
+                  ['espera', 'Esperar respuesta'],
+                  ['seguimiento', 'Seguimiento si no responde'],
+                ] as const
+              ).map(
+                ([k, label]) => html`<button name="accion" value="agregar:${seq}:${k}" formaction="${action}#p-agregar-${seq}">${label}</button>`,
+              )}
+            </div>
+          </details>
+        </section>`;
+      })}
+      ${draft.receipt
+        ? ''
+        : html`<button class="agregar-secuencia" name="accion" value="cuando_paga" formaction="${action}#secuencia-si_paga">
+            ${icon('mas')} Mensajes para cuando envía un comprobante válido</button>`}
+      ${intentTexts.length
+        ? html`<details class="tarjeta respuestas-auto">
+            <summary><strong>Respuestas automáticas</strong>
+              <span class="sutil">Lo que contesta el bot si la clienta dice que ya pagó, que pagará después o que no le interesa.</span></summary>
+            ${intentTexts.map((t) => html`<label class="respuesta-auto">${t.label} ${bubble(t.key, t.label)}</label>`)}
+          </details>`
+        : ''}
+      <div class="barra-guardar">
+        <button class="primario" name="accion" value="revisar">Revisar cambios</button>
+        <a href="/c/${o.conn}/flujos/${o.name}">Descartar cambios</a>
+      </div>
+    </form>`;
+  };
+
+  const editor = (req: FastifyRequest, reply: FastifyReply, o: EditorOpts) => {
     const csrf = req.session!.csrf_token;
-    const def = JSON.parse(o.active.definition_json) as FlowDefinition;
-    const val = (key: string, fallback: string) => (o.body ? field(o.body, key) : fallback);
+    const saved = JSON.parse(o.base.definition_json) as FlowDefinition;
+    const draft = o.draft ?? saved;
     const versions = listFlowVersions(db, o.conn, o.name);
+    const media = listMedia(ctx.opts.live.setup(o.conn)?.mediaDir);
+    const variables = textVariables(draft);
     const form: Html = o.advanced
-      ? html`<form method="post" action="/c/${o.conn}/flujos/${o.name}/revisar" class="formulario editor">
-          ${csrfField(csrf)}<input type="hidden" name="base" value="${o.active.version}"><input type="hidden" name="modo" value="avanzado">
-          <p class="ayuda">Modo avanzado: el flujo completo en JSON (mismo formato que <code>flows/${o.name}.json</code>).
-            Sirve para agregar o quitar pasos. Se valida antes de guardar.</p>
-          <label>JSON <textarea name="json" rows="30" spellcheck="false" class="codigo">${o.jsonText ?? JSON.stringify(def, null, 2)}</textarea></label>
+      ? html`<form method="post" action="/c/${o.conn}/flujos/${o.name}/revisar" class="formulario editor tarjeta">
+          ${csrfField(csrf)}<input type="hidden" name="base" value="${o.base.version}"><input type="hidden" name="modo" value="avanzado">
+          <p class="ayuda">El flujo completo en JSON (el mismo formato que <code>flows/${o.name}.json</code>), para ajustes que el editor
+            no muestra. Se valida antes de guardar.</p>
+          <label>JSON <textarea name="json" rows="30" spellcheck="false" class="codigo">${o.jsonText ?? JSON.stringify(saved, null, 2)}</textarea></label>
           <button class="primario">Revisar cambios</button>
         </form>`
-      : html`<form method="post" action="/c/${o.conn}/flujos/${o.name}/revisar" class="formulario editor">
-          ${csrfField(csrf)}<input type="hidden" name="base" value="${o.active.version}">
-          <fieldset><legend>Disparadores</legend>
-            <label>Un disparador por línea. El flujo empieza si el mensaje lo contiene (sin importar mayúsculas ni tildes).
-              <textarea name="disparadores" rows="3">${val('disparadores', def.triggers.join('\n'))}</textarea></label>
-          </fieldset>
-          <fieldset><legend>Textos</legend>
-            <p class="ayuda">Puedes usar <code>*negrita*</code> y <code>_cursiva_</code> como en WhatsApp. Las variables entre
-              llaves (como <code>{{banco}}</code>) se reemplazan al enviar: no las borres sin querer.</p>
-            ${textFields(def).map(
-              (t) => html`<label><span class="campo-titulo">${t.key}</span> <small>${t.usedBy.join(' · ')}</small>
-                <textarea name="texto:${t.key}" rows="${Math.min(14, Math.max(2, t.value.split('\n').length + 1))}">${val(`texto:${t.key}`, t.value)}</textarea></label>`,
-            )}
-          </fieldset>
-          <fieldset><legend>Pausas y esperas</legend>
-            <div class="numeros">
-            ${numberFields(def).map(
-              (n) => html`<label>${n.label} <span class="sutil">(${n.unit}; ahora ${n.hint})</span>
-                <input name="numero:${n.id}" inputmode="decimal" value="${val(`numero:${n.id}`, String(n.value))}" required></label>`,
-            )}
-            </div>
-          </fieldset>
-          <button class="primario">Revisar cambios</button>
-        </form>`;
+      : guidedForm(o, csrf, draft, media);
     return ctx.render(req, reply, {
-      title: `Flujo ${o.name}`,
+      title: flowTitle(o.name, saved),
       current: { id: o.conn, section: 'flujos' },
-      body: html`<p><a href="/c/${o.conn}/flujos">← Flujos</a></p>
-        <h1>Flujo «${o.name}» <span class="sutil">editando la versión activa v${o.active.version}</span></h1>
-        <p class="pestanas-chicas">
-          <a href="/c/${o.conn}/flujos/${o.name}" class="${o.advanced ? '' : 'activa'}">Textos y tiempos</a>
+      body: html`<p class="volver"><a href="/c/${o.conn}/flujos">${icon('volver')} Flujos</a></p>
+        <div class="encabezado"><h1>${flowTitle(o.name, saved)}</h1>${stateBadge(saved)}
+          <span class="sutil">Versión activa: ${o.base.version}</span></div>
+        <nav class="pestanas-chicas" aria-label="Modo de edición">
+          <a href="/c/${o.conn}/flujos/${o.name}" class="${o.advanced ? '' : 'activa'}">Mensajes</a>
           <a href="/c/${o.conn}/flujos/${o.name}?modo=avanzado" class="${o.advanced ? 'activa' : ''}">Avanzado (JSON)</a>
-        </p>
+        </nav>
         ${o.problems?.length
           ? html`<div class="aviso aviso-error" role="alert"><strong>No se guardó: corrige esto primero.</strong>
               <ul>${o.problems.map((p) => html`<li>${p}</li>`)}</ul></div>`
           : ''}
         <div class="columnas columnas-editor">
-          <section class="tarjeta">${form}</section>
-          <aside class="tarjeta lateral">
-            <h2>Versiones</h2>
-            <p class="ayuda">Las clientas que ya empezaron siguen con su versión; las nuevas reciben la activa.</p>
-            <ul class="historial">
-              ${versions.map(
-                (v) => html`<li>
-                  <strong>v${v.version}</strong> ${v.active ? html`<span class="etiqueta etiqueta-flujo">activa</span>` : ''}
-                  <span class="sutil">${authorName(v)} · ${fmtDateTime(v.created_at)}</span>
-                  <a href="/c/${o.conn}/flujos/${o.name}/versiones/${v.version}/json" download>descargar</a>
-                  ${v.active
-                    ? ''
-                    : html`<form method="post" action="/c/${o.conn}/flujos/${o.name}/versiones/${v.version}/activar" class="en-linea"
-                        hx-confirm="¿Activar la versión v${v.version}? Las clientas nuevas recibirán esa versión.">
-                        ${csrfField(csrf)}<button class="enlace">activar</button></form>`}
-                </li>`,
-              )}
-            </ul>
+          <div class="editor-principal">${form}</div>
+          <aside class="lateral">
+            <section class="tarjeta">
+              <h2>Cómo escribir</h2>
+              <ul class="ayuda-formato">
+                <li><code>*negrita*</code> → <b>negrita</b></li>
+                <li><code>_cursiva_</code> → <i>cursiva</i></li>
+                <li><code>~tachado~</code> → <s>tachado</s></li>
+              </ul>
+              ${variables.length
+                ? html`<p class="ayuda">Estos datos se completan solos al enviar, con lo guardado en el servidor. Déjalos tal cual, con llaves:</p>
+                    <p class="variables">${variables.map((v) => html`<code>{{${v}}}</code>`)}</p>`
+                : ''}
+            </section>
+            <section class="tarjeta">
+              <h2>Versiones</h2>
+              <p class="ayuda">Cada vez que guardas se crea una versión. Las clientas que ya empezaron siguen con la suya.</p>
+              <ul class="historial">
+                ${versions.map(
+                  (v) => html`<li>
+                    <span><strong>Versión ${v.version}</strong> ${v.active ? html`<span class="etiqueta etiqueta-flujo">activa</span>` : ''}</span>
+                    <span class="sutil">${authorName(v)} · ${fmtDateTime(v.created_at)}</span>
+                    <span class="historial-acciones">
+                      <a href="/c/${o.conn}/flujos/${o.name}/versiones/${v.version}/json" download>descargar</a>
+                      ${v.active
+                        ? ''
+                        : html`<form method="post" action="/c/${o.conn}/flujos/${o.name}/versiones/${v.version}/activar" class="en-linea"
+                            hx-confirm="¿Volver a la versión ${v.version}? Las clientas nuevas recibirán esa versión.">
+                            ${csrfField(csrf)}<button class="enlace">activar</button></form>`}
+                    </span>
+                  </li>`,
+                )}
+              </ul>
+            </section>
           </aside>
         </div>`,
     });
@@ -164,7 +405,7 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
   app.get('/c/:conn/flujos/:name', (req, reply) => {
     const found = flowFor(req, reply);
     if (!found) return reply;
-    return editor(req, reply, { ...found, advanced: query(req, 'modo') === 'avanzado' });
+    return editor(req, reply, { conn: found.conn, name: found.name, base: found.active, advanced: query(req, 'modo') === 'avanzado' });
   });
 
   app.post('/c/:conn/flujos/:name/revisar', (req, reply) => {
@@ -172,11 +413,11 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
     if (!found) return reply;
     const { conn, name, active } = found;
     const advanced = field(req.body, 'modo') === 'avanzado';
-    const baseVersion = Number(field(req.body, 'base'));
-    const baseRow = getFlowVersion(db, conn, name, baseVersion) ?? active;
+    const baseRow = getFlowVersion(db, conn, name, Number(field(req.body, 'base'))) ?? active;
     const base = JSON.parse(baseRow.definition_json) as FlowDefinition;
 
     let raw: unknown;
+    let draft: FlowDefinition | undefined;
     const pre: string[] = [];
     if (advanced) {
       try {
@@ -185,9 +426,20 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
         pre.push(`El JSON no es válido: ${(err as Error).message}`);
       }
     } else {
-      const applied = applyGuidedForm(base, req.body);
-      raw = applied.raw;
-      pre.push(...applied.problems);
+      const sent = field(req.body, 'borrador');
+      draft = (sent ? parseDraft(sent) : null) ?? structuredClone(base);
+      if (sent && !parseDraft(sent)) pre.push('No se pudo leer el borrador: se volvió a la versión guardada.');
+      pre.push(...applyFields(draft, req.body));
+      const accion = field(req.body, 'accion');
+      if (accion && accion !== 'revisar') {
+        if (accion !== 'actualizar' && accion !== 'editar') {
+          const r = applyAction(draft, accion, listMedia(ctx.opts.live.setup(conn)?.mediaDir));
+          if (r.problem) pre.push(r.problem);
+        }
+        return editor(req, reply, { conn, name, base: baseRow, advanced: false, draft, problems: pre });
+      }
+      pre.push(...friendlyProblems(draft));
+      raw = draft;
     }
     const v = pre.length ? { problems: pre, warnings: [] } : validate(conn, name, raw, base);
     if (v.problems.length > 0 || !v.definition) {
@@ -195,42 +447,49 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
       return editor(req, reply, {
         conn,
         name,
-        active: baseRow,
+        base: baseRow,
         advanced,
         problems: v.problems,
-        ...(advanced ? { jsonText: field(req.body, 'json') } : { body: req.body }),
+        ...(advanced ? { jsonText: field(req.body, 'json') } : draft ? { draft } : {}),
       });
     }
     const diff = diffFlows(base, v.definition);
     const csrf = req.session!.csrf_token;
+    const stale = baseRow.version !== active.version;
     return ctx.render(req, reply, {
-      title: `Revisar ${name}`,
+      title: `Revisar ${flowTitle(name, base)}`,
       current: { id: conn, section: 'flujos' },
-      body: html`<h1>Revisar cambios en «${name}»</h1>
-        ${baseRow.version !== active.version
-          ? html`<p class="aviso aviso-error">Mientras editabas se activó otra versión (v${active.version}). Vuelve a abrir el editor.</p>`
-          : ''}
+      body: html`<div class="encabezado"><h1>Revisar cambios</h1><span class="sutil">${flowTitle(name, base)}</span></div>
+        ${stale ? html`<p class="aviso aviso-error">Mientras editabas se activó otra versión (${active.version}). Vuelve a abrir el editor.</p>` : ''}
         ${v.warnings.length ? html`<div class="aviso aviso-info"><ul>${v.warnings.map((w) => html`<li>${w}</li>`)}</ul></div>` : ''}
         <section class="tarjeta">
           ${diff.length === 0
-            ? html`<p>No hay cambios respecto a la versión v${baseRow.version}.</p>`
-            : html`<p>${diff.length} ${diff.length === 1 ? 'cambio' : 'cambios'} respecto a v${baseRow.version}:</p>
+            ? html`<p>No hay cambios respecto a la versión ${baseRow.version}.</p>`
+            : html`<p>${diff.length} ${diff.length === 1 ? 'cambio' : 'cambios'} respecto a la versión ${baseRow.version}:</p>
               <div class="tabla-scroll"><table class="diferencias">
-                <thead><tr><th>Campo</th><th>Antes</th><th>Después</th></tr></thead>
+                <thead><tr><th>Qué</th><th>Antes</th><th>Después</th></tr></thead>
                 <tbody>${diff.map(
                   (d) => html`<tr><th scope="row">${d.label}</th>
                     <td class="antes">${d.before ?? html`<em>(no existía)</em>`}</td>
                     <td class="despues">${d.after ?? html`<em>(eliminado)</em>`}</td></tr>`,
                 )}</tbody>
               </table></div>`}
-          <form method="post" action="/c/${conn}/flujos/${name}/guardar" class="fila-acciones">
-            ${csrfField(csrf)}
-            <input type="hidden" name="base" value="${baseRow.version}">
-            <input type="hidden" name="json" value="${v.json!}">
-            <button class="primario" ${diff.length === 0 || baseRow.version !== active.version ? 'disabled' : ''}>
-              Guardar como versión v${listFlowVersions(db, conn, name)[0]!.version + 1}</button>
-            <a href="/c/${conn}/flujos/${name}${advanced ? '?modo=avanzado' : ''}">Cancelar</a>
-          </form>
+          <div class="fila-acciones">
+            <form method="post" action="/c/${conn}/flujos/${name}/guardar" class="en-linea">
+              ${csrfField(csrf)}
+              <input type="hidden" name="base" value="${baseRow.version}">
+              <input type="hidden" name="json" value="${v.json!}">
+              <button class="primario" ${diff.length === 0 || stale ? 'disabled' : ''}>
+                Guardar como versión ${listFlowVersions(db, conn, name)[0]!.version + 1}</button>
+            </form>
+            ${advanced
+              ? html`<a href="/c/${conn}/flujos/${name}?modo=avanzado">Cancelar</a>`
+              : html`<form method="post" action="/c/${conn}/flujos/${name}/revisar" class="en-linea">
+                  ${csrfField(csrf)}<input type="hidden" name="base" value="${baseRow.version}">
+                  <input type="hidden" name="borrador" value="${v.json!}">
+                  <button name="accion" value="editar">Volver a editar</button>
+                </form>`}
+          </div>
         </section>`,
     });
   });

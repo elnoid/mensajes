@@ -97,16 +97,34 @@ test('flujos: un error no se guarda; un cambio válido crea una versión nueva y
 
   await page.locator('textarea[name="texto:bienvenida"]').fill(`${original}\n(prueba e2e)`);
   await page.getByRole('button', { name: 'Revisar cambios' }).click();
-  await expect(page.getByText('1 cambio respecto a v1')).toBeVisible();
+  await expect(page.getByText('1 cambio respecto a la versión 1')).toBeVisible();
   await expect(page.locator('table.diferencias')).toContainText('(prueba e2e)');
-  await page.getByRole('button', { name: 'Guardar como versión v2' }).click();
+  await page.getByRole('button', { name: 'Guardar como versión 2' }).click();
   await expect(page.getByRole('status')).toContainText('Flujo guardado');
-  await expect(page.locator('.historial')).toContainText('v2');
+  await expect(page.locator('.historial')).toContainText('Versión 2');
 
   page.once('dialog', (d) => void d.accept());
-  await page.locator('.historial li', { hasText: 'v1' }).getByRole('button', { name: 'activar' }).click();
+  await page.locator('.historial li', { hasText: 'Versión 1' }).getByRole('button', { name: 'activar' }).click();
   await expect(page.getByRole('status')).toContainText('Versión activada');
   await expect(page.locator('textarea[name="texto:bienvenida"]')).toHaveValue(original);
+});
+
+test('flujos: agregar un mensaje y crear un flujo nuevo', async ({ page }) => {
+  await login(page);
+  await page.goto('/c/costura/flujos/costura');
+  const principal = page.locator('#secuencia-inicio');
+  await principal.getByText('Agregar', { exact: true }).click();
+  await principal.getByRole('button', { name: 'Mensaje', exact: true }).click();
+  await expect(page.locator('textarea[name="texto:mensaje_1"]')).toBeVisible();
+  await expect(page.locator('textarea[name="texto:mensaje_1"]')).toHaveValue('Escribe aquí tu mensaje ✍️');
+
+  await page.goto('/c/costura/flujos');
+  await page.getByLabel('Nombre').fill('Clases de tejido');
+  await page.getByLabel('Frase que lo inicia').fill('quiero tejer');
+  await page.getByRole('button', { name: 'Crear flujo' }).click();
+  await expect(page.getByRole('status')).toContainText('Flujo creado');
+  await expect(page.getByRole('heading', { name: 'Clases de tejido' })).toBeVisible();
+  await expect(page.locator('.encabezado')).toContainText('Apagado');
 });
 
 test('pedir una cuenta: queda pendiente hasta que la dueña la aprueba', async ({ page, browser }) => {

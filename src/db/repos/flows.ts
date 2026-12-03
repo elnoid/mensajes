@@ -138,6 +138,18 @@ export function listFlowVersions(db: DB, connectionId: string, name: string): Fl
     .all(connectionId, name) as FlowRow[];
 }
 
+/** Flujos creados en el panel (ninguna versión vino de un archivo): el motor los carga además de los de config.json. */
+export function listPanelOnlyFlowNames(db: DB, connectionId: string): string[] {
+  return (
+    db
+      .prepare(
+        `SELECT name FROM flows WHERE connection_id = ? GROUP BY name
+         HAVING SUM(source = 'archivo') = 0 AND SUM(active) = 1 ORDER BY MIN(id)`,
+      )
+      .all(connectionId) as { name: string }[]
+  ).map((r) => r.name);
+}
+
 export function listFlowNames(db: DB, connectionId: string): string[] {
   return (
     db.prepare('SELECT DISTINCT name FROM flows WHERE connection_id = ? ORDER BY name').all(connectionId) as {

@@ -17,6 +17,12 @@ const PATHS = {
   filtro: '<path d="M4 6h16M7 12h10M10 18h4"/>',
   alerta: '<path d="M12 3 2 20h20Z"/><path d="M12 10v4M12 17v.5"/>',
   check: '<path d="m5 12 5 5 9-10"/>',
+  arriba: '<path d="m6 15 6-6 6 6"/>',
+  copiar: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
+  borrar: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
+  mas: '<path d="M12 5v14M5 12h14"/>',
+  reloj: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  archivo: '<path d="M14 3H7a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V7Z"/><path d="M14 3v4h4"/>',
 } as const;
 
 export type IconName = keyof typeof PATHS;

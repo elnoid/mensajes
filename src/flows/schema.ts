@@ -83,6 +83,8 @@ export const FlowSchema = z
   .strictObject({
     name: Id,
     description: z.string().optional(),
+    /** false: el flujo está apagado y no inicia con nadie (los que ya empezaron siguen). Sin el campo: encendido. */
+    enabled: z.boolean().optional(),
     /** Disparadores: el mensaje normalizado (minúsculas, sin tildes) contiene alguno. */
     triggers: z.array(z.string().min(1)).min(1),
     /** Secuencia que se inicia con el disparador. */

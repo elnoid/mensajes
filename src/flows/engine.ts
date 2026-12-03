@@ -10,7 +10,7 @@ import { lastEventSince, logFlowEvent } from '../db/repos/events.js';
 import { countAiCalls } from '../db/repos/ai-calls.js';
 import { hasIncomingAfter, listMessages, type MessageRow, setMessageMediaPath } from '../db/repos/messages.js';
 import { findOperationUsedByOther, insertPayment } from '../db/repos/payments.js';
-import { type FlowRow, getActiveFlow, getFlow, syncFlowFromFile } from '../db/repos/flows.js';
+import { type FlowRow, getActiveFlow, getFlow, listPanelOnlyFlowNames, syncFlowFromFile } from '../db/repos/flows.js';
 import {
   cancelJob,
   cancelRunJobs,
@@ -138,12 +138,23 @@ export class FlowEngine {
       if (row.hash === f.hash) this.definitions.set(row.id, f.definition);
       return row;
     });
+    this.addPanelFlows();
     this.scheduler.recover();
   }
 
   /** Vuelve a leer la versión activa de cada flujo (tras editarlo o cambiar de versión en el panel). */
   reloadFlows(): void {
     this.activeFlows = this.activeFlows.map((f) => getActiveFlow(this.rt.db, this.rt.connectionId, f.name) ?? f);
+    this.addPanelFlows();
+  }
+
+  /** Suma los flujos creados en el panel (después de los de config.json, que tienen prioridad). */
+  private addPanelFlows(): void {
+    const known = new Set(this.activeFlows.map((f) => f.name));
+    for (const name of listPanelOnlyFlowNames(this.rt.db, this.rt.connectionId)) {
+      const row = known.has(name) ? undefined : getActiveFlow(this.rt.db, this.rt.connectionId, name);
+      if (row) this.activeFlows.push(row);
+    }
   }
 
   get flowNames(): string[] {
@@ -160,7 +171,8 @@ export class FlowEngine {
 
   private async route(contact: ContactRow, msg: IncomingMessage): Promise<MessageOutcome> {
     for (const flow of this.activeFlows) {
-      if (matchesTrigger(msg.text, this.definition(flow.id).triggers)) return this.startRun(contact, flow, msg);
+      const def = this.definition(flow.id);
+      if (def.enabled !== false && matchesTrigger(msg.text, def.triggers)) return this.startRun(contact, flow, msg);
     }
 
     const run = getActiveRun(this.rt.db, this.rt.connectionId, contact.id);

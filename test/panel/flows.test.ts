@@ -4,7 +4,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { getActiveFlow, listFlowVersions, syncFlowFromFile } from '../../src/db/repos/flows.js';
 import { listPanelAudit } from '../../src/db/repos/panel-auth.js';
 import type { FlowDefinition } from '../../src/flows/schema.js';
-import { numberFields, textFields } from '../../src/panel/flow-editor.js';
 import { CLIENTA, CLIENTA2 } from '../helpers.js';
 import { costuraFlow } from '../fixtures.js';
 import { addUser, Browser, panelWithBot } from './helpers.js';
@@ -12,17 +11,34 @@ import { addUser, Browser, panelWithBot } from './helpers.js';
 let env: Awaited<ReturnType<typeof panelWithBot>>;
 afterEach(async () => env?.close());
 
-/** Formulario guiado con los valores actuales del flujo y los cambios indicados. */
-function guidedForm(def: FlowDefinition, version: number, changes: Record<string, string> = {}) {
-  const form: Record<string, string> = { base: String(version), disparadores: def.triggers.join('\n') };
-  for (const t of textFields(def)) form[`texto:${t.key}`] = t.value;
-  for (const n of numberFields(def)) form[`numero:${n.id}`] = String(n.value);
-  return { ...form, ...changes };
-}
+const unescape = (s: string) =>
+  s.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 
 function hidden(body: string, name: string): string {
   const m = new RegExp(`name="${name}" value="([^"]*)"`).exec(body);
-  return m![1]!.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+  return unescape(m![1]!);
+}
+
+/** Lo que enviaría el navegador con el formulario del editor tal como está en la página (sin el botón). */
+function editorForm(body: string): Record<string, string> {
+  const start = body.indexOf('class="editor-flujo"');
+  const form = body.slice(start, body.indexOf('</form>', start));
+  const out: Record<string, string> = {};
+  for (const [tag] of form.matchAll(/<input[^>]*>/g)) {
+    const name = /name="([^"]+)"/.exec(tag)?.[1];
+    if (name && name !== '_csrf') out[name] = unescape(/value="([^"]*)"/.exec(tag)?.[1] ?? '');
+  }
+  for (const m of form.matchAll(/<textarea[^>]*name="([^"]+)"[^>]*>([\s\S]*?)<\/textarea>/g)) out[m[1]!] = unescape(m[2]!);
+  for (const m of form.matchAll(/<select[^>]*name="([^"]+)"[^>]*>([\s\S]*?)<\/select>/g)) {
+    out[m[1]!] = unescape(/<option value="([^"]*)" selected/.exec(m[2]!)?.[1] ?? /<option value="([^"]*)"/.exec(m[2]!)![1]!);
+  }
+  return out;
+}
+
+/** Abre el editor, cambia campos y aprieta un botón (por defecto «Revisar cambios»). */
+async function submitEditor(b: Browser, changes: Record<string, string> = {}, accion = 'revisar', page?: string, flow = 'costura') {
+  const html = page ?? (await b.get(`/c/ventas/flujos/${flow}`)).body;
+  return b.post(`/c/ventas/flujos/${flow}/revisar`, { ...editorForm(html), ...changes, accion });
 }
 
 async function setup() {
@@ -36,7 +52,7 @@ async function setup() {
 
 describe('panel: editar flujos', () => {
   it('editar un texto: revisar muestra la diferencia, guardar crea v2 y las clientas nuevas la reciben', async () => {
-    const { b, def, version } = await setup();
+    const { b, def } = await setup();
     const a = env.adapter('ventas');
     // Ana empieza con v1 antes del cambio
     await a.simulateMessage({ contact: CLIENTA, text: 'Quiero coser' });
@@ -44,11 +60,12 @@ describe('panel: editar flujos', () => {
 
     const editor = await b.get('/c/ventas/flujos/costura');
     expect(editor.body).toContain('name="texto:bienvenida"');
+    expect(editor.body).toContain('Secuencia principal');
     const nuevo = `${def.texts.bienvenida} 🧵 (editado)`;
-    const review = await b.post('/c/ventas/flujos/costura/revisar', guidedForm(def, version, { 'texto:bienvenida': nuevo }));
+    const review = await submitEditor(b, { 'texto:bienvenida': nuevo });
     expect(review.statusCode).toBe(200);
-    expect(review.body).toContain('1 cambio respecto a v1');
-    expect(review.body).toContain('Texto «bienvenida»');
+    expect(review.body).toContain('1 cambio respecto a la versión 1');
+    expect(review.body).toContain('Texto · Secuencia principal, paso 1');
     expect(listFlowVersions(env.db, 'ventas', 'costura')).toHaveLength(1);
 
     const saved = await b.post('/c/ventas/flujos/costura/guardar', { base: '1', json: hidden(review.body, 'json') });
@@ -67,14 +84,14 @@ describe('panel: editar flujos', () => {
   });
 
   it('un flujo inválido no se guarda y muestra los errores', async () => {
-    const { b, def, version } = await setup();
-    const empty = await b.post('/c/ventas/flujos/costura/revisar', guidedForm(def, version, { 'texto:bienvenida': '   ', disparadores: '' }));
+    const { b, def } = await setup();
+    const empty = await submitEditor(b, { 'texto:bienvenida': '   ', disparadores: '' });
     expect(empty.statusCode).toBe(422);
     expect(empty.body).toContain('No se guardó');
-    expect(empty.body).toContain('texts.bienvenida');
-    expect(empty.body).toContain('triggers');
+    expect(empty.body).toContain('Secuencia principal, paso 1: el mensaje está vacío.');
+    expect(empty.body).toContain('Escribe al menos una frase que inicie el flujo.');
 
-    const badNumber = await b.post('/c/ventas/flujos/costura/revisar', guidedForm(def, version, { 'numero:inicio/bienvenida/pausa': 'abc' }));
+    const badNumber = await submitEditor(b, { 'pausa:audio_apertura': 'abc' });
     expect(badNumber.statusCode).toBe(422);
     expect(badNumber.body).toContain('escribe un número');
 
@@ -103,16 +120,16 @@ describe('panel: editar flujos', () => {
   });
 
   it('avisa si un texto deja de usar {{banco}}', async () => {
-    const { b, def, version } = await setup();
+    const { b, def } = await setup();
     const key = Object.keys(def.texts).find((k) => def.texts[k]!.includes('{{banco}}'))!;
-    const review = await b.post('/c/ventas/flujos/costura/revisar', guidedForm(def, version, { [`texto:${key}`]: 'Transfiere a la cuenta de siempre' }));
+    const review = await submitEditor(b, { [`texto:${key}`]: 'Transfiere a la cuenta de siempre' });
     expect(review.statusCode).toBe(200);
-    expect(review.body).toContain(`El texto «${key}» ya no incluye {{banco}}`);
+    expect(review.body).toMatch(/Secuencia principal, paso \d+ «[^»]*» ya no incluye \{\{banco\}\}/);
   });
 
   it('si otra persona guardó mientras editaba, no pisa su versión', async () => {
-    const { b, def, version } = await setup();
-    const review = await b.post('/c/ventas/flujos/costura/revisar', guidedForm(def, version, { disparadores: 'quiero coser\nquiero aprender' }));
+    const { b } = await setup();
+    const review = await submitEditor(b, { disparadores: 'quiero coser\nquiero aprender' });
     const json = hidden(review.body, 'json');
     await b.post('/c/ventas/flujos/costura/guardar', { base: '1', json });
     const late = await b.post('/c/ventas/flujos/costura/guardar', { base: '1', json });
@@ -120,8 +137,8 @@ describe('panel: editar flujos', () => {
   });
 
   it('activar una versión anterior (volver atrás) y descargarla en JSON', async () => {
-    const { b, def, version } = await setup();
-    const review = await b.post('/c/ventas/flujos/costura/revisar', guidedForm(def, version, { disparadores: 'quiero aprender' }));
+    const { b } = await setup();
+    const review = await submitEditor(b, { disparadores: 'quiero aprender' });
     await b.post('/c/ventas/flujos/costura/guardar', { base: '1', json: hidden(review.body, 'json') });
     const a = env.adapter('ventas');
     await a.simulateMessage({ contact: CLIENTA, text: 'Quiero coser' });
@@ -157,10 +174,74 @@ describe('panel: editar flujos', () => {
   });
 });
 
+describe('panel: armar flujos', () => {
+  it('agregar, mover, duplicar y borrar mensajes no guarda nada hasta revisar; los tiempos van con unidad', async () => {
+    const { b } = await setup();
+    const added = await submitEditor(b, {}, 'agregar:inicio:texto');
+    expect(added.statusCode).toBe(200);
+    expect(added.body).toContain('name="texto:mensaje_1"');
+    expect(listFlowVersions(env.db, 'ventas', 'costura')).toHaveLength(1);
+
+    const moved = await submitEditor(b, { 'texto:mensaje_1': 'Mensaje nuevo de prueba' }, 'subir:mensaje_1', added.body);
+    expect(moved.body.indexOf('id="p-mensaje_1"')).toBeLessThan(moved.body.indexOf('id="p-urgencia"'));
+    expect(moved.body).toContain('Mensaje nuevo de prueba');
+
+    const dup = await submitEditor(b, {}, 'duplicar:bienvenida', moved.body);
+    expect(dup.body).toContain('id="p-mensaje_2"');
+    const gone = await submitEditor(b, {}, 'borrar:mensaje_2', dup.body);
+    expect(gone.body).not.toContain('id="p-mensaje_2"');
+
+    const review = await submitEditor(b, { 'pausa:bienvenida': '2', 'pausa:bienvenida:unidad': 'minutos' }, 'revisar', gone.body);
+    expect(review.statusCode).toBe(200);
+    expect(review.body).toContain('Mensajes de «Secuencia principal»');
+    expect(review.body).toContain('Mensaje nuevo de prueba');
+    await b.post('/c/ventas/flujos/costura/guardar', { base: '1', json: hidden(review.body, 'json') });
+
+    const v2 = JSON.parse(getActiveFlow(env.db, 'ventas', 'costura')!.definition_json) as FlowDefinition;
+    const ids = v2.sequences.inicio!.steps.map((st) => st.id);
+    expect(ids.indexOf('mensaje_1')).toBe(ids.indexOf('urgencia') - 1);
+    expect(ids).not.toContain('mensaje_2');
+    expect(v2.texts.mensaje_2).toBeUndefined();
+    expect(v2.sequences.inicio!.steps[0]).toMatchObject({ id: 'bienvenida', pause_s: 120 });
+  });
+
+  it('no deja una secuencia sin mensajes', async () => {
+    const { b } = await setup();
+    const page = (await b.get('/c/ventas/flujos/costura')).body;
+    let body = page;
+    for (const id of ['gracias', 'ahora_enviamos_pago', 'pdf_hecho_en_casa', 'pdf_tu_rincon']) body = (await submitEditor(b, {}, `borrar:${id}`, body)).body;
+    const last = await submitEditor(b, {}, 'borrar:pdf_navidad', body);
+    expect(last.body).toContain('Cada secuencia necesita al menos un mensaje.');
+    expect(last.body).toContain('id="p-pdf_navidad"');
+  });
+
+  it('crear un flujo: parte apagado y responde solo cuando se enciende', async () => {
+    const { b } = await setup();
+    const res = await b.post('/c/ventas/flujos/nuevo', { nombre: 'Clases de Tejido', frase: 'Quiero tejer' });
+    expect(res.headers.location).toBe('/c/ventas/flujos/clases_de_tejido?aviso=flujo_creado');
+    expect((await b.post('/c/ventas/flujos/nuevo', { nombre: 'clases de tejido', frase: 'otra' })).body).toContain('Ya existe un flujo');
+    expect(listPanelAudit(env.db, 'ventas').at(-1)).toMatchObject({ action: 'crear_flujo' });
+
+    const a = env.adapter('ventas');
+    await a.simulateMessage({ contact: CLIENTA, text: 'Hola, quiero tejer' });
+    await env.advance(5000);
+    expect(a.sent).toHaveLength(0);
+
+    const review = await submitEditor(b, { estado: 'encendido' }, 'revisar', undefined, 'clases_de_tejido');
+    expect(review.body).toContain('Encendido');
+    await b.post('/c/ventas/flujos/clases_de_tejido/guardar', { base: '1', json: hidden(review.body, 'json') });
+    await a.simulateMessage({ contact: CLIENTA2, text: 'Quiero tejer!' });
+    await env.advance(5000);
+    expect(a.sent.map((m) => m.text)).toContain('¡Hola! 👋 Gracias por escribirnos.');
+    // El flujo del archivo sigue funcionando igual
+    expect((await b.get('/c/ventas/flujos')).body).toContain('Clases de Tejido');
+  });
+});
+
 describe('flujos: archivo frente a panel al arrancar', () => {
   it('si el archivo no cambió se respeta la edición del panel; si cambió, el archivo gana', async () => {
-    const { b, def, version } = await setup();
-    const review = await b.post('/c/ventas/flujos/costura/revisar', guidedForm(def, version, { disparadores: 'quiero aprender' }));
+    const { b } = await setup();
+    const review = await submitEditor(b, { disparadores: 'quiero aprender' });
     await b.post('/c/ventas/flujos/costura/guardar', { base: '1', json: hidden(review.body, 'json') });
 
     const file = costuraFlow();
