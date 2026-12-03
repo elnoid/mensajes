@@ -7,6 +7,7 @@ import {
   type IncomingCall,
   type IncomingMessage,
   type OutgoingMedia,
+  type WaLabel,
   type WhatsAppAdapter,
 } from '../adapter.js';
 import { chatJidFor, type ContactRef, sameContact } from '../jid.js';
@@ -45,6 +46,17 @@ export class FakeAdapter implements WhatsAppAdapter {
   readonly rejectedCalls: IncomingCall[] = [];
   readonly errors: unknown[] = [];
   status: ConnectionStatus = 'stopped';
+  /** ¿Es WhatsApp Business? (null: desconocido). */
+  business: boolean | null = true;
+  /** Etiquetas que existen en el "teléfono", por id. */
+  readonly labels = new Map<string, WaLabel>();
+  /** Etiquetas puestas en cada chat (chatId → ids). */
+  readonly chatLabels = new Map<string, Set<string>>();
+  /** Llamadas a setChatLabel, incluidas las fallidas. */
+  readonly labelCalls: { chatId: string; labelId: string; on: boolean; ok: boolean }[] = [];
+  /** Las próximas N llamadas a setChatLabel fallan con este error. */
+  failNextLabels = 0;
+  labelError = 'App state key not present!';
   private readonly emitter = new AdapterEmitter((err) => this.errors.push(err));
 
   constructor(
@@ -86,6 +98,30 @@ export class FakeAdapter implements WhatsAppAdapter {
 
   async sendPresence(chatId: string, presence: ChatPresence): Promise<void> {
     this.presences.push({ chatId, presence, at: this.now() });
+  }
+
+  isBusiness(): boolean | null {
+    return this.business;
+  }
+
+  async setChatLabel(chatId: string, labelId: string, on: boolean): Promise<void> {
+    if (this.failNextLabels > 0) {
+      this.failNextLabels -= 1;
+      this.labelCalls.push({ chatId, labelId, on, ok: false });
+      throw new Error(this.labelError);
+    }
+    this.labelCalls.push({ chatId, labelId, on, ok: true });
+    const set = this.chatLabels.get(chatId) ?? new Set<string>();
+    if (on) set.add(labelId);
+    else set.delete(labelId);
+    this.chatLabels.set(chatId, set);
+  }
+
+  /** Simula que en el teléfono se crea, cambia o borra una etiqueta (como el aviso de Baileys). */
+  async simulateLabel(label: Omit<WaLabel, 'deleted'> & { deleted?: boolean }): Promise<void> {
+    const full: WaLabel = { deleted: false, ...label };
+    this.labels.set(full.id, full);
+    await this.emitter.emit('label', full);
   }
 
   private record(m: Omit<SentMessage, 'id' | 'at'>): string {

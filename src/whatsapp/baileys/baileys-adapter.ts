@@ -9,6 +9,7 @@ import {
   isJidBroadcast,
   isJidGroup,
   isJidStatusBroadcast,
+  isWABusinessPlatform,
   makeCacheableSignalKeyStore,
   makeWASocket,
   normalizeMessageContent,
@@ -61,6 +62,8 @@ export class BaileysAdapter implements WhatsAppAdapter {
   private reconnectTimer: NodeJS.Timeout | null = null;
   private readonly ownSent = new Set<string>();
   private readonly mediaById = new Map<string, WAMessage>();
+  /** Plataforma del teléfono vinculado ("smba"/"smbi" = WhatsApp Business), de las credenciales. */
+  private platform: string | undefined;
 
   constructor(private readonly opts: BaileysAdapterOptions) {
     this.connectionId = opts.connectionId;
@@ -167,6 +170,18 @@ export class BaileysAdapter implements WhatsAppAdapter {
     }
   }
 
+  isBusiness(): boolean | null {
+    return this.platform ? isWABusinessPlatform(this.platform) : null;
+  }
+
+  async setChatLabel(chatId: string, labelId: string, on: boolean): Promise<void> {
+    if (!this.socket) throw new Error('Conexión no iniciada');
+    // Va por la sincronización de la cuenta (como WhatsApp Web): si el teléfono todavía no
+    // mandó la clave, Baileys lanza "App state key not present!".
+    if (on) await this.socket.addChatLabel(chatId, labelId);
+    else await this.socket.removeChatLabel(chatId, labelId);
+  }
+
   async rejectCall(call: IncomingCall): Promise<void> {
     if (!this.socket) throw new Error('Conexión no iniciada');
     await this.socket.rejectCall(call.id, call.from);
@@ -196,7 +211,21 @@ export class BaileysAdapter implements WhatsAppAdapter {
     });
     this.socket = socket;
 
-    socket.ev.on('creds.update', saveCreds);
+    this.platform = state.creds.platform;
+    socket.ev.on('creds.update', (update) => {
+      if (update.platform) this.platform = update.platform;
+      return saveCreds();
+    });
+
+    socket.ev.on('labels.edit', (label) => {
+      this.log.debug({ id: label.id, predefinedId: label.predefinedId, deleted: label.deleted }, 'diagnóstico: labels.edit');
+      void this.emitter.emit('label', {
+        id: label.id,
+        name: label.name ?? '',
+        ...(label.predefinedId ? { predefinedId: label.predefinedId } : {}),
+        deleted: Boolean(label.deleted),
+      });
+    });
 
     socket.ev.on('connection.update', (update) => {
       const { connection, lastDisconnect, qr } = update;

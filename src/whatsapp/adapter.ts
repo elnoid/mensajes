@@ -56,12 +56,23 @@ export type ChatPresence = 'composing' | 'recording' | 'paused';
 
 export type ConnectionStatus = 'connecting' | 'qr' | 'open' | 'reconnecting' | 'logged_out' | 'stopped';
 
+/**
+ * Etiqueta de WhatsApp Business ("Pagado", "Pedido nuevo"…). Se identifica por `id`; el nombre
+ * lo pone quien la crea en el teléfono. Las predefinidas traen `predefinedId`.
+ */
+export type WaLabel = { id: string; name: string; predefinedId?: string; deleted: boolean };
+
 export type AdapterEvents = {
   message: IncomingMessage;
   call: IncomingCall;
   /** Texto del QR para emparejar (se muestra en terminal o panel, nunca se guarda). */
   qr: string;
   status: ConnectionStatus;
+  /**
+   * Una etiqueta de WhatsApp Business creada, cambiada o borrada. Llegan todas al vincular el
+   * teléfono y después solo los cambios: quien escucha debe guardarlas.
+   */
+  label: WaLabel;
 };
 
 export type Handler<T> = (payload: T) => void | Promise<void>;
@@ -81,6 +92,13 @@ export interface WhatsAppAdapter {
   rejectCall(call: IncomingCall): Promise<void>;
   /** Descarga la imagen o documento de un mensaje recibido hace poco (null si no se puede). */
   downloadMedia(msg: IncomingMessage): Promise<Buffer | null>;
+  /** true si el número usa WhatsApp Business; null si aún no se sabe (sin vincular). */
+  isBusiness(): boolean | null;
+  /**
+   * Pone (`on`) o quita una etiqueta de WhatsApp Business en un chat. Puede fallar (sin clave de
+   * sincronización, red): quien llama decide qué hacer; nunca debe cortar el flujo.
+   */
+  setChatLabel(chatId: string, labelId: string, on: boolean): Promise<void>;
   on<E extends keyof AdapterEvents>(event: E, handler: Handler<AdapterEvents[E]>): void;
 }
 
