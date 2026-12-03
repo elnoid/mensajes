@@ -257,7 +257,7 @@
       "situacion": "Ya recibió todo el material y los datos de transferencia; aún no hay un comprobante válido de su aporte.",
       "conversacion": [
         [
-          "negocio",
+          "auto",
           "Ahora te enviamos todo 💖"
         ],
         [
@@ -333,11 +333,11 @@
           "Quiero coser"
         ],
         [
-          "negocio",
+          "auto",
           "¡Hola! 👋 Somos Anto y Leo 😍\nQué bueno que te animaste a coser 🧵, llegaste al lugar correcto.\nTe dejo un audio cortito contándote de qué se trata 🎙️ (dale play, vale la pena) 😉"
         ],
         [
-          "negocio",
+          "auto",
           "[nota de voz de bienvenida]"
         ],
         [
@@ -345,35 +345,35 @@
           "¿los moldes vienen a tamaño real?"
         ],
         [
-          "negocio",
+          "auto",
           "[imagen]"
         ],
         [
-          "negocio",
+          "auto",
           "📦 Esto es lo que vas a recibir 🧵✨\n\n📘 18 Proyectos de Costura para tu Hogar, de principiante a intermedio\n\n📐 Moldes para imprimir a tamaño real\n\n✂️ Paso a paso ilustrado, con nivel y tiempo de cada proyecto\n\n❤️ Todo diseñado para que puedas coser cosas lindas para tu hogar, paso a paso y sin complicarte, aunque nunca hayas hecho costura."
         ],
         [
-          "negocio",
+          "auto",
           "Esto funciona con un aporte voluntario 🤍\n\nPrimero recibes el material, te das el tiempo de revisarlo, y después decides si lo apoyas con lo que sientas que te aportó ✨"
         ],
         [
-          "negocio",
+          "auto",
           "¿Te lo mando? 👇"
         ],
         [
-          "negocio",
+          "auto",
           "Ahora te enviamos todo 💖"
         ],
         [
-          "negocio",
+          "auto",
           "[documento: 18 Proyectos de Costura para tu Hogar.pdf]"
         ],
         [
-          "negocio",
+          "auto",
           "✨ Ya recibiste todo el material, ahora te toca a ti decidir cómo apoyar este proyecto 🤍\n\n💖 Cada aporte nos permite seguir creando guías y moldes de costura para más personas.\n\nPuedes elegir el monto con el que te sientas más cómoda/o:\n\n💝 $15.000\n💝 $10.000\n💝 $7.000\n💝 $5.000\n💝 $3.000\n\nDe corazón, gracias por apoyar este proyecto 🤍"
         ],
         [
-          "negocio",
+          "auto",
           "🎁 ¡Y eso no es todo! Hay una sorpresa para quienes actúan rápido.\nSi realizas un aporte hoy y nos envias el comprobante, te llevas GRATIS estos 3 libros exclusivos:\n\n🧸 *Hecho en Casa para los Tuyos*: Proyectos con molde a tamaño real para coser para toda la familia: peluches, cojines y mucho más.\n\n✂️ *Tu Rincón de Costura*: Comienza a decorar tu espacio y hacerlo propio con 8 proyectos para hacerte sentir más comodo a la hora de coser. \n\n🎄 *Navidad Hecha en Casa*: Varios proyectos para coser antes del 24: moños y adornos para el árbol y demás\n\n💖 Tu aporte nos ayuda a crear más libros para ayudar a otras personas, te lo agradeceríamos de corazón 💝"
         ]
       ],
@@ -398,6 +398,34 @@
         "no damos",
         "solo digital"
       ]
+    },
+    {
+      "nombre": "\"sí\" a \"¿Te lo mando?\" y luego el material",
+      "situacion": "Ya recibió todo el material y los datos de transferencia; aún no hay un comprobante válido de su aporte.",
+      "conversacion": [
+        [
+          "auto",
+          "¿Te lo mando? 👇"
+        ],
+        [
+          "clienta",
+          "sí!"
+        ],
+        [
+          "auto",
+          "Ahora te enviamos todo 💖"
+        ],
+        [
+          "auto",
+          "[documento: 18 Proyectos de Costura para tu Hogar.pdf]"
+        ],
+        [
+          "auto",
+          "🎁 ¡Y eso no es todo! Hay una sorpresa para quienes actúan rápido."
+        ]
+      ],
+      "responde": false,
+      "persona": false
     }
   ]
 }

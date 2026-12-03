@@ -32,7 +32,8 @@ type Casos = {
   respuestas: {
     nombre: string;
     situacion: string;
-    conversacion: ['clienta' | 'negocio', string][];
+    /** 'auto' = mensaje automático del flujo; 'negocio' = respuesta personal. */
+    conversacion: ['clienta' | 'negocio' | 'auto', string][];
     responde?: boolean;
     persona?: boolean;
     /** Frases que la respuesta NO debe contener (minúsculas). */
@@ -109,7 +110,9 @@ if (want('respuestas')) {
   const prompt = renderText(readFileSync(promptFile, 'utf8'), { banco: banco || '(datos de transferencia)' });
   const replies = new ClaudeReplyWriter(service);
   await seccion('Respuestas', casos.respuestas, async (c) => {
-    const history: ChatLine[] = c.conversacion.map(([from, text]) => ({ from, text, at: now }));
+    const history: ChatLine[] = c.conversacion.map(([from, text]) =>
+      from === 'auto' ? { from: 'negocio', text, at: now, auto: true } : { from, text, at: now },
+    );
     const got = await replies.write({ ...ctx, prompt, contactName: 'Ana', situation: c.situacion, history, now, timeZone: tz });
     if (!got) return [false, `${c.nombre} → la IA no respondió`];
     const prohibida = (c.no_debe_decir ?? []).find((f) => got.reply.toLowerCase().includes(f));

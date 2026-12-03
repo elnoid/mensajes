@@ -18,7 +18,18 @@ Usa los mensajes anteriores solo para entender el último. Si dudas entre una in
 const IntentSchema = z.object({ intent: z.enum(['ya_pague', 'pago_mas_tarde', 'no_me_interesa', 'otro']) });
 
 export function formatHistory(lines: ChatLine[]): string {
-  return lines.map((l) => `${l.from === 'clienta' ? 'Clienta' : 'Negocio'}: ${l.text}`).join('\n');
+  return lines
+    .map((l) => `${l.from === 'clienta' ? 'Clienta' : l.auto ? 'Negocio (mensaje automático)' : 'Negocio'}: ${l.text}`)
+    .join('\n');
+}
+
+/** Mensajes de la clienta posteriores a la última respuesta personal (los automáticos no cuentan). */
+export function unansweredLines(lines: ChatLine[]): ChatLine[] {
+  let lastPersonal = -1;
+  lines.forEach((l, i) => {
+    if (l.from === 'negocio' && !l.auto) lastPersonal = i;
+  });
+  return lines.slice(lastPersonal + 1).filter((l) => l.from === 'clienta');
 }
 
 /** Intención con Claude; si la IA no responde, usa las palabras clave. */

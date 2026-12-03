@@ -71,3 +71,19 @@ describe('fecha con Claude', () => {
     expect(describeLocalNow(new Date('2026-12-06T02:30:00Z'), TZ)).toBe('sábado 2026-12-05 23:30');
   });
 });
+
+describe('mensajes sin respuesta personal', () => {
+  it('los automáticos del flujo no cuentan como respuesta', async () => {
+    const { unansweredLines, formatHistory } = await import('../../src/ai/claude-intents.js');
+    const at = NOW;
+    const lines = [
+      { from: 'clienta' as const, text: 'Quiero coser', at },
+      { from: 'negocio' as const, text: '¡Hola!', at, auto: true },
+      { from: 'clienta' as const, text: '¿moldes a tamaño real?', at },
+      { from: 'negocio' as const, text: 'Moldes para imprimir a tamaño real', at, auto: true },
+    ];
+    expect(unansweredLines(lines).map((l) => l.text)).toEqual(['Quiero coser', '¿moldes a tamaño real?']);
+    expect(unansweredLines([...lines, { from: 'negocio', text: '¡Sí!', at }])).toEqual([]);
+    expect(formatHistory(lines.slice(1, 2))).toBe('Negocio (mensaje automático): ¡Hola!');
+  });
+});

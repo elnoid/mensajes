@@ -841,6 +841,7 @@ export class FlowEngine {
       from: m.direction === 'in' ? 'clienta' : 'negocio',
       text: describeMessage(m),
       at: new Date(m.wa_timestamp),
+      ...(m.sent_by === 'flow' ? { auto: true } : {}),
     }));
   }
 

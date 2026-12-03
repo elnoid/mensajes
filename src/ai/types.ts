@@ -6,7 +6,13 @@
 export type Intent = 'ya_pague' | 'pago_mas_tarde' | 'no_me_interesa' | 'otro';
 
 /** Una línea de la conversación, para dar contexto. */
-export type ChatLine = { from: 'clienta' | 'negocio'; text: string; at: Date };
+export type ChatLine = {
+  from: 'clienta' | 'negocio';
+  text: string;
+  at: Date;
+  /** Mensaje automático del flujo (no es una respuesta personal a lo que preguntó la clienta). */
+  auto?: boolean;
+};
 
 export type IntentInput = {
   connectionId: string;

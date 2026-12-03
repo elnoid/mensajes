@@ -94,6 +94,9 @@ describe('respuestas de la IA', () => {
     expect((respuesta.at.getTime() - t.t0) / S).toBeGreaterThan(20); // después de la urgencia (paso 15)
     expect(t.ai.replies.calls).toHaveLength(1);
     expect(t.ai.replies.calls[0]!.situation).toMatch(/^Ya recibió todo el material/);
+    const hist = t.ai.replies.calls[0]!.history;
+    expect(hist.find((l) => l.text === '¿los moldes vienen en tamaño real?')).toMatchObject({ from: 'clienta' });
+    expect(hist.filter((l) => l.from === 'negocio').every((l) => l.auto)).toBe(true);
   });
 
   it('la respuesta "sí" a "¿Te lo mando?" sigue la secuencia y la IA decide no responder', async () => {
