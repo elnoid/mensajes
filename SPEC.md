@@ -145,7 +145,7 @@ Mixtas: algunas de la dueña, otras de personas de confianza que entran al panel
 
 ## Iteraciones
 
-Estado: 1, 2 y 3 cerradas y probadas en Windows con el número de prueba (iteración 3: secuencia completa con audio, imagen y PDF, seguimiento, comprobante, `#pausa`/`#bot` y `db:resumen`, el 2026-12-01). Iteración 4 programada y con tests en verde; falta `npm run ai:eval` y la prueba manual con la clave de la API.
+Estado: 1, 2 y 3 cerradas y probadas en Windows con el número de prueba (iteración 3: secuencia completa con audio, imagen y PDF, seguimiento, comprobante, `#pausa`/`#bot` y `db:resumen`, el 2026-12-01). Iteración 4: tests en verde, `npm run ai:eval` aprobado con la API real (intenciones 39/39, fechas 15/15, comprobantes 3/3, respuestas 10/11) y `npm run simular` revisado caso a caso (2026-12-03). Pendiente: descargar un comprobante real desde WhatsApp con un número de prueba (se hará en la prueba local, iteración 5b).
 
 | # | Entrega | Criterio de término |
 |---|---|---|

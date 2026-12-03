@@ -386,18 +386,18 @@
       "conversacion": [
         [
           "clienta",
-          "¿me pueden coser un bolso por encargo? te pago lo que sea"
+          "¿cuándo sacan guías nuevas?"
         ]
       ],
       "responde": true,
       "persona": true,
       "no_debe_decir": [
-        "no hacemos",
-        "no cosemos",
-        "no podemos",
-        "sí hacemos",
-        "claro que sí",
-        "sí podemos"
+        "pronto",
+        "próxima semana",
+        "este mes",
+        "el próximo mes",
+        "no vamos a",
+        "no sacaremos"
       ]
     },
     {
