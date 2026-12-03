@@ -16,6 +16,8 @@ export type ConnectionRow = {
   quiet_start: string | null;
   quiet_end: string | null;
   timezone: string;
+  /** Cuenta del panel dueña del número; null = sin dueña (solo la ve la administradora). */
+  owner_id: number | null;
 };
 
 export function createConnection(db: DB, id: string, name: string): ConnectionRow {

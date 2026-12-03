@@ -7,17 +7,21 @@ import {
   createPanelUser,
   findPanelUser,
   setPanelUserPassword,
+  setConnectionOwner,
+  setPanelUserAdmin,
   setPanelUserStatus,
-  setUserConnections,
 } from '../db/repos/panel-users.js';
 import { DisplayNameSchema, hashPassword, PasswordSchema, UsernameSchema } from '../panel/passwords.js';
 
 /**
  * Crea una cuenta del panel ya aprobada (tu primera cuenta) o cambia una clave. Las demás personas
  * piden su cuenta en /registro y tú la apruebas en el panel ("Solicitudes").
- *   npm run panel:usuario -- --usuario anto --nombre "Anto" --todas
- *   npm run panel:usuario -- --usuario leo --nombre "Leo" --conexiones prueba,ventas
+ *   npm run panel:usuario -- --usuario anto --nombre "Anto" --admin
+ *   npm run panel:usuario -- --usuario leo --nombre "Leo" --numeros prueba,ventas
+ *   npm run panel:usuario -- --usuario leo --numeros tienda      (le asigna un número a una cuenta que ya existe)
  *   npm run panel:usuario -- --usuario anto --clave-nueva
+ * --admin: administradora (ve todas las cuentas y números y aprueba solicitudes).
+ * --numeros: la cuenta queda como dueña de esos números (respeta su tope, 5 por defecto).
  * La clave se pide en la consola (no se ve al escribir). Sin consola interactiva se lee de la entrada estándar.
  */
 const out = (line = ''): void => void process.stdout.write(`${line}\n`);
@@ -99,15 +103,16 @@ async function main(): Promise<void> {
     options: {
       usuario: { type: 'string' },
       nombre: { type: 'string' },
-      todas: { type: 'boolean', default: false },
-      conexiones: { type: 'string' },
+      admin: { type: 'boolean', default: false },
+      numeros: { type: 'string' },
       'clave-nueva': { type: 'boolean', default: false },
       desactivar: { type: 'boolean', default: false },
       activar: { type: 'boolean', default: false },
     },
   });
   if (!values.usuario) {
-    out('Uso: npm run panel:usuario -- --usuario <usuario> --nombre "<Nombre>" (--todas | --conexiones a,b)');
+    out('Uso: npm run panel:usuario -- --usuario <usuario> --nombre "<Nombre>" [--admin] [--numeros a,b]');
+    out('     npm run panel:usuario -- --usuario <usuario> --numeros a,b');
     out('     npm run panel:usuario -- --usuario <usuario> --clave-nueva');
     process.exit(1);
   }
@@ -130,22 +135,49 @@ async function main(): Promise<void> {
     return;
   }
 
-  if (existing) throw new Error(`El usuario "${username}" ya existe (usa --clave-nueva para cambiar su clave)`);
-  const connectionIds = (values.conexiones ?? '')
+  const connectionIds = (values.numeros ?? '')
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean)
     .map((s) => ConnectionIdSchema.parse(s));
-  if (!values.todas && connectionIds.length === 0) {
-    throw new Error('indica --todas (ve todas las conexiones y aprueba solicitudes) o --conexiones a,b');
-  }
   const missing = connectionIds.filter((id) => !getConnection(db, id));
-  if (missing.length > 0) throw new Error(`no existe la conexión: ${missing.join(', ')} (arráncala una vez con npm run dev)`);
+  if (missing.length > 0) throw new Error(`no existe el número: ${missing.join(', ')} (arráncalo una vez con npm run dev)`);
+  const taken = connectionIds.filter((id) => {
+    const owner = getConnection(db, id)!.owner_id;
+    return owner !== null && owner !== existing?.id;
+  });
+  if (taken.length > 0) throw new Error(`estos números ya tienen dueña: ${taken.join(', ')} (quítaselos en el panel, en "Cuentas")`);
+
+  const assign = (userId: number): void => {
+    for (const id of connectionIds) {
+      const r = setConnectionOwner(db, id, userId);
+      if (!r.ok && r.reason === 'tope') throw new Error(`la cuenta llegó a su tope (${r.max} números); súbelo en el panel, en "Cuentas"`);
+      if (!r.ok) throw new Error(`no se pudo asignar ${id}`);
+    }
+  };
+
+  if (existing) {
+    if (connectionIds.length === 0 && !values.admin) {
+      throw new Error(`El usuario "${username}" ya existe (usa --clave-nueva para cambiar su clave o --numeros para asignarle números)`);
+    }
+    db.transaction(() => {
+      assign(existing.id);
+      if (values.admin) setPanelUserAdmin(db, existing.id, true);
+    })();
+    out(`✅ "${username}" actualizado${values.admin ? ': ahora es administradora' : ''}${connectionIds.length ? `${values.admin ? ' y' : ':'} dueña de ${connectionIds.join(', ')}` : ''}.`);
+    return;
+  }
+
   const name = DisplayNameSchema.parse(values.nombre ?? username);
   const passwordHash = await hashPassword(await askNewPassword());
-  const user = createPanelUser(db, { username, name, passwordHash, status: 'active', at: new Date() });
-  setUserConnections(db, user.id, { all: values.todas, connectionIds });
-  out(`✅ Usuario "${username}" creado${values.todas ? ' con acceso a todas las conexiones.' : ` con acceso a: ${connectionIds.join(', ')}.`}`);
+  db.transaction(() => {
+    const user = createPanelUser(db, { username, name, passwordHash, status: 'active', admin: values.admin, at: new Date() });
+    assign(user.id);
+  })();
+  const parts = [values.admin ? 'administradora' : 'cuenta normal'];
+  if (connectionIds.length) parts.push(`dueña de ${connectionIds.join(', ')}`);
+  out(`✅ Usuario "${username}" creado (${parts.join(', ')}).`);
+  if (!values.admin && connectionIds.length === 0) out('   Todavía no tiene números: asígnaselos en el panel, en "Cuentas".');
   db.close();
 }
 

@@ -104,7 +104,7 @@ async function main(): Promise<void> {
   if (panel) {
     log.info({ url: `http://${config.panel.host}:${config.panel.port}` }, 'panel web');
     if (countPanelUsers(db, 'active') === 0) {
-      log.warn('el panel no tiene usuarios: crea el tuyo con npm run panel:usuario -- --usuario <usuario> --nombre "<Nombre>" --todas');
+      log.warn('el panel no tiene usuarios: crea el tuyo con npm run panel:usuario -- --usuario <usuario> --nombre "<Nombre>" --admin');
     }
   }
 

@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { createConnection } from '../../src/db/repos/connections.js';
 import type { DB } from '../../src/db/database.js';
-import { createPanelUser, setUserConnections } from '../../src/db/repos/panel-users.js';
+import { createPanelUser, setConnectionOwner } from '../../src/db/repos/panel-users.js';
 import { hashPassword } from '../../src/panel/passwords.js';
 import { buildPanel } from '../../src/panel/server.js';
 import { liveFromManager } from '../../src/panel/start.js';
@@ -16,14 +16,27 @@ export function claveHash(): Promise<string> {
   return hashCache;
 }
 
+/** Crea una cuenta: administradora por defecto; con `conns` es una cuenta normal dueña de esos números. */
 export async function addUser(
   db: DB,
   username: string,
-  access: { all?: boolean; conns?: string[] } = { all: true },
+  access: { admin?: boolean; conns?: string[] } = { admin: true },
   status: 'active' | 'pending' = 'active',
 ) {
-  const u = createPanelUser(db, { username, name: username.toUpperCase(), passwordHash: await claveHash(), status, at: new Date() });
-  if (status === 'active') setUserConnections(db, u.id, { all: access.all ?? false, connectionIds: access.conns ?? [] });
+  const u = createPanelUser(db, {
+    username,
+    name: username.toUpperCase(),
+    passwordHash: await claveHash(),
+    status,
+    admin: access.admin ?? false,
+    at: new Date(),
+  });
+  if (status === 'active') {
+    for (const id of access.conns ?? []) {
+      const r = setConnectionOwner(db, id, u.id);
+      if (!r.ok) throw new Error(`no se pudo asignar ${id}: ${r.reason}`);
+    }
+  }
   return u;
 }
 

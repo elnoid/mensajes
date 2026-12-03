@@ -46,7 +46,7 @@ function loginForm(error: string | null, username: string, next: string) {
         <label>Clave <input name="clave" type="password" autocomplete="current-password" required></label>
         <button class="primario ancho-completo">Entrar</button>
       </form>
-      <p class="acceso-pie">¿No tienes cuenta? <a href="/registro">Pide una</a>: la dueña del panel tiene que aprobarla.</p>
+      <p class="acceso-pie">¿No tienes cuenta? <a href="/registro">Pide una</a>: la administradora del panel tiene que aprobarla.</p>
     </section>
   </div>`;
 }
@@ -58,7 +58,7 @@ function signupForm(errors: string[], values: { nombre: string; usuario: string;
       <h1>Pedir una cuenta</h1>
       <ol class="pasos-solicitud">
         <li><span>1</span>Envías esta solicitud.</li>
-        <li><span>2</span>La dueña del panel la aprueba y elige qué conexiones puedes ver.</li>
+        <li><span>2</span>La administradora del panel la aprueba y te asigna tus números de WhatsApp.</li>
         <li><span>3</span>Entras con tu usuario y clave.</li>
       </ol>
       ${errors.length
@@ -76,7 +76,7 @@ function signupForm(errors: string[], values: { nombre: string; usuario: string;
           <label>Repite la clave <input name="clave2" type="password" required minlength="${MIN_PASSWORD}" autocomplete="new-password"></label>
         </div>
         <label><span>¿Quién eres? <span class="opcional">opcional</span></span><textarea name="nota" maxlength="300" rows="2"
-          placeholder="Para que la dueña sepa que eres tú">${values.nota}</textarea></label>
+          placeholder="Para que la administradora sepa que eres tú">${values.nota}</textarea></label>
         <button class="primario ancho-completo">Enviar solicitud</button>
       </form>
       <p class="acceso-pie">¿Ya tienes cuenta? <a href="/login">Entrar</a></p>
@@ -148,7 +148,7 @@ export function authRoutes(app: FastifyInstance, ctx: PanelContext): void {
       return show(['Se enviaron demasiadas solicitudes desde esta conexión. Intenta en una hora.'], 429);
     }
     if (countPanelUsers(db, 'pending') >= SIGNUP_MAX_PENDING) {
-      return show(['Ahora no se reciben solicitudes. Avísale directamente a la dueña del panel.'], 429);
+      return show(['Ahora no se reciben solicitudes. Avísale directamente a la administradora del panel.'], 429);
     }
     const errors: string[] = [];
     const name = DisplayNameSchema.safeParse(values.nombre);

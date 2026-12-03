@@ -37,12 +37,12 @@ Sin teléfono: `npm run simular` recorre los casos a–i con la IA real sobre un
 5. `npm run db:resumen`: se ven el costo de la IA y los comprobantes.
 
 ## Panel web (iteración 5)
-Sin teléfono: `npm run panel:demo` abre el panel en http://127.0.0.1:3000 con datos inventados (usuario `demo`, clave `demo-panel-2026`).
+Sin teléfono: `npm run panel:demo` abre el panel en http://127.0.0.1:3000 con datos inventados (`demo` = administradora, `vale` = cuenta normal; clave `demo-panel-2026`).
 
 Con el bot real:
-1. Crear tu cuenta (una vez): `npm run panel:usuario -- --usuario anto --nombre "Anto" --todas`.
+1. Crear tu cuenta (una vez): `npm run panel:usuario -- --usuario anto --nombre "Anto" --admin` (administradora: ve todas las cuentas y números).
 2. `npm run dev` y abrir http://127.0.0.1:3000.
-3. Otras personas piden su cuenta en http://127.0.0.1:3000/registro y tú la apruebas en «Cuentas».
+3. Otras personas piden su cuenta en http://127.0.0.1:3000/registro; tú la apruebas en «Cuentas» y le asignas sus números (hasta 5 por cuenta).
 
 Tests: `npm run check` (incluye las rutas del panel) y `npm run e2e` (Playwright; en Windows, la primera vez: `npx playwright install chromium`).
 

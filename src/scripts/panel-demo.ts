@@ -14,7 +14,7 @@ import { openDatabase } from '../db/database.js';
 import { setPause } from '../db/repos/chat-state.js';
 import { createConnection } from '../db/repos/connections.js';
 import { findContactByPhone } from '../db/repos/contacts.js';
-import { createPanelUser, setUserConnections } from '../db/repos/panel-users.js';
+import { createPanelUser, setConnectionOwner } from '../db/repos/panel-users.js';
 import { addTag } from '../db/repos/tags.js';
 import { loadConnectionSetup, parseFlowFile } from '../flows/loader.js';
 import { mediaFiles } from '../flows/schema.js';
@@ -27,7 +27,7 @@ import { FakeAdapter } from '../whatsapp/fake/fake-adapter.js';
  * Panel con datos de demostración: corre el bot real (flujo de costura, sin IA) sobre un WhatsApp
  * simulado, con clientas inventadas de los últimos 10 días. Base en memoria y carpeta temporal:
  * no toca data/app.db, no conecta teléfonos y nada se envía a WhatsApp.
- *   npm run panel:demo                  → http://127.0.0.1:3000 (usuario demo)
+ *   npm run panel:demo                  → http://127.0.0.1:3000 (usuario demo = administradora; vale = cuenta normal)
  *   npm run panel:demo -- --puerto 3001
  */
 const out = (line = ''): void => void process.stdout.write(`${line}\n`);
@@ -40,6 +40,7 @@ const MIN = 60 * S;
 const H = 60 * MIN;
 const DEMO_USER = 'demo';
 const DEMO_PASSWORD = 'demo-panel-2026';
+const NORMAL_USER = 'vale';
 
 /** Reloj simulado mientras se arma la historia; después sigue la hora real. */
 class DemoClock implements Clock {
@@ -317,9 +318,14 @@ const fakeQr = () => prueba.simulateQr(`DEMO-NO-ES-UN-QR-REAL-${Date.now()}`);
 await fakeQr();
 const qrTimer = setInterval(() => void fakeQr(), 20_000);
 
-// Cuentas: la tuya de demostración (ve todo) y una solicitud pendiente
-const demo = createPanelUser(db, { username: DEMO_USER, name: 'Demo', passwordHash: await hashPassword(DEMO_PASSWORD), status: 'active', at: clock.now() });
-setUserConnections(db, demo.id, { all: true, connectionIds: [] });
+// Cuentas: la tuya de demostración (administradora, dueña de Costura), una cuenta normal y una solicitud pendiente
+const demoHash = await hashPassword(DEMO_PASSWORD);
+const demo = createPanelUser(db, { username: DEMO_USER, name: 'Demo', passwordHash: demoHash, status: 'active', admin: true, at: clock.now() });
+setConnectionOwner(db, CONN, demo.id);
+// Una cuenta normal con su número (para ver el panel como lo ve ella) y un número sin dueña por asignar
+const vale = createPanelUser(db, { username: NORMAL_USER, name: 'Vale', passwordHash: demoHash, status: 'active', at: clock.now() });
+setConnectionOwner(db, 'prueba', vale.id);
+createConnection(db, 'tienda', 'Tienda (demo)');
 createPanelUser(db, {
   username: 'leo',
   name: 'Leo',
@@ -342,7 +348,8 @@ const app = await startPanel({
 
 out('');
 out(`✅ Panel de demostración en http://${config.panel.host}:${port}`);
-out(`   Usuario: ${DEMO_USER}   Clave: ${DEMO_PASSWORD}`);
+out(`   Administradora: usuario ${DEMO_USER}   clave ${DEMO_PASSWORD}`);
+out(`   Cuenta normal:  usuario ${NORMAL_USER}   clave ${DEMO_PASSWORD} (ve solo su número)`);
 out('   Datos inventados (nada llega a WhatsApp). Ctrl+C para cerrar; al cerrar se borra todo.');
 
 const shutdown = async (): Promise<void> => {

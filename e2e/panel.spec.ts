@@ -16,7 +16,9 @@ test('login: clave incorrecta y luego correcta', async ({ page }) => {
   await login(page, USER, 'clave-equivocada');
   await expect(page.getByRole('alert')).toContainText('Usuario o clave incorrectos');
   await login(page);
-  await expect(page.getByRole('heading', { name: 'Conexiones' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Números', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Tus números/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Sin dueña/ })).toBeVisible();
   await expect(page.getByText('Datos de demostración')).toBeVisible();
 });
 
@@ -136,7 +138,7 @@ test('flujos: agregar un mensaje y crear un flujo nuevo', async ({ page }) => {
   await expect(page.locator('.encabezado')).toContainText('Apagado');
 });
 
-test('pedir una cuenta: queda pendiente hasta que la dueña la aprueba', async ({ page, browser }) => {
+test('pedir una cuenta: queda pendiente, se aprueba y la administradora le asigna un número', async ({ page, browser }) => {
   await page.goto('/registro');
   await page.getByLabel('Tu nombre').fill('Marta');
   await page.getByLabel('Usuario').fill('marta');
@@ -149,28 +151,48 @@ test('pedir una cuenta: queda pendiente hasta que la dueña la aprueba', async (
 
   const owner = await browser.newPage();
   await login(owner);
-  await owner.getByRole('link', { name: /Cuentas/ }).click();
+  await owner.getByRole('link', { name: /Cuentas/ }).first().click();
   const solicitud = owner.locator('article.solicitud', { hasText: 'Marta' });
-  await solicitud.getByLabel('Prueba (demo)').check();
   await solicitud.getByRole('button', { name: 'Aprobar' }).click();
   await expect(owner.getByRole('status')).toContainText('Cuenta aprobada');
 
   await login(page, 'marta', 'clave-de-marta-1');
-  await expect(page).toHaveURL(/\/c\/prueba$/);
-  const blocked = await page.goto('/c/costura/chats');
-  expect(blocked?.status()).toBe(404);
+  await expect(page.getByRole('heading', { name: 'Todavía no tienes números' })).toBeVisible();
+  expect((await page.goto('/c/costura/chats'))?.status()).toBe(404);
 
-  // La dueña le cambia el acceso y después se lo quita
-  const cuenta = owner.locator('li.cuenta', { hasText: 'Marta' });
-  await expect(cuenta).toContainText('Prueba (demo)');
-  await cuenta.getByText('Cambiar').click();
-  await cuenta.getByLabel('Costura (demo)').check();
-  await cuenta.getByRole('button', { name: 'Guardar acceso' }).click();
-  await expect(owner.getByRole('status')).toContainText('Acceso actualizado');
-  await expect(owner.locator('li.cuenta', { hasText: 'Marta' })).toContainText('Costura (demo)');
-  await owner.locator('li.cuenta', { hasText: 'Marta' }).getByText('Cambiar').click();
-  await owner.getByRole('button', { name: 'Quitar acceso al panel' }).click();
-  await expect(owner.locator('li.cuenta', { hasText: 'Marta' })).toContainText('sin acceso');
-  await page.goto('/c/prueba');
+  // La administradora le asigna el número sin dueña, le cambia el tope y después le quita el acceso
+  const cuenta = () => owner.locator('li.cuenta', { hasText: 'Marta' });
+  await expect(cuenta()).toContainText('0 de 5 números');
+  await cuenta().getByText('Cambiar').click();
+  await cuenta().getByLabel('Número para Marta').selectOption({ label: 'Tienda (demo)' });
+  await cuenta().getByRole('button', { name: 'Asignar' }).click();
+  await expect(owner.getByRole('status')).toContainText('Número asignado');
+  await expect(cuenta()).toContainText('1 de 5 números');
+  await expect(cuenta()).toContainText('Tienda (demo)');
+  await expect(owner.getByRole('heading', { name: /Números sin dueña/ })).toHaveCount(0);
+
+  await page.goto('/');
+  await expect(page).toHaveURL(/\/c\/tienda$/);
+
+  await cuenta().getByText('Cambiar').click();
+  await cuenta().getByLabel('Tope de números de Marta').fill('1');
+  await cuenta().getByRole('button', { name: 'Guardar tope' }).click();
+  await expect(owner.getByRole('status')).toContainText('Tope de números actualizado');
+  await expect(cuenta()).toContainText('1 de 1 número');
+
+  await cuenta().getByText('Cambiar').click();
+  await cuenta().getByRole('button', { name: 'Quitar acceso al panel' }).click();
+  await expect(cuenta()).toContainText('sin acceso');
+  await page.goto('/c/tienda');
   await expect(page).toHaveURL(/\/login/);
+});
+
+test('una cuenta normal ve solo su número y no administra cuentas', async ({ page }) => {
+  await login(page, 'vale');
+  await expect(page).toHaveURL(/\/c\/prueba$/);
+  await expect(page.getByRole('link', { name: /Cuentas/ })).toHaveCount(0);
+  await page.locator('summary[aria-label="Cambiar de conexión"]').click();
+  await expect(page.locator('.selector-lista')).not.toContainText('Costura');
+  expect((await page.goto('/c/costura'))?.status()).toBe(404);
+  expect((await page.goto('/cuentas'))?.status()).toBe(404);
 });

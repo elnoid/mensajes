@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { listPanelAudit } from '../../src/db/repos/panel-auth.js';
+import { getConnection } from '../../src/db/repos/connections.js';
 import { findPanelUser } from '../../src/db/repos/panel-users.js';
 import { addUser, Browser, CLAVE, panelWithBot } from './helpers.js';
 
@@ -99,7 +100,7 @@ describe('panel: login y sesión', () => {
 });
 
 describe('panel: cuentas con aprobación', () => {
-  it('una solicitud queda pendiente, no puede entrar, y al aprobarla ve solo sus conexiones', async () => {
+  it('una solicitud queda pendiente, no puede entrar, y al aprobarla ve solo los números que le asignan', async () => {
     env = await panelWithBot();
     const owner = await addUser(env.db, 'anto');
     const visitante = new Browser(env.app);
@@ -118,14 +119,19 @@ describe('panel: cuentas con aprobación', () => {
     expect(page.body).toContain('Soy Leo');
     expect(page.body).toContain('class="contador">1<');
     const leo = findPanelUser(env.db, 'leo')!;
-    const noConn = await anto.post(`/cuentas/${leo.id}/aprobar`, {});
-    expect(noConn.statusCode).toBe(400);
-    const approved = await anto.post(`/cuentas/${leo.id}/aprobar`, { conexion: 'otra' });
-    expect(approved.headers.location).toBe('/cuentas?aviso=aprobada');
-    expect(findPanelUser(env.db, 'leo')).toMatchObject({ status: 'active', approved_by: owner.id });
+    const approved = await anto.post(`/cuentas/${leo.id}/aprobar`, {});
+    expect(approved.headers.location).toBe(`/cuentas?aviso=aprobada#cuenta-${leo.id}`);
+    expect(findPanelUser(env.db, 'leo')).toMatchObject({ status: 'active', approved_by: owner.id, is_admin: 0 });
 
     const entra = await visitante.login('leo', 'clave-de-leo-123');
     expect(entra.statusCode).toBe(303);
+    const empty = await visitante.get('/');
+    expect(empty.statusCode).toBe(200);
+    expect(empty.body).toContain('Todavía no tienes números');
+    expect((await visitante.get('/c/otra')).statusCode).toBe(404);
+
+    const assigned = await anto.post('/cuentas/numero/otra/asignar', { cuenta: String(leo.id) });
+    expect(assigned.headers.location).toBe(`/cuentas?aviso=numero_asignado#cuenta-${leo.id}`);
     expect((await visitante.get('/')).headers.location).toBe('/c/otra');
     expect((await visitante.get('/c/otra')).statusCode).toBe(200);
     expect((await visitante.get('/c/ventas')).statusCode).toBe(404);
@@ -169,13 +175,100 @@ describe('panel: cuentas con aprobación', () => {
     expect(limit.statusCode).toBe(429);
   });
 
-  it('solo quien ve todas las conexiones administra cuentas', async () => {
+  it('solo la administradora administra cuentas y números', async () => {
     env = await panelWithBot();
-    await addUser(env.db, 'leo', { conns: ['ventas'] });
+    const leo = await addUser(env.db, 'leo', { conns: ['ventas'] });
     const x = await addUser(env.db, 'x', {}, 'pending');
     const b = new Browser(env.app);
     await b.login('leo');
-    expect((await b.post(`/cuentas/${x.id}/aprobar`, { todas: '1' })).statusCode).toBe(404);
+    expect((await b.get('/cuentas')).statusCode).toBe(404);
+    expect((await b.post(`/cuentas/${x.id}/aprobar`)).statusCode).toBe(404);
+    expect((await b.post(`/cuentas/numero/otra/asignar`, { cuenta: String(leo.id) })).statusCode).toBe(404);
+    expect((await b.post(`/cuentas/${leo.id}/tope`, { tope: '9' })).statusCode).toBe(404);
+    expect((await b.post(`/cuentas/${leo.id}/hacer-admin`)).statusCode).toBe(404);
     expect(findPanelUser(env.db, 'x')!.status).toBe('pending');
+    expect(findPanelUser(env.db, 'leo')).toMatchObject({ is_admin: 0, max_connections: 5 });
+    expect(getConnection(env.db, 'otra')!.owner_id).toBeNull();
+  });
+});
+
+describe('panel: números de cada cuenta', () => {
+  it('asignar y quitar números respeta el tope; la cuenta ve solo los suyos', async () => {
+    env = await panelWithBot(['ventas', 'otra', 'tercera']);
+    await addUser(env.db, 'anto');
+    const leo = await addUser(env.db, 'leo', { conns: ['ventas'] });
+    const anto = new Browser(env.app);
+    await anto.login('anto');
+
+    const page = await anto.get('/cuentas');
+    expect(page.body).toContain('1 de 5 números');
+    expect(page.body).toContain('Números sin dueña');
+    expect(page.body).toContain('action="/cuentas/numero/otra/asignar"');
+
+    expect((await anto.post(`/cuentas/${leo.id}/tope`, { tope: '0' })).statusCode).toBe(400);
+    expect((await anto.post(`/cuentas/${leo.id}/tope`, { tope: 'muchos' })).statusCode).toBe(400);
+    expect((await anto.post(`/cuentas/${leo.id}/tope`, { tope: '2' })).headers.location).toBe(`/cuentas?aviso=tope#cuenta-${leo.id}`);
+    expect((await anto.post(`/cuentas/${leo.id}/asignar`, { numero: 'otra' })).statusCode).toBe(303);
+    const full = await anto.post(`/cuentas/${leo.id}/asignar`, { numero: 'tercera' });
+    expect(full.statusCode).toBe(400);
+    expect(full.body).toContain('ya tiene 2 de 2 números');
+    expect((await anto.get('/cuentas')).body).toContain('Llegó a su tope');
+
+    const leoB = new Browser(env.app);
+    await leoB.login('leo');
+    const home = await leoB.get('/');
+    expect(home.body).toContain('Mis números');
+    expect(home.body).toContain('2 de 2 números');
+    expect(home.body).toContain('href="/c/otra"');
+    expect(home.body).not.toContain('href="/c/tercera"');
+    expect((await leoB.get('/c/tercera')).statusCode).toBe(404);
+
+    // Un número con dueña no se le pasa a otra cuenta sin quitárselo antes
+    const vale = await addUser(env.db, 'vale', { conns: [] });
+    expect((await anto.post('/cuentas/numero/otra/asignar', { cuenta: String(vale.id) })).statusCode).toBe(400);
+    expect((await anto.post('/cuentas/numero/otra/quitar')).headers.location).toBe(`/cuentas?aviso=numero_quitado#cuenta-${leo.id}`);
+    expect(getConnection(env.db, 'otra')!.owner_id).toBeNull();
+    expect((await leoB.get('/c/otra')).statusCode).toBe(404);
+    expect((await anto.post('/cuentas/numero/otra/asignar', { cuenta: String(vale.id) })).statusCode).toBe(303);
+    expect(getConnection(env.db, 'otra')!.owner_id).toBe(vale.id);
+    expect(listPanelAudit(env.db).map((a) => a.action)).toEqual(
+      expect.arrayContaining(['cambiar_tope', 'asignar_numero', 'quitar_numero']),
+    );
+  });
+
+  it('hacer y quitar administradora; nadie se cambia el rol a sí misma', async () => {
+    env = await panelWithBot();
+    const anto = await addUser(env.db, 'anto');
+    const leo = await addUser(env.db, 'leo', { conns: ['ventas'] });
+    const a = new Browser(env.app);
+    await a.login('anto');
+    await a.post(`/cuentas/${leo.id}/hacer-admin`);
+    expect(findPanelUser(env.db, 'leo')!.is_admin).toBe(1);
+    const l = new Browser(env.app);
+    await l.login('leo');
+    expect((await l.get('/c/otra')).statusCode).toBe(200);
+    expect((await l.get('/cuentas')).statusCode).toBe(200);
+    await a.post(`/cuentas/${leo.id}/quitar-admin`);
+    expect((await l.get('/c/otra')).statusCode).toBe(404);
+    expect((await l.get('/c/ventas')).statusCode).toBe(200);
+
+    await a.post(`/cuentas/${anto.id}/quitar-admin`);
+    expect(findPanelUser(env.db, 'anto')!.is_admin).toBe(1);
+  });
+
+  it('la administradora ve los números agrupados por cuenta y los sin dueña', async () => {
+    env = await panelWithBot(['ventas', 'otra', 'tercera']);
+    await addUser(env.db, 'anto', { admin: true, conns: ['ventas'] });
+    await addUser(env.db, 'leo', { conns: ['otra'] });
+    const a = new Browser(env.app);
+    await a.login('anto');
+    const home = await a.get('/');
+    expect(home.statusCode).toBe(200);
+    const body = home.body;
+    const order = ['Tus números', 'LEO', 'Sin dueña'].map((t) => body.indexOf(t));
+    expect(order.every((i) => i > 0)).toBe(true);
+    expect(order).toEqual([...order].sort((x, y) => x - y));
+    expect(body.indexOf('href="/c/tercera"')).toBeGreaterThan(body.indexOf('Sin dueña'));
+    expect(body.indexOf('href="/c/otra"')).toBeGreaterThan(body.indexOf('LEO'));
   });
 });

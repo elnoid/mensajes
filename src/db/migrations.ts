@@ -273,4 +273,23 @@ export const migrations: string[] = [
   ALTER TABLE flows ADD COLUMN source TEXT NOT NULL DEFAULT 'archivo' CHECK (source IN ('archivo', 'panel'));
   ALTER TABLE flows ADD COLUMN created_by INTEGER REFERENCES panel_users(id);
   `,
+  // 5: cada cuenta es dueña de sus números (máx. 5 por defecto) y rol administradora (antes "todas las conexiones").
+  // Un número que veía una sola cuenta normal pasa a ser suyo; el resto queda sin dueña (solo lo ve la administradora).
+  `
+  ALTER TABLE panel_users RENAME COLUMN all_connections TO is_admin;
+  ALTER TABLE panel_users ADD COLUMN max_connections INTEGER NOT NULL DEFAULT 5;
+  ALTER TABLE connections ADD COLUMN owner_id INTEGER REFERENCES panel_users(id) ON DELETE SET NULL;
+
+  UPDATE connections SET owner_id = (
+    SELECT MIN(uc.user_id) FROM user_connections uc JOIN panel_users u ON u.id = uc.user_id
+    WHERE uc.connection_id = connections.id AND u.is_admin = 0
+  )
+  WHERE (
+    SELECT COUNT(*) FROM user_connections uc JOIN panel_users u ON u.id = uc.user_id
+    WHERE uc.connection_id = connections.id AND u.is_admin = 0
+  ) = 1;
+
+  DROP TABLE user_connections;
+  CREATE INDEX connections_owner ON connections(owner_id);
+  `,
 ];

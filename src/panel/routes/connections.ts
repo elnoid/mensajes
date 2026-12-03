@@ -2,14 +2,16 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import QRCode from 'qrcode';
 import { localDayAt, localParts } from '../../core/time.js';
 import { aiCostSince } from '../../db/repos/ai-calls.js';
-import { getConnection } from '../../db/repos/connections.js';
-import { userConnectionIds } from '../../db/repos/panel-users.js';
+import { type ConnectionRow, getConnection } from '../../db/repos/connections.js';
+import { isAdmin, listPanelUsers, userConnectionIds } from '../../db/repos/panel-users.js';
 import { BoardDescriber } from '../board.js';
-import { chatCard } from '../cards.js';
+import { avatar, chatCard } from '../cards.js';
 import { columnChart } from '../charts.js';
 import { type PanelContext, query } from '../context.js';
 import { dayKey, fmtDay, fmtShort, html, raw } from '../html.js';
+import { icon } from '../icons.js';
 import { connectionMark, statusBadge } from '../layout.js';
+import { usageText } from './accounts.js';
 import { activityByDay, connectionSummary, listBoard } from '../queries.js';
 import { errorPage } from '../server.js';
 
@@ -54,33 +56,73 @@ export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void 
   const { db } = ctx;
 
   app.get('/', (req, reply) => {
-    const ids = userConnectionIds(db, req.user!);
-    if (ids.length === 1) return reply.redirect(`/c/${ids[0]}`, 303);
+    const user = req.user!;
+    const admin = isAdmin(user);
+    const ids = userConnectionIds(db, user);
+    if (ids.length === 1 && !admin) return reply.redirect(`/c/${ids[0]}`, 303);
     const now = ctx.now();
+    const conns = ids.map((id) => getConnection(db, id)!);
+
+    const card = (c: ConnectionRow) => {
+      const s = connectionSummary(db, c.id, now, localDayAt(now, 0, 0, 0, c.timezone));
+      const { counts } = listBoard(db, c.id, {}, now, { perLane: 0 });
+      return html`<a class="tarjeta conexion" href="/c/${c.id}">
+        <span class="conexion-cabeza">${connectionMark(c, 'grande')}
+          <span><strong>${c.name}</strong>${statusBadge(ctx.connectionStatus(c.id))}</span></span>
+        <span class="conexion-datos">
+          <span><strong>${s.startedToday}</strong> ${s.startedToday === 1 ? 'persona escribió' : 'personas escribieron'} hoy</span>
+          <span><strong>${s.activeRuns}</strong> en el flujo</span>
+          <span><strong>${s.paid7d}</strong> ${s.paid7d === 1 ? 'aporte' : 'aportes'} en 7 días</span>
+        </span>
+        ${counts.atencion
+          ? html`<span class="etiqueta etiqueta-alerta">${counts.atencion} ${counts.atencion === 1 ? 'necesita' : 'necesitan'} atención</span>`
+          : ''}
+      </a>`;
+    };
+    const grid = (list: ConnectionRow[]) => html`<div class="grilla">${list.map(card)}</div>`;
+
+    if (!admin) {
+      return ctx.render(req, reply, {
+        title: 'Mis números',
+        body: html`<div class="encabezado"><h1>Mis números</h1>
+            <span class="sutil">${usageText(ids.length, user.max_connections)}</span></div>
+          ${ids.length === 0
+            ? html`<section class="tarjeta vacio-grande">
+                <h2>Todavía no tienes números</h2>
+                <p class="ayuda">La administradora del panel te asigna tus números de WhatsApp. Cuando lo haga, aparecerán aquí.</p>
+              </section>`
+            : grid(conns)}`,
+      });
+    }
+
+    // Administradora: sus números primero, luego los de cada cuenta y al final los sin dueña.
+    const owners = listPanelUsers(db).filter((u) => u.status !== 'pending');
+    const groups = [user, ...owners.filter((u) => u.id !== user.id)]
+      .map((u) => ({ u, list: conns.filter((c) => c.owner_id === u.id) }))
+      .filter((g) => g.u.id === user.id || g.list.length > 0);
+    const unowned = conns.filter((c) => c.owner_id === null);
     return ctx.render(req, reply, {
-      title: 'Conexiones',
-      body: html`<div class="encabezado"><h1>Conexiones</h1></div>
-        ${ids.length === 0
-          ? html`<p class="tarjeta vacio">Todavía no tienes conexiones asignadas. Pídele a la dueña del panel que te dé acceso.</p>`
-          : html`<div class="grilla">
-              ${ids.map((id) => {
-                const c = getConnection(db, id)!;
-                const s = connectionSummary(db, id, now, localDayAt(now, 0, 0, 0, c.timezone));
-                const { counts } = listBoard(db, id, {}, now, { perLane: 0 });
-                return html`<a class="tarjeta conexion" href="/c/${id}">
-                  <span class="conexion-cabeza">${connectionMark({ id, name: c.name }, 'grande')}
-                    <span><strong>${c.name}</strong>${statusBadge(ctx.connectionStatus(id))}</span></span>
-                  <span class="conexion-datos">
-                    <span><strong>${s.startedToday}</strong> ${s.startedToday === 1 ? 'persona escribió' : 'personas escribieron'} hoy</span>
-                    <span><strong>${s.activeRuns}</strong> en el flujo</span>
-                    <span><strong>${s.paid7d}</strong> ${s.paid7d === 1 ? 'aporte' : 'aportes'} en 7 días</span>
-                  </span>
-                  ${counts.atencion
-                    ? html`<span class="etiqueta etiqueta-alerta">${counts.atencion} ${counts.atencion === 1 ? 'necesita' : 'necesitan'} atención</span>`
-                    : ''}
-                </a>`;
-              })}
-            </div>`}`,
+      title: 'Números',
+      body: html`<div class="encabezado"><h1>Números</h1>
+          <span class="sutil">${ids.length} ${ids.length === 1 ? 'número' : 'números'} en el panel</span>
+          <div class="acciones"><a class="boton" href="/cuentas">${icon('cuentas')} Administrar cuentas</a></div></div>
+        ${groups.map(
+          (g) => html`<section class="grupo-numeros" aria-labelledby="grupo-${g.u.id}">
+            <h2 id="grupo-${g.u.id}" class="grupo-titulo">${avatar(g.u.name, `u${g.u.id}`)}
+              <span>${g.u.id === user.id ? 'Tus números' : g.u.name}${g.u.status === 'disabled'
+                ? html` <span class="etiqueta etiqueta-gris">sin acceso</span>`
+                : ''}</span>
+              <span class="uso">${usageText(g.list.length, g.u.max_connections)}</span></h2>
+            ${g.list.length === 0 ? html`<p class="vacio">No tienes números propios.</p>` : grid(g.list)}
+          </section>`,
+        )}
+        ${unowned.length === 0
+          ? ''
+          : html`<section class="grupo-numeros" aria-labelledby="grupo-sin-duena">
+              <h2 id="grupo-sin-duena" class="grupo-titulo"><span class="avatar-vacio" aria-hidden="true">?</span>
+                <span>Sin dueña</span><a class="uso" href="/cuentas#sin-duena">Asignar a una cuenta</a></h2>
+              ${grid(unowned)}
+            </section>`}`,
     });
   });
 

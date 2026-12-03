@@ -9,7 +9,7 @@ Plataforma propia (uso personal y de personas de confianza) conectada a WhatsApp
 
 ## Fuera de alcance
 
-API oficial de WhatsApp, permisos por rol, venta del servicio a terceros, más de 3 o 4 conexiones, responder chats desde el panel (v1).
+API oficial de WhatsApp, permisos por rol más allá de administradora/cuenta, venta del servicio a terceros, más de 3 o 4 conexiones, responder chats desde el panel (v1).
 
 ## Decisiones
 
@@ -112,14 +112,16 @@ Al chat "Yo" de cada conexión (comprobante por revisar, errores). Si la conexi�
 - Fastify + htmx (servido localmente, sin CDN), en el mismo proceso que el bot (`npm run dev` lo abre en `http://127.0.0.1:3000`; `PANEL_PUERTO=0` lo desactiva). Escucha solo en 127.0.0.1; en el servidor, Caddy pone el HTTPS (`PANEL_HTTPS=1`: cookie `__Host-sid` con `Secure`).
 - Login con contraseña (argon2id) y cookie de sesión (`HttpOnly`, `SameSite=Lax`, 7 días). En la base solo se guarda el hash del token. Token CSRF por sesión en todo POST y rechazo de POST de otro origen. CSP sin scripts en línea, `X-Frame-Options: DENY`, `no-store`.
 - Mismo mensaje para usuario inexistente o clave mala (y mismo tiempo de respuesta). 5 fallos en 15 min (por IP o usuario) bloquean 15 min.
-- **Cuentas con aprobación** (pedido del 2026-12-03): nadie entra sin aprobación. `/registro` solo crea una solicitud pendiente (máx. 3 por IP por hora y 10 pendientes); la dueña la aprueba en «Cuentas» eligiendo conexiones, o la rechaza (se borra). También puede cambiar el acceso o quitarlo (cierra sus sesiones). La primera cuenta se crea por consola: `npm run panel:usuario -- --usuario <u> --nombre "<N>" --todas`.
-- Usuarios sin roles; cada usuario ve solo sus conexiones (`user_connections`). `all_connections = 1` (la dueña) ve todas, también las futuras, y es quien aprueba cuentas. Una conexión ajena responde 404.
+- **Cuentas con aprobación** (pedido del 2026-12-03): nadie entra sin aprobación. `/registro` solo crea una solicitud pendiente (máx. 3 por IP por hora y 10 pendientes); la administradora la aprueba en «Cuentas» (sin elegir números) o la rechaza (se borra). La primera cuenta se crea por consola: `npm run panel:usuario -- --usuario <u> --nombre "<N>" --admin`.
+- **Cuentas dueñas de sus números** (iteración 5d, paso 1): cada número (`connections.owner_id`) tiene una cuenta dueña, hasta su tope (`panel_users.max_connections`, 5 por defecto, entre 0 y 50; no se puede bajar por debajo de los que ya tiene). Una cuenta ve solo sus números; un número ajeno responde 404. Sin dueña = solo lo ve la administradora (así quedan los creados por terminal hasta asignarlos).
+- **Administradora** (`panel_users.is_admin`): ve todas las cuentas y todos los números (también los futuros), aprueba solicitudes y en «Cuentas» asigna números sin dueña, quita números (quedan sin dueña), cambia topes, hace o quita administradora y quita o devuelve el acceso (cierra sus sesiones). No puede cambiarse el rol ni quitarse el acceso a sí misma. Para pasar un número de una cuenta a otra, primero se le quita. El inicio de la administradora muestra los números agrupados por cuenta («Tus números», cada cuenta y «Sin dueña»); el de una cuenta, «Mis números» con su uso («2 de 5»).
+- Migración 5: `all_connections` pasó a `is_admin`; el número que veía una sola cuenta normal en `user_connections` quedó como suyo y el resto sin dueña; `user_connections` se eliminó.
 - Funciones: elegir conexión; estado en vivo y QR (se actualiza cada 3 s; el QR vive solo en memoria); chats con búsqueda y filtros (estado, etiqueta, paso actual); conversación con remitente (clienta, flujo, IA, teléfono), paso, próximos envíos y comprobantes; pausar (duración de la conexión, 1 h o 7 días) y reactivar el bot por chat; agregar y quitar etiquetas; exportar CSV (UTF-8 con BOM y `;` para Excel, una fila por mensaje) o JSON (por chat) respetando los filtros; embudo por paso (por período y versión) con estado actual, motivos de cierre, intenciones, comprobantes y etiquetas.
 - Edición de flujos: modo guiado (disparadores, textos, pausas y esperas) o avanzado (JSON completo, para cambiar la estructura). Se valida con el mismo `FlowSchema` y las mismas revisiones del arranque (archivos de media, variables, "COMPLETAR"); se muestra la diferencia campo por campo y avisos (p. ej. un texto que dejó de usar `{{banco}}`) antes de guardar. Guardar crea una versión nueva (`source = panel`) y el motor la usa sin reiniciar; las ejecuciones en curso siguen con su versión. Cualquier versión se puede reactivar (volver atrás) o descargar en JSON. Si otra versión se activó mientras se editaba, no se guarda.
 - Archivo frente a panel al arrancar: si `flows/<nombre>.json` cambió desde la última importación, se importa como versión nueva (y el log avisa si reemplaza una edición del panel); si no cambió, se mantiene la versión activa aunque venga del panel.
 - Cada acción del panel (login, pausa, etiqueta, exportación, flujo, cuentas) queda en `panel_audit`.
 - Fuera de v1: responder chats, ver las imágenes recibidas y administrar conexiones desde el panel.
-- Prueba sin WhatsApp: `npm run panel:demo` (bot real con WhatsApp simulado, clientas inventadas, base en memoria; usuario `demo`, clave `demo-panel-2026`).
+- Prueba sin WhatsApp: `npm run panel:demo` (bot real con WhatsApp simulado, clientas inventadas, base en memoria; `demo` = administradora dueña de Costura, `vale` = cuenta normal dueña de Prueba, «Tienda» sin dueña; clave `demo-panel-2026`).
 
 ### Conexiones futuras
 Mixtas: algunas de la dueña, otras de personas de confianza que entran al panel con su clave.
@@ -135,9 +137,8 @@ Mixtas: algunas de la dueña, otras de personas de confianza que entran al panel
 
 | Tabla | Campos clave |
 |---|---|
-| `connections` | id, name, enabled, status, self_lid, self_phone, last_online_at, ai_prompt, ai_enabled, pause_default_min, quiet_start, quiet_end, late_grace_min, receipt_account_json, call_reject_message |
-| `panel_users` | id, username, name, password_hash, status (`pending`/`active`/`disabled`), all_connections, request_note, approved_by, approved_at, last_login_at |
-| `user_connections` | user_id, connection_id |
+| `connections` | id, name, owner_id (cuenta dueña o null), enabled, status, self_lid, self_phone, last_online_at, ai_prompt, ai_enabled, pause_default_min, quiet_start, quiet_end, late_grace_min, receipt_account_json, call_reject_message |
+| `panel_users` | id, username, name, password_hash, status (`pending`/`active`/`disabled`), is_admin, max_connections, request_note, approved_by, approved_at, last_login_at |
 | `panel_sessions` | token_hash (sha256 del token de la cookie), user_id, csrf_token, expires_at |
 | `auth_attempts` | kind (`login_failed`/`signup`), username, ip, created_at |
 | `panel_audit` | user_id, connection_id, action, detail_json, created_at |
@@ -156,7 +157,7 @@ Mixtas: algunas de la dueña, otras de personas de confianza que entran al panel
 
 ## Iteraciones
 
-Estado: 1, 2 y 3 cerradas y probadas en Windows con el número de prueba (iteración 3: secuencia completa con audio, imagen y PDF, seguimiento, comprobante, `#pausa`/`#bot` y `db:resumen`, el 2026-12-01). Iteración 4: tests en verde, `npm run ai:eval` aprobado con la API real (intenciones 39/39, fechas 15/15, comprobantes 3/3, respuestas 10/11) y `npm run simular` revisado caso a caso (2026-12-03). Pendiente: descargar un comprobante real desde WhatsApp con un número de prueba (se hará en la prueba local, iteración 5b). Iteración 5 (panel) cerrada: tests de rutas y `npm run e2e` en verde, y prueba manual con `npm run panel:demo` en Windows aprobada (2026-12-03).
+Estado: 1, 2 y 3 cerradas y probadas en Windows con el número de prueba (iteración 3: secuencia completa con audio, imagen y PDF, seguimiento, comprobante, `#pausa`/`#bot` y `db:resumen`, el 2026-12-01). Iteración 4: tests en verde, `npm run ai:eval` aprobado con la API real (intenciones 39/39, fechas 15/15, comprobantes 3/3, respuestas 10/11) y `npm run simular` revisado caso a caso (2026-12-03). Pendiente: descargar un comprobante real desde WhatsApp con un número de prueba (se hará en la prueba local, iteración 5b). Iteración 5 (panel) cerrada: tests de rutas y `npm run e2e` en verde, y prueba manual con `npm run panel:demo` en Windows aprobada (2026-12-03). Iteración 5d, paso 1 (cuentas dueñas de sus números + administradora): tests, `npm run e2e` y revisión en `panel:demo` (escritorio, celular, modo oscuro) en verde (2026-12-03); faltan los pasos 2 y 3.
 
 | # | Entrega | Criterio de término |
 |---|---|---|

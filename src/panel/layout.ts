@@ -63,7 +63,7 @@ export function page(o: PageOptions): string {
                   (c) => html`<li><a href="/c/${c.id}" class="${c.id === current.id ? 'activa' : ''}">${connectionMark(c)}
                     <span>${c.name}<small>${STATUS_LABEL[c.status] ?? c.status}</small></span></a></li>`,
                 )}
-                <li><a href="/">Todas las conexiones</a></li>
+                <li><a href="/">Todos los números</a></li>
               </ul>
             </details>
             <nav class="secciones" aria-label="Secciones">
@@ -74,7 +74,7 @@ export function page(o: PageOptions): string {
             </nav>`
           : ''}
         <div class="usuario">
-          ${o.user.all_connections
+          ${o.user.is_admin
             ? html`<a href="/cuentas" class="cuentas" title="Cuentas">${icon('cuentas')}<span class="ocultar-movil">Cuentas</span>${o.pendingRequests
                 ? html`<span class="contador">${o.pendingRequests}</span>`
                 : ''}</a>`

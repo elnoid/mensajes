@@ -32,7 +32,7 @@ cuenta funciona.** Reemplaza el modelo actual en que la dueña asigna conexiones
 
 ## Pasos (cada uno con tests, `npm run check`, `npm run e2e` y revisión en `panel:demo`)
 
-### Paso 1 — Cuentas dueñas de sus números + rol administradora
+### Paso 1 — Cuentas dueñas de sus números + rol administradora ✅ (2026-12-03)
 - Migración nueva al final de `src/db/migrations.ts` (nunca editar las publicadas):
   `connections.owner_id INTEGER REFERENCES panel_users(id)` y `panel_users.max_connections INTEGER NOT NULL DEFAULT 5`.
   Pasar lo de `user_connections` a `owner_id` cuando haya una sola cuenta normal por número; el resto queda sin dueña.

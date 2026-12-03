@@ -1,6 +1,6 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { getConnection } from '../db/repos/connections.js';
-import { canAccessConnection, countPanelUsers, userConnectionIds } from '../db/repos/panel-users.js';
+import { canAccessConnection, countPanelUsers, isAdmin, userConnectionIds } from '../db/repos/panel-users.js';
 import { ConnectionIdSchema } from '../core/config.js';
 import { type NavConnection, page, type PageOptions } from './layout.js';
 import type { PanelOptions } from './types.js';
@@ -18,12 +18,16 @@ export const NOTICES: Record<string, { kind: 'ok' | 'error' | 'info'; text: stri
   sin_cambios: { kind: 'info', text: 'No hubo cambios: el flujo sigue igual.' },
   aprobada: { kind: 'ok', text: 'Cuenta aprobada.' },
   rechazada: { kind: 'ok', text: 'Solicitud rechazada.' },
-  acceso: { kind: 'ok', text: 'Acceso actualizado.' },
+  numero_asignado: { kind: 'ok', text: 'Número asignado: la cuenta ya puede manejarlo.' },
+  numero_quitado: { kind: 'ok', text: 'Número quitado: queda sin dueña (solo lo ve la administradora).' },
+  tope: { kind: 'ok', text: 'Tope de números actualizado.' },
+  admin: { kind: 'ok', text: 'Ahora es administradora: ve todas las cuentas y números.' },
+  no_admin: { kind: 'ok', text: 'Ya no es administradora: ve solo sus números.' },
   desactivada: { kind: 'ok', text: 'La cuenta ya no puede entrar.' },
   activada: { kind: 'ok', text: 'La cuenta puede entrar de nuevo.' },
   solicitud: {
     kind: 'ok',
-    text: 'Solicitud enviada. Podrás entrar cuando la dueña del panel apruebe tu cuenta.',
+    text: 'Solicitud enviada. Podrás entrar cuando la administradora del panel apruebe tu cuenta.',
   },
   salida: { kind: 'info', text: 'Sesión cerrada.' },
 };
@@ -67,7 +71,7 @@ export class PanelContext {
         user: req.user,
         csrf: req.session?.csrf_token ?? '',
         connections: this.navConnections(req),
-        pendingRequests: req.user?.all_connections ? countPanelUsers(this.db, 'pending') : 0,
+        pendingRequests: isAdmin(req.user) ? countPanelUsers(this.db, 'pending') : 0,
         demo: this.opts.demo ?? false,
       }),
     );
