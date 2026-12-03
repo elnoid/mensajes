@@ -29,3 +29,25 @@ describe('formato del panel', () => {
     expect(humanize('te_lo_mando')).toBe('Te lo mando');
   });
 });
+
+describe('gráfico de columnas', () => {
+  it('marcas del eje redondas y alturas en porcentaje del máximo del eje', async () => {
+    const { columnChart, niceTicks } = await import('../../src/panel/charts.js');
+    expect(niceTicks(0)).toEqual([0, 1]);
+    expect(niceTicks(1)).toEqual([0, 1]);
+    expect(niceTicks(3)).toEqual([0, 1, 2, 3]);
+    expect(niceTicks(7)).toEqual([0, 5, 10]);
+    expect(niceTicks(12)).toEqual([0, 5, 10, 15]);
+    const out = columnChart({
+      id: 'x', title: 'T', total: '6', valueLabel: 'V', empty: 'vacío',
+      columns: [
+        { label: 'a', longLabel: 'día <a>', value: 2, detail: '2' },
+        { label: 'b', longLabel: 'día b', value: 4, detail: '4' },
+      ],
+    }).value;
+    expect(out).toContain('barra alto-50'); // 2 de 4 (eje 0, 2, 4)
+    expect(out).toContain('barra alto-100');
+    expect(out.match(/class="valor"/g)).toHaveLength(1); // solo el máximo lleva número
+    expect(out).toContain('día &lt;a&gt;');
+  });
+});

@@ -11,11 +11,12 @@ import { listRuns } from '../../db/repos/runs.js';
 import { addTag, listContactTags } from '../../db/repos/tags.js';
 import { formatPhone } from '../../pipeline/format.js';
 import { field, type PanelContext, query } from '../context.js';
-import { dayKey, fmtDateTime, fmtDay, fmtShort, fmtTime, type Html, html, whatsappText } from '../html.js';
+import { dayKey, fmtDateTime, fmtDay, fmtShort, fmtTime, html, whatsappText } from '../html.js';
 import { END_REASON, JOB_KIND, messagePreview, PAYMENT_STATUS, RUN_STATUS, SENT_BY } from '../labels.js';
 import { csrfField } from '../layout.js';
 import { BoardDescriber, type Card, humanize } from '../board.js';
-import { colorIndex, icon, initials } from '../icons.js';
+import { avatar, chatCard } from '../cards.js';
+import { icon } from '../icons.js';
 import { CARRILES, type Carril, type ChatFilters, ESTADOS, type Estado, listBoard, listCurrentSteps, listTagNames, removeTag } from '../queries.js';
 import { errorPage } from '../server.js';
 import { requireConnection } from './connections.js';
@@ -54,32 +55,6 @@ function pauseOptions(defaultMin: number): { min: number; label: string }[] {
   const opts = [{ min: defaultMin, label: `${label(defaultMin)} (normal)` }];
   for (const m of [60, 7 * 1440]) if (m !== defaultMin) opts.push({ min: m, label: label(m) });
   return opts;
-}
-
-/** Avatar con iniciales y un color estable por clienta. */
-export function avatar(name: string | null, key: string, extra = ''): Html {
-  return html`<span class="avatar av-${colorIndex(key, 6)}${extra ? ` ${extra}` : ''}" aria-hidden="true">${initials(name?.trim() || '?')}</span>`;
-}
-
-function chatCard(conn: string, c: Card, now: Date): Html {
-  const r = c.row;
-  const name = r.name?.trim() || formatPhone(r.phone) || 'Sin nombre';
-  const tags = (r.tags ?? '').split('|').filter(Boolean);
-  const pct = c.progress ? Math.round((c.progress.step / c.progress.total) * 10) : 0;
-  return html`<a class="ficha ${c.urgent ? 'urgente' : ''}" href="/c/${conn}/chats/${r.id}">
-    <span class="ficha-cabeza">${avatar(r.name, String(r.id))}<span class="ficha-nombre">${name}</span>
-      <time datetime="${r.last_at}">${fmtShort(r.last_at, now)}</time></span>
-    <span class="ficha-motivo">${c.reason}</span>
-    ${c.progress
-      ? html`<span class="avance"><span class="avance-barra"><i class="w-${pct}"></i></span>
-          <span>Paso ${c.progress.step} de ${c.progress.total} · ${c.progress.label}</span></span>`
-      : ''}
-    ${tags.length
-      ? html`<span class="ficha-pie">${tags.map(
-          (t) => html`<span class="etiqueta">${t}</span>`,
-        )}</span>`
-      : ''}
-  </a>`;
 }
 
 export function chatRoutes(app: FastifyInstance, ctx: PanelContext): void {

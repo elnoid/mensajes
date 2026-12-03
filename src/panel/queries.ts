@@ -274,3 +274,75 @@ export function flowDefinitionById(db: DB, connectionId: string, flowId: number)
     return null;
   }
 }
+
+/* ── Resumen: actividad por día y comparación con el período anterior ── */
+
+export type DayPoint = { day: string; chats: number; started: number; paid: number; amount: number };
+export type PeriodTotals = { chats: number; started: number; paid: number; amount: number };
+
+/**
+ * Actividad por día local entre `from` (incluido, inicio de un día) y `to` (excluido):
+ * clientas que escribieron, que entraron al flujo y aportes válidos (cantidad y monto).
+ * `dayOf` convierte un instante en la clave del día local ("2026-12-03").
+ */
+export function activityByDay(
+  db: DB,
+  connectionId: string,
+  days: string[],
+  from: Date,
+  to: Date,
+  dayOf: (iso: string) => string,
+): { points: DayPoint[]; totals: PeriodTotals } {
+  const range = [connectionId, nowIso(from), nowIso(to)];
+  const byDay = new Map(days.map((d) => [d, { day: d, chats: 0, started: 0, paid: 0, amount: 0 }]));
+  const seen = new Set<string>();
+  for (const r of db
+    .prepare(
+      `SELECT DISTINCT contact_id, wa_timestamp AS at FROM messages
+       WHERE connection_id = ? AND direction = 'in' AND wa_timestamp >= ? AND wa_timestamp < ?`,
+    )
+    .all(...range) as { contact_id: number; at: string }[]) {
+    const day = dayOf(r.at);
+    const key = `${day}|${r.contact_id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const p = byDay.get(day);
+    if (p) p.chats += 1;
+  }
+  for (const r of db
+    .prepare('SELECT started_at AS at FROM flow_runs WHERE connection_id = ? AND started_at >= ? AND started_at < ?')
+    .all(...range) as { at: string }[]) {
+    const p = byDay.get(dayOf(r.at));
+    if (p) p.started += 1;
+  }
+  for (const r of db
+    .prepare(
+      `SELECT created_at AS at, COALESCE(amount, 0) AS amount FROM payments
+       WHERE connection_id = ? AND status = 'valid' AND created_at >= ? AND created_at < ?`,
+    )
+    .all(...range) as { at: string; amount: number }[]) {
+    const p = byDay.get(dayOf(r.at));
+    if (p) {
+      p.paid += 1;
+      p.amount += r.amount;
+    }
+  }
+  const distinct = (
+    db
+      .prepare(
+        `SELECT COUNT(DISTINCT contact_id) n FROM messages
+         WHERE connection_id = ? AND direction = 'in' AND wa_timestamp >= ? AND wa_timestamp < ?`,
+      )
+      .get(...range) as { n: number }
+  ).n;
+  const points = [...byDay.values()];
+  return {
+    points,
+    totals: {
+      chats: distinct,
+      started: points.reduce((a, p) => a + p.started, 0),
+      paid: points.reduce((a, p) => a + p.paid, 0),
+      amount: points.reduce((a, p) => a + p.amount, 0),
+    },
+  };
+}
