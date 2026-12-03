@@ -147,7 +147,7 @@ export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void 
             <section class="tarjeta grafico-tarjeta">
               ${columnChart({
                 id: 'chats',
-                title: 'Clientas que escribieron, por día',
+                title: 'Mensajes diarios',
                 total: plural(cur.totals.chats, 'clienta', 'clientas'),
                 valueLabel: 'Clientas',
                 empty: 'Nadie escribió en este período.',
@@ -162,7 +162,7 @@ export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void 
             <section class="tarjeta grafico-tarjeta">
               ${columnChart({
                 id: 'aportes',
-                title: 'Aportes confirmados, por día',
+                title: 'Compras diarias',
                 total: `${plural(cur.totals.paid, 'aporte', 'aportes')} · ${money(cur.totals.amount)}`,
                 valueLabel: 'Aportes',
                 empty: 'Todavía no hay aportes confirmados en este período.',
