@@ -64,7 +64,7 @@ Cancela todos los seguimientos y recordatorios pendientes. Etiqueta: `pagado`.
 | Intención | Acción | Texto |
 |---|---|---|
 | `ya_pague` sin imagen | Cancela seguimientos, etiqueta `dice que pagó` | `pedir_comprobante` |
-| `pago_mas_tarde` | Cancela seguimientos, pregunta cuándo; la siguiente respuesta se interpreta como fecha/hora (America/Santiago) y se agenda un recordatorio | `preguntar_cuando`, luego `recordatorio` a esa hora |
+| `pago_mas_tarde` | Cancela seguimientos, pregunta cuándo; la siguiente respuesta se interpreta como fecha/hora (America/Santiago), se agenda un recordatorio y se confirma | `preguntar_cuando`, luego `confirmar_recordatorio` y `recordatorio` a esa hora |
 | `no_me_interesa` | Cancela todo, etiqueta `perdida`, fin del flujo | `cierre_no_interesa` |
 | comprobante (imagen) | Lectura por IA (iteración 4). Válido → "Si paga". Dudoso → etiqueta `revisar` + aviso al chat "Yo" | — |
 | otro mensaje | Lo responde la IA con `prompts/costura.md` (agrupa mensajes seguidos). Durante la secuencia inicial (pasos 1–15) la respuesta se difiere hasta terminar el paso 15 | — |
@@ -226,6 +226,14 @@ Solo avisame si vas a aportar para guardarte y luego confirmarte 💞
 ```text
 ¡Claro, tranquila! 🤍 ¿Cuándo te acomoda que te lo recuerde?
 ```
+
+### `confirmar_recordatorio`
+
+```text
+¡Perfecto! 🤍 Te escribo {{cuando}} para recordártelo 😊
+```
+
+`{{cuando}}` lo pone el bot según la fecha entendida: "hoy a las 18:30", "mañana en la tarde", "el viernes 18 en la tarde".
 
 ### `recordatorio`
 

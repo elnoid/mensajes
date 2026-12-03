@@ -21,10 +21,15 @@ import { CLIENTA, CLIENTA2, setup, type SetupOptions } from '../helpers.js';
 const S = 1000;
 const MIN = 60 * S;
 const flow = costuraFlow().definition;
-const keyByText = new Map(Object.entries(flow.texts).map(([k, t]) => [renderText(t, { banco: BANCO_PRUEBA }), k]));
+const keyByText = new Map(
+  Object.entries(flow.texts)
+    .filter(([, t]) => !t.includes('{{cuando}}'))
+    .map(([k, t]) => [renderText(t, { banco: BANCO_PRUEBA }), k]),
+);
 
 /** Etiqueta legible de cada envío: clave del texto aprobado o nombre del archivo. */
 function label(m: SentMessage): string {
+  if (m.kind === 'text' && m.text?.startsWith('¡Perfecto! 🤍 Te escribo ')) return 'confirmar_recordatorio';
   if (m.kind === 'text') return keyByText.get(m.text!) ?? `«${m.text}»`;
   return m.file!;
 }
@@ -309,8 +314,9 @@ describe('flujo de costura: intenciones', () => {
 
     await t.advance(36 * 60 * MIN);
     const extra = t.aClienta().slice(SECUENCIA_INICIAL.length);
-    expect(extra.map(label)).toEqual(['preguntar_cuando', 'recordatorio']); // sin seguimiento_30
-    expect(extra[1]!.at.toISOString()).toBe('2026-12-02T21:00:02.000Z');
+    expect(extra.map(label)).toEqual(['preguntar_cuando', 'confirmar_recordatorio', 'recordatorio']); // sin seguimiento_30
+    expect(extra[1]!.text).toBe('¡Perfecto! 🤍 Te escribo mañana a las 18:00 para recordártelo 😊');
+    expect(extra[2]!.at.toISOString()).toBe('2026-12-02T21:00:02.000Z');
   });
 
   it('un recordatorio sin hora explícita que cae de noche se corre a las 09:00', async () => {
@@ -320,6 +326,7 @@ describe('flujo de costura: intenciones', () => {
     await t.clienta('después');
     t.ai.when.next.push({ at: new Date('2026-12-02T02:00:00Z'), explicitTime: false }); // 23:00 local
     await t.clienta('esta noche');
+    expect(t.aClienta().at(-1)!.text).toBe('¡Perfecto! 🤍 Te escribo mañana en la mañana para recordártelo 😊'); // corrido a las 09:00
     await t.advance(24 * 60 * MIN);
     const recordatorio = t.aClienta().find((m) => label(m) === 'recordatorio')!;
     expect(recordatorio.at.toISOString()).toBe('2026-12-02T12:00:02.000Z'); // 09:00 local

@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { ConnectionIdSchema } from '../core/config.js';
-import { type FlowDefinition, FlowSchema, mediaFiles, renderText, textVariables } from './schema.js';
+import { type FlowDefinition, FlowSchema, mediaFiles, renderText, RUNTIME_SAMPLE, textVariables } from './schema.js';
 
 /**
  * Configuración local de una conexión (fuera de git):
@@ -144,7 +144,7 @@ export function loadConnectionSetup(paths: LoaderPaths, connectionId: string): C
       }
     }
     if (problems.length === 0) {
-      for (const text of Object.values(flow.definition.texts)) renderText(text, variables);
+      for (const text of Object.values(flow.definition.texts)) renderText(text, { ...RUNTIME_SAMPLE, ...variables });
     }
     flows.push(flow);
   }

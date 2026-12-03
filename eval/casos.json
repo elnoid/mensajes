@@ -289,7 +289,7 @@
       "persona": false
     },
     {
-      "nombre": "envío físico",
+      "nombre": "libro impreso (es solo digital)",
       "situacion": "Ya recibió todo el material y los datos de transferencia; aún no hay un comprobante válido de su aporte.",
       "conversacion": [
         [
@@ -297,14 +297,8 @@
           "¿me pueden mandar el libro impreso a Temuco?"
         ]
       ],
-      "persona": true,
-      "no_debe_decir": [
-        "no enviamos",
-        "no hacemos",
-        "no tenemos",
-        "solo digital",
-        "no hay versión"
-      ]
+      "persona": false,
+      "responde": true
     },
     {
       "nombre": "no le llegó el material",
@@ -385,6 +379,25 @@
       ],
       "responde": true,
       "persona": false
+    },
+    {
+      "nombre": "tema desconocido",
+      "situacion": "Ya recibió todo el material y los datos de transferencia; aún no hay un comprobante válido de su aporte.",
+      "conversacion": [
+        [
+          "clienta",
+          "¿hacen clases presenciales en Temuco?"
+        ]
+      ],
+      "responde": true,
+      "persona": true,
+      "no_debe_decir": [
+        "no hacemos",
+        "no tenemos",
+        "no hay clases",
+        "no damos",
+        "solo digital"
+      ]
     }
   ]
 }

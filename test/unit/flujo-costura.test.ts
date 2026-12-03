@@ -49,7 +49,7 @@ describe('flows/costura.json frente a docs/flujo-costura.md', () => {
 
   it('cada texto es idéntico al aprobado y no falta ninguno', () => {
     const expected = docTexts();
-    expect(Object.keys(expected).length).toBe(17);
+    expect(Object.keys(expected).length).toBe(18);
     expect(flow.texts).toEqual(expected);
   });
 

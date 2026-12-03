@@ -75,6 +75,8 @@ const IntentAction = z.strictObject({
   end: z.enum(['lost', 'completed']).optional(),
   /** Pregunta cuándo y agenda un recordatorio con este texto a la hora que diga la clienta. */
   reminder: TextKey.optional(),
+  /** Texto que confirma el recordatorio agendado; usa {{cuando}} ("el viernes 18 en la tarde"). */
+  confirm: TextKey.optional(),
 });
 
 export const FlowSchema = z
@@ -137,6 +139,7 @@ export const FlowSchema = z
       if (!action) continue;
       hasText(action.reply, ['intents', name, 'reply']);
       hasText(action.reminder, ['intents', name, 'reminder']);
+      hasText(action.confirm, ['intents', name, 'confirm']);
     }
     if (flow.receipt && !(flow.receipt.valid.sequence in flow.sequences)) {
       issue(['receipt', 'valid', 'sequence'], `no existe la secuencia "${flow.receipt.valid.sequence}"`);
@@ -162,13 +165,17 @@ export function mediaFiles(flow: FlowDefinition): string[] {
   return [...files];
 }
 
-/** Variables {{x}} usadas en los textos. */
+/** Variables que pone el motor al enviar (no van en la configuración local). */
+export const RUNTIME_VARIABLES = ['cuando'] as const;
+export const RUNTIME_SAMPLE: Record<(typeof RUNTIME_VARIABLES)[number], string> = { cuando: 'mañana en la tarde' };
+
+/** Variables {{x}} de configuración usadas en los textos (sin las que pone el motor). */
 export function textVariables(flow: FlowDefinition): string[] {
   const vars = new Set<string>();
   for (const text of Object.values(flow.texts)) {
     for (const m of text.matchAll(/\{\{\s*([a-z0-9_]+)\s*\}\}/g)) vars.add(m[1]!);
   }
-  return [...vars];
+  return [...vars].filter((v) => !(RUNTIME_VARIABLES as readonly string[]).includes(v));
 }
 
 /** Reemplaza {{x}} por su valor. Lanza error si falta alguna variable. */

@@ -99,7 +99,9 @@ const self = adapter.self()!;
 // ── Utilidades ──
 const flowTexts = new Map<string, string>();
 for (const f of setup.flows) {
-  for (const [key, text] of Object.entries(f.definition.texts)) flowTexts.set(renderText(text, setup.variables), key);
+  for (const [key, text] of Object.entries(f.definition.texts)) {
+    if (!text.includes('{{cuando}}')) flowTexts.set(renderText(text, setup.variables), key);
+  }
 }
 
 /** Caso en curso: sus envíos se agregan a la conversación en el orden en que ocurren. */
@@ -150,7 +152,7 @@ function describeSent(m: SentMessage): string {
   if (m.kind === 'image') return `🖼️ imagen (${m.file})`;
   if (m.kind === 'document') return `📄 PDF «${m.fileName}»`;
   const key = flowTexts.get(m.text ?? '');
-  return key ? `[texto del flujo: ${key}]` : `💬 ${indent(m.text ?? '')}`;
+  return key ? `[texto del flujo: ${key}]` : `💬 ${indent(m.text ?? '')}`; // los textos con fecha se muestran completos
 }
 
 type Entry = { at: Date; line: string };
@@ -294,7 +296,7 @@ await caso('g', 'comprobante dudoso', async (c) => {
 
 await caso('h', 'algo que la IA no sabe', async (c) => {
   await c.pideTodo();
-  await c.dice('¿me pueden mandar el libro impreso a Temuco?');
+  await c.dice('¿hacen clases presenciales en Temuco?');
   await advance(30 * S);
 });
 

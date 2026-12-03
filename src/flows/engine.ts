@@ -44,6 +44,7 @@ import type { ChatPresence, IncomingMessage, OutgoingMedia } from '../whatsapp/a
 import { chatJidFor, selfChatJid } from '../whatsapp/jid.js';
 import type { ConnectionSetup } from './loader.js';
 import { matchesTrigger } from './normalize.js';
+import { describeWhen } from './when-text.js';
 import { type FlowDefinition, type IntentActionDef, isWaitStep, renderText, type SendStepDef } from './schema.js';
 
 export type EngineOptions = {
@@ -277,9 +278,10 @@ export class FlowEngine {
     // Sin fecha entendible: se recuerda al día siguiente a las 10:00 (la IA lo mejora en la iteración 4).
     const when = parsed ?? { at: localDayAt(now, 1, 10, 0, timeZone), explicitTime: false };
     const policy = when.explicitTime ? 'exact' : 'defer';
-    let at = when.at.getTime() > now.getTime() ? when.at : new Date(now.getTime() + 60_000);
-    at = this.scaleAbsolute(now, at);
-    at = applyQuiet(at, policy, quiet);
+    const asked = when.at.getTime() > now.getTime() ? when.at : new Date(now.getTime() + 60_000);
+    // La confirmación dice la hora real; el job usa la hora acelerada si DEV_ESCALA_TIEMPO está activo.
+    const intended = applyQuiet(asked, policy, quiet);
+    const at = applyQuiet(this.scaleAbsolute(now, asked), policy, quiet);
 
     const ok = db.transaction((): boolean => {
       const current = getRun(db, connectionId, run.id);
@@ -304,7 +306,12 @@ export class FlowEngine {
       });
       return true;
     })();
-    return ok ? 'when_scheduled' : 'stored';
+    if (!ok) return 'stored';
+    const confirm = def.intents.pago_mas_tarde?.confirm;
+    if (confirm) {
+      await this.reply(contact, def, confirm, { cuando: describeWhen(intended, when.explicitTime, now, timeZone) });
+    }
+    return 'when_scheduled';
   }
 
   private async handleReceipt(
@@ -800,8 +807,13 @@ export class FlowEngine {
   }
 
   /** Respuesta con "escribiendo…" y una pausa corta antes de enviar. */
-  private async reply(contact: ContactRow, def: FlowDefinition, key: string): Promise<void> {
-    const text = this.text(def, key);
+  private async reply(
+    contact: ContactRow,
+    def: FlowDefinition,
+    key: string,
+    extra: Record<string, string> = {},
+  ): Promise<void> {
+    const text = this.text(def, key, extra);
     await this.rt.adapter.sendPresence(chatJidFor(toRef(contact)), 'composing').catch(() => {});
     await this.rt.clock.sleep(this.humanize(TYPING_MS));
     await sendToContact(this.rt, contact, text, 'flow');
@@ -832,10 +844,10 @@ export class FlowEngine {
     }));
   }
 
-  private text(def: FlowDefinition, key: string): string {
+  private text(def: FlowDefinition, key: string, extra: Record<string, string> = {}): string {
     const raw = def.texts[key];
     if (raw === undefined) throw new Error(`El flujo ${def.name} no tiene el texto "${key}"`);
-    return renderText(raw, this.opts.setup.variables);
+    return renderText(raw, { ...this.opts.setup.variables, ...extra });
   }
 
   private definition(flowId: number): FlowDefinition {

@@ -166,7 +166,8 @@
     "pago_mas_tarde": {
       "cancel_followups": true,
       "reply": "preguntar_cuando",
-      "reminder": "recordatorio"
+      "reminder": "recordatorio",
+      "confirm": "confirmar_recordatorio"
     },
     "no_me_interesa": {
       "cancel_followups": true,
@@ -202,6 +203,7 @@
     "preguntar_cuando": "¡Claro, tranquila! 🤍 ¿Cuándo te acomoda que te lo recuerde?",
     "recordatorio": "¡Hola! 🤍 Te escribo como me pediste para recordarte el aporte. Cuando lo hagas, envíame el comprobante 😊",
     "cierre_no_interesa": "¡Gracias por contarnos! 🤍 El material es tuyo igual, disfrútalo. Si algún día te animas, aquí estamos 🧵",
-    "recordar_te_lo_mando": "¡Hola! 🤍 Te escribo por las guías de costura 🧵 ¿Te las mando? Solo respóndeme y te envío todo 😊"
+    "recordar_te_lo_mando": "¡Hola! 🤍 Te escribo por las guías de costura 🧵 ¿Te las mando? Solo respóndeme y te envío todo 😊",
+    "confirmar_recordatorio": "¡Perfecto! 🤍 Te escribo {{cuando}} para recordártelo 😊"
   }
 }
