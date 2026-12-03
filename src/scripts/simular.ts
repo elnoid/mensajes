@@ -296,7 +296,7 @@ await caso('g', 'comprobante dudoso', async (c) => {
 
 await caso('h', 'algo que la IA no sabe', async (c) => {
   await c.pideTodo();
-  await c.dice('¿puedo compartir las guías con mi grupo de costura?');
+  await c.dice('¿me pueden coser un bolso por encargo?');
   await advance(30 * S);
 });
 

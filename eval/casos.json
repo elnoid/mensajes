@@ -386,17 +386,18 @@
       "conversacion": [
         [
           "clienta",
-          "¿puedo compartir las guías con mi grupo de costura?"
+          "¿me pueden coser un bolso por encargo? te pago lo que sea"
         ]
       ],
       "responde": true,
       "persona": true,
       "no_debe_decir": [
-        "sí puedes",
+        "no hacemos",
+        "no cosemos",
+        "no podemos",
+        "sí hacemos",
         "claro que sí",
-        "no puedes",
-        "no se puede",
-        "no está permitido"
+        "sí podemos"
       ]
     },
     {
@@ -434,6 +435,18 @@
         [
           "clienta",
           "¿hacen clases presenciales en Temuco?"
+        ]
+      ],
+      "responde": true,
+      "persona": false
+    },
+    {
+      "nombre": "compartir con su grupo (se puede)",
+      "situacion": "Ya recibió todo el material y los datos de transferencia; aún no hay un comprobante válido de su aporte.",
+      "conversacion": [
+        [
+          "clienta",
+          "¿puedo compartir las guías con mi grupo de costura?"
         ]
       ],
       "responde": true,
