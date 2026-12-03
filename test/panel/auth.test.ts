@@ -79,6 +79,17 @@ describe('panel: login y sesión', () => {
     expect(res.headers['cache-control']).toBe('no-store');
   });
 
+  it('la hoja de estilos lleva su versión en la URL, así el navegador no usa una vieja', async () => {
+    env = await panelWithBot();
+    const b = new Browser(env.app);
+    const login = await b.get('/login');
+    const href = /href="(\/static\/panel\.css\?v=[0-9a-f]{10})"/.exec(login.body)?.[1];
+    expect(href).toBeDefined();
+    const css = await b.get(href!);
+    expect(css.statusCode).toBe(200);
+    expect(css.body).toContain('.alto-50{height:50%}');
+  });
+
   it('no redirige a otro sitio después del login', async () => {
     env = await panelWithBot();
     await addUser(env.db, 'anto');

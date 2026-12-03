@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { CHART_CSS } from './charts.js';
 
 /**
@@ -405,3 +406,6 @@ table.embudo td:first-child { overflow-wrap: anywhere; }
 }
 ${CHART_CSS}
 `;
+
+/** Huella del CSS: cambia la URL de la hoja de estilos con cada versión, así el navegador nunca usa una vieja. */
+export const CSS_VERSION = createHash('sha256').update(CSS).digest('hex').slice(0, 10);

@@ -1,5 +1,6 @@
 import type { PanelUserRow } from '../db/repos/panel-users.js';
 import { type Html, html } from './html.js';
+import { CSS_VERSION } from './styles.js';
 import { colorIndex, icon, type IconName, initials } from './icons.js';
 
 export type NavConnection = { id: string; name: string; status: string };
@@ -91,7 +92,7 @@ export function page(o: PageOptions): string {
 <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false,"historyCacheSize":0}'>
 <title>${o.title} · mensajes</title>
 <link rel="preload" href="/static/figtree.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/static/panel.css">
+<link rel="stylesheet" href="/static/panel.css?v=${CSS_VERSION}">
 <script src="/static/htmx.min.js" defer></script>
 </head>
 <body class="${current ? 'con-secciones' : ''}">
