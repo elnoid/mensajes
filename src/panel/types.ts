@@ -1,0 +1,44 @@
+import type { Clock } from '../core/clock.js';
+import type { Logger } from '../core/logger.js';
+import type { DB } from '../db/database.js';
+import type { PanelSessionRow } from '../db/repos/panel-auth.js';
+import type { PanelUserRow } from '../db/repos/panel-users.js';
+import type { ConnectionSetup } from '../flows/loader.js';
+import type { ConnectionStatus } from '../whatsapp/adapter.js';
+
+/**
+ * Lo que el panel necesita del bot que corre en el mismo proceso. En los tests y en
+ * `panel:demo` se implementa con el gestor de conexiones sobre el WhatsApp falso.
+ */
+export interface PanelLive {
+  /** Estado en vivo; null si la conexión no está corriendo en este proceso. */
+  status(connectionId: string): ConnectionStatus | null;
+  /** Último QR pendiente de escanear (vive solo en memoria, nunca se guarda). */
+  qr(connectionId: string): { qr: string; at: Date } | null;
+  /** Configuración local validada (variables y carpeta de media) para revisar un flujo editado. */
+  setup(connectionId: string): ConnectionSetup | undefined;
+  /** El motor vuelve a leer la versión activa de sus flujos. */
+  reloadFlows(connectionId: string): void;
+  /** Solo desarrollo: acelera la duración de las pausas, igual que #pausa. */
+  timeScale?: number;
+}
+
+export type PanelOptions = {
+  db: DB;
+  log: Logger;
+  clock: Clock;
+  live: PanelLive;
+  /** Producción (HTTPS detrás de Caddy): cookie Secure con prefijo __Host- y confianza en el proxy local. */
+  https?: boolean;
+  /** Carpeta de datos (para mostrar rutas de config.json y variables en los avisos del editor). */
+  dataDir?: string;
+  /** Muestra un aviso de "datos de demostración" en todas las páginas. */
+  demo?: boolean;
+};
+
+declare module 'fastify' {
+  interface FastifyRequest {
+    user: PanelUserRow | null;
+    session: PanelSessionRow | null;
+  }
+}

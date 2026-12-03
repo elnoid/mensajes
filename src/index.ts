@@ -14,6 +14,8 @@ import { ConnectionManager, defaultAi } from './connections/manager.js';
 import { openDatabase } from './db/database.js';
 import { ensureConnection, listEnabledConnections } from './db/repos/connections.js';
 import { type ConnectionSetup, FlowConfigError, loadConnectionSetup } from './flows/loader.js';
+import { countPanelUsers } from './db/repos/panel-users.js';
+import { liveFromManager, startPanel } from './panel/start.js';
 import { BaileysAdapter } from './whatsapp/baileys/baileys-adapter.js';
 
 /**
@@ -86,8 +88,29 @@ async function main(): Promise<void> {
     },
   });
 
+  const panel =
+    config.panel.port > 0
+      ? await startPanel({
+          db,
+          log,
+          clock: systemClock,
+          live: liveFromManager(manager, (id) => setups.get(id), config.devTimeScale),
+          https: config.panel.https,
+          dataDir: config.dataDir,
+          host: config.panel.host,
+          port: config.panel.port,
+        })
+      : null;
+  if (panel) {
+    log.info({ url: `http://${config.panel.host}:${config.panel.port}` }, 'panel web');
+    if (countPanelUsers(db, 'active') === 0) {
+      log.warn('el panel no tiene usuarios: crea el tuyo con npm run panel:usuario -- --usuario <usuario> --nombre "<Nombre>" --todas');
+    }
+  }
+
   const shutdown = async (signal: string): Promise<void> => {
     log.info({ signal }, 'deteniendo');
+    await panel?.close();
     await manager.stopAll();
     db.close();
     process.exit(0);

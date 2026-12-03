@@ -10,6 +10,11 @@ const EnvSchema = z.object({
   DEV_ESCALA_TIEMPO: z.coerce.number().min(1).max(3600).default(1),
   /** Solo desarrollo: veredicto del lector de comprobantes sin IA. */
   DEV_COMPROBANTE: z.enum(['valido', 'dudoso']).default('dudoso'),
+  /** Panel web: puerto (0 = sin panel) y dirección. Por defecto solo este computador (127.0.0.1). */
+  PANEL_PUERTO: z.coerce.number().int().min(0).max(65535).default(3000),
+  PANEL_HOST: z.string().min(1).default('127.0.0.1'),
+  /** Producción detrás de Caddy (HTTPS): cookie Secure. */
+  PANEL_HTTPS: z.enum(['0', '1', 'true', 'false']).default('0'),
 });
 
 export type Config = {
@@ -18,6 +23,7 @@ export type Config = {
   flowsDir: string;
   devTimeScale: number;
   devReceipt: 'valido' | 'dudoso';
+  panel: { port: number; host: string; https: boolean };
   /** true si hay ANTHROPIC_API_KEY (el valor nunca se guarda ni se muestra). */
   anthropicApiKey: boolean;
 };
@@ -38,6 +44,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, envFile = '.env
     flowsDir: path.resolve(parsed.FLOWS_DIR),
     devTimeScale: parsed.DEV_ESCALA_TIEMPO,
     devReceipt: parsed.DEV_COMPROBANTE,
+    panel: {
+      port: parsed.PANEL_PUERTO,
+      host: parsed.PANEL_HOST,
+      https: parsed.PANEL_HTTPS === '1' || parsed.PANEL_HTTPS === 'true',
+    },
     anthropicApiKey: Boolean(env.ANTHROPIC_API_KEY?.trim()),
   };
 }

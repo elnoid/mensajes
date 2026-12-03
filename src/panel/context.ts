@@ -1,0 +1,99 @@
+import type { FastifyReply, FastifyRequest } from 'fastify';
+import { getConnection } from '../db/repos/connections.js';
+import { canAccessConnection, countPanelUsers, userConnectionIds } from '../db/repos/panel-users.js';
+import { ConnectionIdSchema } from '../core/config.js';
+import { type NavConnection, page, type PageOptions } from './layout.js';
+import type { PanelOptions } from './types.js';
+
+/** Avisos tras una acción (redirección con ?aviso=código, para que recargar no repita la acción). */
+export const NOTICES: Record<string, { kind: 'ok' | 'error' | 'info'; text: string }> = {
+  pausado: { kind: 'ok', text: 'Bot pausado en este chat.' },
+  reanudado: { kind: 'ok', text: 'Bot reactivado en este chat.' },
+  etiqueta: { kind: 'ok', text: 'Etiqueta agregada.' },
+  etiqueta_quitada: { kind: 'ok', text: 'Etiqueta quitada.' },
+  flujo_guardado: { kind: 'ok', text: 'Flujo guardado: las clientas nuevas reciben esta versión.' },
+  flujo_activado: { kind: 'ok', text: 'Versión activada: las clientas nuevas reciben esta versión.' },
+  sin_cambios: { kind: 'info', text: 'No hubo cambios: el flujo sigue igual.' },
+  aprobada: { kind: 'ok', text: 'Cuenta aprobada.' },
+  rechazada: { kind: 'ok', text: 'Solicitud rechazada.' },
+  acceso: { kind: 'ok', text: 'Acceso actualizado.' },
+  desactivada: { kind: 'ok', text: 'La cuenta ya no puede entrar.' },
+  activada: { kind: 'ok', text: 'La cuenta puede entrar de nuevo.' },
+  solicitud: {
+    kind: 'ok',
+    text: 'Solicitud enviada. Podrás entrar cuando la dueña del panel apruebe tu cuenta.',
+  },
+  salida: { kind: 'info', text: 'Sesión cerrada.' },
+};
+
+export class PanelContext {
+  constructor(readonly opts: PanelOptions) {}
+
+  get db() {
+    return this.opts.db;
+  }
+
+  now(): Date {
+    return this.opts.clock.now();
+  }
+
+  /** Estado visible: en vivo si corre en este proceso; si no, "Detenida". */
+  connectionStatus(id: string): string {
+    return this.opts.live.status(id) ?? 'stopped';
+  }
+
+  navConnections(req: FastifyRequest): NavConnection[] {
+    if (!req.user) return [];
+    return userConnectionIds(this.db, req.user).map((id) => ({
+      id,
+      name: getConnection(this.db, id)?.name ?? id,
+      status: this.connectionStatus(id),
+    }));
+  }
+
+  notice(req: FastifyRequest): PageOptions['notice'] {
+    const code = (req.query as Record<string, unknown> | undefined)?.aviso;
+    return typeof code === 'string' ? (NOTICES[code] ?? null) : null;
+  }
+
+  render(req: FastifyRequest, reply: FastifyReply, o: Omit<PageOptions, 'user' | 'csrf' | 'connections' | 'demo'>): FastifyReply {
+    const notice = o.notice === undefined ? this.notice(req) : o.notice;
+    return reply.type('text/html; charset=utf-8').send(
+      page({
+        ...o,
+        notice,
+        user: req.user,
+        csrf: req.session?.csrf_token ?? '',
+        connections: this.navConnections(req),
+        pendingRequests: req.user?.all_connections ? countPanelUsers(this.db, 'pending') : 0,
+        demo: this.opts.demo ?? false,
+      }),
+    );
+  }
+
+  /** Conexión de la ruta si el usuario tiene acceso; si no, null (la ruta responde 404 sin revelar si existe). */
+  connectionFor(req: FastifyRequest): string | null {
+    const raw = (req.params as { conn?: string }).conn;
+    const parsed = ConnectionIdSchema.safeParse(raw);
+    if (!parsed.success || !req.user) return null;
+    return canAccessConnection(this.db, req.user, parsed.data) ? parsed.data : null;
+  }
+}
+
+/** Valor de texto de un formulario (si llegó repetido, el primero). */
+export function field(body: unknown, name: string): string {
+  const v = (body as Record<string, unknown> | null | undefined)?.[name];
+  if (Array.isArray(v)) return typeof v[0] === 'string' ? v[0] : '';
+  return typeof v === 'string' ? v : '';
+}
+
+/** Todos los valores de un campo repetido (checkboxes). */
+export function fields(body: unknown, name: string): string[] {
+  const v = (body as Record<string, unknown> | null | undefined)?.[name];
+  if (Array.isArray(v)) return v.filter((x): x is string => typeof x === 'string');
+  return typeof v === 'string' ? [v] : [];
+}
+
+export function query(req: FastifyRequest, name: string): string {
+  return field(req.query, name);
+}

@@ -1,0 +1,110 @@
+import type { FastifyInstance } from 'fastify';
+import { createConnection } from '../../src/db/repos/connections.js';
+import type { DB } from '../../src/db/database.js';
+import { createPanelUser, setUserConnections } from '../../src/db/repos/panel-users.js';
+import { hashPassword } from '../../src/panel/passwords.js';
+import { buildPanel } from '../../src/panel/server.js';
+import { liveFromManager } from '../../src/panel/start.js';
+import { setup as setupBot, silentLog } from '../helpers.js';
+import { makeDataDir } from '../fixtures.js';
+import { loadConnectionSetup } from '../../src/flows/loader.js';
+import { FLOWS_DIR } from '../fixtures.js';
+
+export const CLAVE = 'clave-de-prueba-123';
+
+let hashCache: Promise<string> | null = null;
+export function claveHash(): Promise<string> {
+  hashCache ??= hashPassword(CLAVE);
+  return hashCache;
+}
+
+export async function addUser(
+  db: DB,
+  username: string,
+  access: { all?: boolean; conns?: string[] } = { all: true },
+  status: 'active' | 'pending' = 'active',
+) {
+  const u = createPanelUser(db, { username, name: username.toUpperCase(), passwordHash: await claveHash(), status, at: new Date() });
+  if (status === 'active') setUserConnections(db, u.id, { all: access.all ?? false, connectionIds: access.conns ?? [] });
+  return u;
+}
+
+/** Cliente con cookie: inicia sesión y guarda el token CSRF de la última página. */
+export class Browser {
+  cookie = '';
+  csrf = '';
+  constructor(readonly app: FastifyInstance) {}
+
+  private remember(res: { headers: Record<string, unknown>; body: string }) {
+    const set = res.headers['set-cookie'];
+    const raw = Array.isArray(set) ? set[0] : (set as string | undefined);
+    if (raw) {
+      const pair = raw.split(';')[0]!;
+      this.cookie = pair.endsWith('=') ? '' : pair;
+    }
+    const m = /name="_csrf" value="([^"]+)"/.exec(res.body);
+    if (m) this.csrf = m[1]!;
+  }
+
+  async get(url: string, headers: Record<string, string> = {}) {
+    const res = await this.app.inject({ method: 'GET', url, headers: { ...(this.cookie ? { cookie: this.cookie } : {}), ...headers } });
+    this.remember(res);
+    return res;
+  }
+
+  async post(url: string, form: Record<string, string | string[]> = {}, opts: { csrf?: boolean; headers?: Record<string, string> } = {}) {
+    const body = new URLSearchParams();
+    if (opts.csrf !== false && this.csrf) body.append('_csrf', this.csrf);
+    for (const [k, v] of Object.entries(form)) for (const x of Array.isArray(v) ? v : [v]) body.append(k, x);
+    const res = await this.app.inject({
+      method: 'POST',
+      url,
+      payload: body.toString(),
+      headers: {
+        'content-type': 'application/x-www-form-urlencoded',
+        host: 'localhost:80',
+        ...(this.cookie ? { cookie: this.cookie } : {}),
+        ...opts.headers,
+      },
+    });
+    this.remember(res);
+    return res;
+  }
+
+  async login(username: string, password = CLAVE) {
+    const res = await this.post('/login', { usuario: username, clave: password });
+    if (res.statusCode === 303) {
+      const home = await this.get('/');
+      if (home.statusCode === 303) await this.get(String(home.headers.location));
+    }
+    return res;
+  }
+}
+
+/**
+ * Bot completo (conexiones con WhatsApp falso y flujo de costura) + panel sobre la misma base.
+ */
+export async function panelWithBot(ids: string[] = ['ventas', 'otra']) {
+  const { dataDir, cleanup } = makeDataDir(ids);
+  const bot = setupBot({ dataDir });
+  for (const id of ids) createConnection(bot.db, id, id === 'ventas' ? 'Ventas costura' : id);
+  for (const id of ids) await bot.manager.start(id);
+  const setups = new Map(ids.map((id) => [id, loadConnectionSetup({ flowsDir: FLOWS_DIR, dataDir }, id)]));
+  const app = await buildPanel({
+    db: bot.db,
+    log: silentLog,
+    clock: bot.clock,
+    live: liveFromManager(bot.manager, (id) => setups.get(id)),
+    dataDir,
+  });
+  return {
+    ...bot,
+    app,
+    dataDir,
+    async close() {
+      await app.close();
+      await bot.manager.stopAll();
+      cleanup();
+    },
+  };
+}

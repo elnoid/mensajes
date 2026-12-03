@@ -1,0 +1,170 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { listPanelAudit } from '../../src/db/repos/panel-auth.js';
+import { findPanelUser } from '../../src/db/repos/panel-users.js';
+import { addUser, Browser, CLAVE, panelWithBot } from './helpers.js';
+
+let env: Awaited<ReturnType<typeof panelWithBot>>;
+afterEach(async () => env?.close());
+
+describe('panel: login y sesión', () => {
+  it('sin sesión redirige al login; con clave correcta entra y salir cierra la sesión', async () => {
+    env = await panelWithBot();
+    await addUser(env.db, 'anto');
+    const b = new Browser(env.app);
+    const res = await b.get('/c/ventas/chats');
+    expect(res.statusCode).toBe(303);
+    expect(res.headers.location).toBe('/login?siguiente=%2Fc%2Fventas%2Fchats');
+
+    const ok = await b.post('/login', { usuario: 'Anto', clave: CLAVE, siguiente: '/c/ventas/chats' });
+    expect(ok.statusCode).toBe(303);
+    expect(ok.headers.location).toBe('/c/ventas/chats');
+    const cookie = String(ok.headers['set-cookie']);
+    expect(cookie).toMatch(/^sid=[A-Za-z0-9_-]{43}; Path=\/; HttpOnly; SameSite=Lax; Max-Age=604800$/);
+    expect((await b.get('/c/ventas/chats')).statusCode).toBe(200);
+
+    await b.get('/');
+    const out = await b.post('/logout');
+    expect(out.headers.location).toBe('/login?aviso=salida');
+    expect((await b.get('/c/ventas')).statusCode).toBe(303);
+  });
+
+  it('la sesión solo guarda el hash del token y vence a los 7 días', async () => {
+    env = await panelWithBot();
+    await addUser(env.db, 'anto');
+    const b = new Browser(env.app);
+    await b.login('anto');
+    const token = b.cookie.split('=')[1]!;
+    const rows = env.db.prepare('SELECT token_hash FROM panel_sessions').all() as { token_hash: string }[];
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.token_hash).not.toContain(token);
+    env.clock.advance(7 * 86_400_000 + 1000);
+    expect((await b.get('/c/ventas')).statusCode).toBe(303);
+  });
+
+  it('clave incorrecta: mensaje genérico; 5 fallos bloquean 15 minutos (también con la clave correcta)', async () => {
+    env = await panelWithBot();
+    await addUser(env.db, 'anto');
+    const b = new Browser(env.app);
+    const bad = await b.post('/login', { usuario: 'anto', clave: 'otra-clave-mala' });
+    expect(bad.statusCode).toBe(401);
+    expect(bad.body).toContain('Usuario o clave incorrectos.');
+    const nobody = await b.post('/login', { usuario: 'nadie', clave: 'otra-clave-mala' });
+    expect(nobody.body).toContain('Usuario o clave incorrectos.');
+    for (let i = 0; i < 4; i++) await b.post('/login', { usuario: 'anto', clave: 'x' });
+    const blocked = await b.login('anto');
+    expect(blocked.statusCode).toBe(429);
+    expect(blocked.body).toContain('Demasiados intentos');
+    env.clock.advance(16 * 60_000);
+    expect((await b.login('anto')).statusCode).toBe(303);
+  });
+
+  it('un POST sin token CSRF o desde otro sitio se rechaza', async () => {
+    env = await panelWithBot();
+    await addUser(env.db, 'anto');
+    const b = new Browser(env.app);
+    await b.login('anto');
+    const noCsrf = await b.post('/logout', {}, { csrf: false });
+    expect(noCsrf.statusCode).toBe(403);
+    const foreign = await b.post('/logout', {}, { headers: { origin: 'https://malo.example' } });
+    expect(foreign.statusCode).toBe(403);
+    const crossSite = await b.post('/login', { usuario: 'anto', clave: CLAVE }, { headers: { 'sec-fetch-site': 'cross-site' } });
+    expect(crossSite.statusCode).toBe(403);
+  });
+
+  it('encabezados de seguridad y sin caché en las páginas', async () => {
+    env = await panelWithBot();
+    const res = await new Browser(env.app).get('/login');
+    expect(res.headers['content-security-policy']).toContain("script-src 'self'");
+    expect(res.headers['x-frame-options']).toBe('DENY');
+    expect(res.headers['cache-control']).toBe('no-store');
+  });
+
+  it('no redirige a otro sitio después del login', async () => {
+    env = await panelWithBot();
+    await addUser(env.db, 'anto');
+    const res = await new Browser(env.app).post('/login', { usuario: 'anto', clave: CLAVE, siguiente: '//malo.example/x' });
+    expect(res.headers.location).toBe('/');
+  });
+});
+
+describe('panel: cuentas con aprobación', () => {
+  it('una solicitud queda pendiente, no puede entrar, y al aprobarla ve solo sus conexiones', async () => {
+    env = await panelWithBot();
+    const owner = await addUser(env.db, 'anto');
+    const visitante = new Browser(env.app);
+    const sent = await visitante.post('/registro', { nombre: 'Leo', usuario: 'leo', clave: 'clave-de-leo-123', clave2: 'clave-de-leo-123', nota: 'Soy Leo' });
+    expect(sent.statusCode).toBe(303);
+    expect(sent.headers.location).toBe('/login?aviso=solicitud');
+    expect(findPanelUser(env.db, 'leo')!.status).toBe('pending');
+
+    const pending = await visitante.login('leo', 'clave-de-leo-123');
+    expect(pending.statusCode).toBe(403);
+    expect(pending.body).toContain('espera aprobación');
+
+    const anto = new Browser(env.app);
+    await anto.login('anto');
+    const page = await anto.get('/cuentas');
+    expect(page.body).toContain('Soy Leo');
+    expect(page.body).toContain('class="contador">1<');
+    const leo = findPanelUser(env.db, 'leo')!;
+    const noConn = await anto.post(`/cuentas/${leo.id}/aprobar`, {});
+    expect(noConn.statusCode).toBe(400);
+    const approved = await anto.post(`/cuentas/${leo.id}/aprobar`, { conexion: 'otra' });
+    expect(approved.headers.location).toBe('/cuentas?aviso=aprobada');
+    expect(findPanelUser(env.db, 'leo')).toMatchObject({ status: 'active', approved_by: owner.id });
+
+    const entra = await visitante.login('leo', 'clave-de-leo-123');
+    expect(entra.statusCode).toBe(303);
+    expect((await visitante.get('/')).headers.location).toBe('/c/otra');
+    expect((await visitante.get('/c/otra')).statusCode).toBe(200);
+    expect((await visitante.get('/c/ventas')).statusCode).toBe(404);
+    expect((await visitante.get('/c/ventas/chats')).statusCode).toBe(404);
+    expect((await visitante.get('/cuentas')).statusCode).toBe(404);
+    expect(listPanelAudit(env.db).map((a) => a.action)).toContain('aprobar_cuenta');
+  });
+
+  it('rechazar borra la solicitud; quitar el acceso cierra sus sesiones', async () => {
+    env = await panelWithBot();
+    await addUser(env.db, 'anto');
+    const x = await addUser(env.db, 'x', {}, 'pending');
+    const leo = await addUser(env.db, 'leo', { conns: ['ventas'] });
+    const anto = new Browser(env.app);
+    await anto.login('anto');
+    await anto.post(`/cuentas/${x.id}/rechazar`);
+    expect(findPanelUser(env.db, 'x')).toBeUndefined();
+
+    const b = new Browser(env.app);
+    await b.login('leo');
+    expect((await b.get('/c/ventas')).statusCode).toBe(200);
+    await anto.post(`/cuentas/${leo.id}/desactivar`);
+    expect((await b.get('/c/ventas')).statusCode).toBe(303);
+    expect((await b.login('leo')).statusCode).toBe(403);
+  });
+
+  it('valida la solicitud y limita la cantidad por IP', async () => {
+    env = await panelWithBot();
+    await addUser(env.db, 'anto');
+    const v = new Browser(env.app);
+    const bad = await v.post('/registro', { nombre: '', usuario: 'a', clave: 'corta', clave2: 'corta' });
+    expect(bad.statusCode).toBe(400);
+    expect(bad.body).toContain('escribe tu nombre');
+    expect(bad.body).toContain('al menos 10 caracteres');
+    const taken = await v.post('/registro', { nombre: 'Otra', usuario: 'anto', clave: 'clave-larga-123', clave2: 'clave-larga-123' });
+    expect(taken.body).toContain('no está disponible');
+    for (const u of ['usu1', 'usu2', 'usu3']) {
+      expect((await v.post('/registro', { nombre: u, usuario: u, clave: 'clave-larga-123', clave2: 'clave-larga-123' })).statusCode).toBe(303);
+    }
+    const limit = await v.post('/registro', { nombre: 'usu4', usuario: 'usu4', clave: 'clave-larga-123', clave2: 'clave-larga-123' });
+    expect(limit.statusCode).toBe(429);
+  });
+
+  it('solo quien ve todas las conexiones administra cuentas', async () => {
+    env = await panelWithBot();
+    await addUser(env.db, 'leo', { conns: ['ventas'] });
+    const x = await addUser(env.db, 'x', {}, 'pending');
+    const b = new Browser(env.app);
+    await b.login('leo');
+    expect((await b.post(`/cuentas/${x.id}/aprobar`, { todas: '1' })).statusCode).toBe(404);
+    expect(findPanelUser(env.db, 'x')!.status).toBe('pending');
+  });
+});

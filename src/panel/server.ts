@@ -1,0 +1,125 @@
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import formbody from '@fastify/formbody';
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
+import { field, PanelContext } from './context.js';
+import { html } from './html.js';
+import { accountRoutes } from './routes/accounts.js';
+import { authRoutes } from './routes/auth.js';
+import { chatRoutes } from './routes/chats.js';
+import { connectionRoutes } from './routes/connections.js';
+import { flowRoutes } from './routes/flows.js';
+import { funnelRoutes } from './routes/funnel.js';
+import { loadSession } from './session.js';
+import { CSS } from './styles.js';
+import type { PanelOptions } from './types.js';
+
+const require = createRequire(import.meta.url);
+const HTMX = readFileSync(require.resolve('htmx.org/dist/htmx.min.js'));
+
+/** Rutas que no piden sesión. */
+const PUBLIC = new Set(['/login', '/registro', '/salud', '/static/htmx.min.js', '/static/panel.css', '/favicon.ico']);
+
+const SECURITY_HEADERS: Record<string, string> = {
+  'content-security-policy':
+    "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; " +
+    "form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
+  'x-frame-options': 'DENY',
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'same-origin',
+  'permissions-policy': 'camera=(), microphone=(), geolocation=()',
+};
+
+/** Un POST solo se acepta si viene de una página del propio panel. */
+function sameOrigin(req: FastifyRequest): boolean {
+  const origin = req.headers.origin;
+  if (origin) {
+    try {
+      return new URL(origin).host === req.headers.host;
+    } catch {
+      return false;
+    }
+  }
+  const site = req.headers['sec-fetch-site'];
+  return site === undefined || site === 'same-origin' || site === 'none';
+}
+
+export function errorPage(ctx: PanelContext, req: FastifyRequest, reply: FastifyReply, code: number, text: string): FastifyReply {
+  reply.code(code);
+  return ctx.render(req, reply, {
+    title: code === 404 ? 'No encontrado' : 'Error',
+    notice: null,
+    body: html`<section class="tarjeta"><h1>${code === 404 ? 'No encontrado' : 'No se pudo completar'}</h1>
+      <p>${text}</p><p><a href="/">Volver al inicio</a></p></section>`,
+  });
+}
+
+/**
+ * Panel web (Fastify + htmx). Escucha solo en 127.0.0.1: en el servidor, Caddy pone el HTTPS.
+ * Cada ruta /c/:conn/... revisa que el usuario tenga acceso a esa conexión.
+ */
+export async function buildPanel(opts: PanelOptions): Promise<FastifyInstance> {
+  const https = opts.https ?? false;
+  const app = Fastify({
+    logger: false,
+    bodyLimit: 512 * 1024,
+    trustProxy: https ? ['127.0.0.1', '::1'] : false,
+    routerOptions: { ignoreTrailingSlash: true },
+  });
+  const ctx = new PanelContext(opts);
+  await app.register(formbody);
+  app.decorateRequest('user', null);
+  app.decorateRequest('session', null);
+
+  app.addHook('onSend', async (req, reply, payload) => {
+    for (const [k, v] of Object.entries(SECURITY_HEADERS)) reply.header(k, v);
+    if (!req.url.startsWith('/static/')) reply.header('cache-control', 'no-store');
+    return payload;
+  });
+
+  app.addHook('preHandler', async (req, reply) => {
+    loadSession(opts.db, req, https, ctx.now());
+    const url = req.url.split('?')[0]!;
+    if (req.method === 'POST') {
+      if (!sameOrigin(req)) return errorPage(ctx, req, reply, 403, 'Solicitud rechazada (origen distinto).');
+      if (req.session) {
+        const token = field(req.body, '_csrf') || String(req.headers['x-csrf-token'] ?? '');
+        if (token !== req.session.csrf_token) {
+          return errorPage(ctx, req, reply, 403, 'La página expiró. Recárgala e intenta de nuevo.');
+        }
+      }
+    }
+    if (PUBLIC.has(url) || req.user) return;
+    if (req.method === 'GET' && !req.headers['hx-request']) {
+      const next = url === '/' ? '' : `?siguiente=${encodeURIComponent(req.url)}`;
+      return reply.redirect(`/login${next}`, 303);
+    }
+    if (req.headers['hx-request']) reply.header('hx-redirect', '/login');
+    return reply.code(401).send('Inicia sesión');
+  });
+
+  app.get('/static/htmx.min.js', (_req, reply) =>
+    reply.type('text/javascript; charset=utf-8').header('cache-control', 'public, max-age=86400').send(HTMX),
+  );
+  app.get('/static/panel.css', (_req, reply) =>
+    reply.type('text/css; charset=utf-8').header('cache-control', 'public, max-age=3600').send(CSS),
+  );
+  app.get('/favicon.ico', (_req, reply) => reply.code(204).send());
+  app.get('/salud', () => ({ ok: true }));
+
+  authRoutes(app, ctx);
+  accountRoutes(app, ctx);
+  connectionRoutes(app, ctx);
+  chatRoutes(app, ctx);
+  funnelRoutes(app, ctx);
+  flowRoutes(app, ctx);
+
+  app.setNotFoundHandler((req, reply) => errorPage(ctx, req, reply, 404, 'Esta página no existe o no tienes acceso.'));
+  app.setErrorHandler((err, req, reply) => {
+    opts.log.error({ err, url: req.url }, 'error en el panel');
+    const status = (err as { statusCode?: number }).statusCode;
+    if (status && status >= 400 && status < 500) return errorPage(ctx, req, reply, status, 'Solicitud inválida.');
+    return errorPage(ctx, req, reply, 500, 'Ocurrió un error inesperado. Quedó registrado en el log.');
+  });
+  return app;
+}
