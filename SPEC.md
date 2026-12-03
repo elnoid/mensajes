@@ -165,6 +165,7 @@ Estado: 1, 2 y 3 cerradas y probadas en Windows con el número de prueba (iterac
 | 3 | Motor de flujo, programador, horario de silencio, pausas humanizadas, comandos, envío de audio/imagen/PDF | Tests con reloj falso: secuencia de `docs/flujo-costura.md`, seguimiento a los 30 min, cancelación por intención, reanudación tras reinicio, silencio 22:00–09:00 |
 | 4 | IA: intenciones, respuestas, fechas, comprobantes, costos | Tests con cliente simulado + `npm run ai:eval` contra la API real |
 | 5 | Panel | Tests de rutas + `npm run e2e` |
+| 5d | Cuentas con varios números (máx. 5) y flujos de la cuenta con "Dónde funciona" — plan en `docs/plan-multinumero.md` | Por paso: tests + `npm run e2e` + revisión en `panel:demo` |
 | 5b | Prueba local 1–2 días con flujo real | Sin errores, embudo coherente, seguimientos a tiempo |
 | 6 | Despliegue y respaldos | `deploy/verify.sh`: HTTPS, reinicio sin QR, restauración + `integrity_check` |
 | 7 | Cambio al número de ventas, apagar Sendypro | 48 h sin errores con flujo real |
