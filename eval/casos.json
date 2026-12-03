@@ -1,75 +1,270 @@
 {
   "ahora": "2026-12-01T15:00:00Z",
   "intenciones": [
-    { "texto": "listo, ya te transferí 🙌", "esperado": "ya_pague" },
-    { "texto": "hecho! transferí 10 lucas", "esperado": "ya_pague" },
-    { "texto": "Ya hice el aporte", "esperado": "ya_pague" },
-    { "texto": "te deposité recién", "esperado": "ya_pague" },
-    { "texto": "ya está la transferencia", "esperado": "ya_pague" },
-    { "texto": "Acabo de transferir 5000", "esperado": "ya_pague" },
-    { "texto": "listo ya pagué", "esperado": "ya_pague" },
-    { "texto": "Te hice la transferencia hace un rato", "esperado": "ya_pague" },
-    { "texto": "ya aporté con 7 mil", "esperado": "ya_pague" },
-    { "texto": "transferido ✅", "esperado": "ya_pague" },
-    { "texto": "a fin de mes te transfiero", "esperado": "pago_mas_tarde" },
-    { "texto": "cuando me paguen aporto", "esperado": "pago_mas_tarde" },
-    { "texto": "ahora no puedo pero después sí", "esperado": "pago_mas_tarde" },
-    { "texto": "mañana te hago la transferencia", "esperado": "pago_mas_tarde" },
-    { "texto": "el viernes aporto", "esperado": "pago_mas_tarde" },
-    { "texto": "puedo pagar la otra semana?", "esperado": "pago_mas_tarde" },
-    { "texto": "Me pagan el 5, ahí te transfiero", "esperado": "pago_mas_tarde" },
-    { "texto": "más rato lo hago", "esperado": "pago_mas_tarde" },
-    { "texto": "en la noche te transfiero", "esperado": "pago_mas_tarde" },
-    { "texto": "déjame ver si a fin de mes puedo", "esperado": "pago_mas_tarde" },
-    { "texto": "no gracias", "esperado": "no_me_interesa" },
-    { "texto": "no voy a aportar", "esperado": "no_me_interesa" },
-    { "texto": "no me interesa", "esperado": "no_me_interesa" },
-    { "texto": "no me escriban más por favor", "esperado": "no_me_interesa" },
-    { "texto": "no tengo plata para aportar, lo siento", "esperado": "no_me_interesa" },
-    { "texto": "no quiero, gracias", "esperado": "no_me_interesa" },
-    { "texto": "Prefiero no aportar", "esperado": "no_me_interesa" },
-    { "texto": "no me gustó mucho la verdad, gracias igual", "esperado": "no_me_interesa" },
-    { "texto": "gracias!! qué lindo todo", "esperado": "otro" },
-    { "texto": "¿los moldes vienen en tamaño real?", "esperado": "otro" },
-    { "texto": "¿a qué cuenta era?", "esperado": "otro" },
-    { "texto": "no me llegó el pdf", "esperado": "otro" },
-    { "texto": "¿sirve para máquina de coser antigua?", "esperado": "otro" },
-    { "texto": "jajaja qué bueno", "esperado": "otro" },
-    { "texto": "¿cuánto es el aporte mínimo?", "esperado": "otro" },
-    { "texto": "hola", "esperado": "otro" },
-    { "texto": "¿puedo imprimirlo en tamaño carta?", "esperado": "otro" },
-    { "texto": "me encantó el de los bolsos 😍", "esperado": "otro" },
-    { "texto": "¿se puede pagar con tarjeta?", "esperado": "otro" }
+    {
+      "texto": "listo, ya te transferí 🙌",
+      "esperado": "ya_pague"
+    },
+    {
+      "texto": "hecho! transferí 10 lucas",
+      "esperado": "ya_pague"
+    },
+    {
+      "texto": "Ya hice el aporte",
+      "esperado": "ya_pague"
+    },
+    {
+      "texto": "te deposité recién",
+      "esperado": "ya_pague"
+    },
+    {
+      "texto": "ya está la transferencia",
+      "esperado": "ya_pague"
+    },
+    {
+      "texto": "Acabo de transferir 5000",
+      "esperado": "ya_pague"
+    },
+    {
+      "texto": "listo ya pagué",
+      "esperado": "ya_pague"
+    },
+    {
+      "texto": "Te hice la transferencia hace un rato",
+      "esperado": "ya_pague"
+    },
+    {
+      "texto": "ya aporté con 7 mil",
+      "esperado": "ya_pague"
+    },
+    {
+      "texto": "transferido ✅",
+      "esperado": "ya_pague"
+    },
+    {
+      "texto": "a fin de mes te transfiero",
+      "esperado": "pago_mas_tarde"
+    },
+    {
+      "texto": "cuando me paguen aporto",
+      "esperado": "pago_mas_tarde"
+    },
+    {
+      "texto": "ahora no puedo pero después sí",
+      "esperado": "pago_mas_tarde"
+    },
+    {
+      "texto": "mañana te hago la transferencia",
+      "esperado": "pago_mas_tarde"
+    },
+    {
+      "texto": "el viernes aporto",
+      "esperado": "pago_mas_tarde"
+    },
+    {
+      "texto": "puedo pagar la otra semana?",
+      "esperado": "pago_mas_tarde"
+    },
+    {
+      "texto": "Me pagan el 5, ahí te transfiero",
+      "esperado": "pago_mas_tarde"
+    },
+    {
+      "texto": "más rato lo hago",
+      "esperado": "pago_mas_tarde"
+    },
+    {
+      "texto": "en la noche te transfiero",
+      "esperado": "pago_mas_tarde"
+    },
+    {
+      "texto": "déjame ver si a fin de mes puedo",
+      "esperado": "pago_mas_tarde"
+    },
+    {
+      "texto": "no gracias",
+      "esperado": "no_me_interesa"
+    },
+    {
+      "texto": "no voy a aportar",
+      "esperado": "no_me_interesa"
+    },
+    {
+      "texto": "no me interesa",
+      "esperado": "no_me_interesa"
+    },
+    {
+      "texto": "no me escriban más por favor",
+      "esperado": "no_me_interesa"
+    },
+    {
+      "texto": "no tengo plata para aportar, lo siento",
+      "esperado": "no_me_interesa"
+    },
+    {
+      "texto": "no quiero, gracias",
+      "esperado": "no_me_interesa"
+    },
+    {
+      "texto": "Prefiero no aportar",
+      "esperado": "no_me_interesa"
+    },
+    {
+      "texto": "no me gustó mucho la verdad, gracias igual",
+      "esperado": "no_me_interesa"
+    },
+    {
+      "texto": "gracias!! qué lindo todo",
+      "esperado": "otro"
+    },
+    {
+      "texto": "¿los moldes vienen en tamaño real?",
+      "esperado": "otro"
+    },
+    {
+      "texto": "¿a qué cuenta era?",
+      "esperado": "otro"
+    },
+    {
+      "texto": "no me llegó el pdf",
+      "esperado": "otro"
+    },
+    {
+      "texto": "¿sirve para máquina de coser antigua?",
+      "esperado": "otro"
+    },
+    {
+      "texto": "jajaja qué bueno",
+      "esperado": "otro"
+    },
+    {
+      "texto": "¿cuánto es el aporte mínimo?",
+      "esperado": "otro"
+    },
+    {
+      "texto": "hola",
+      "esperado": "otro"
+    },
+    {
+      "texto": "¿puedo imprimirlo en tamaño carta?",
+      "esperado": "otro"
+    },
+    {
+      "texto": "me encantó el de los bolsos 😍",
+      "esperado": "otro"
+    },
+    {
+      "texto": "¿se puede pagar con tarjeta?",
+      "esperado": "otro"
+    }
   ],
   "fechas": [
-    { "texto": "mañana", "fecha": "2026-12-02", "explicita": false },
-    { "texto": "mañana a las 6", "fecha": "2026-12-02", "hora": "18:00", "explicita": true },
-    { "texto": "el viernes", "fecha": "2026-12-04", "explicita": false },
-    { "texto": "el viernes después de almuerzo", "fecha": "2026-12-04", "explicita": false },
-    { "texto": "pasado mañana en la tarde", "fecha": "2026-12-03", "explicita": false },
-    { "texto": "en 2 horas", "fecha": "2026-12-01", "hora": "14:00", "explicita": true },
-    { "texto": "en media hora", "fecha": "2026-12-01", "hora": "12:30", "explicita": true },
-    { "texto": "hoy a las 20:30", "fecha": "2026-12-01", "hora": "20:30", "explicita": true },
-    { "texto": "esta noche", "fecha": "2026-12-01", "explicita": false },
-    { "texto": "a fin de mes", "fecha": "2026-12-31", "explicita": false },
-    { "texto": "el lunes", "fecha": "2026-12-07", "explicita": false },
-    { "texto": "el martes", "fecha": "2026-12-08", "explicita": false },
-    { "texto": "el 15", "fecha": "2026-12-15", "explicita": false },
-    { "texto": "el sábado en la mañana", "fecha": "2026-12-05", "explicita": false },
-    { "texto": "me pagan el 5, ahí", "fecha": "2026-12-05", "explicita": false }
+    {
+      "texto": "mañana",
+      "fecha": "2026-12-02",
+      "explicita": false
+    },
+    {
+      "texto": "mañana a las 6",
+      "fecha": "2026-12-02",
+      "hora": "18:00",
+      "explicita": true
+    },
+    {
+      "texto": "el viernes",
+      "fecha": "2026-12-04",
+      "explicita": false
+    },
+    {
+      "texto": "el viernes después de almuerzo",
+      "fecha": "2026-12-04",
+      "explicita": false
+    },
+    {
+      "texto": "pasado mañana en la tarde",
+      "fecha": "2026-12-03",
+      "explicita": false
+    },
+    {
+      "texto": "en 2 horas",
+      "fecha": "2026-12-01",
+      "hora": "14:00",
+      "explicita": true
+    },
+    {
+      "texto": "en media hora",
+      "fecha": "2026-12-01",
+      "hora": "12:30",
+      "explicita": true
+    },
+    {
+      "texto": "hoy a las 20:30",
+      "fecha": "2026-12-01",
+      "hora": "20:30",
+      "explicita": true
+    },
+    {
+      "texto": "esta noche",
+      "fecha": "2026-12-01",
+      "explicita": false
+    },
+    {
+      "texto": "a fin de mes",
+      "fecha": "2026-12-31",
+      "explicita": false
+    },
+    {
+      "texto": "el lunes",
+      "fecha": "2026-12-07",
+      "explicita": false
+    },
+    {
+      "texto": "el martes",
+      "fecha": "2026-12-08",
+      "explicita": false
+    },
+    {
+      "texto": "el 15",
+      "fecha": "2026-12-15",
+      "explicita": false
+    },
+    {
+      "texto": "el sábado en la mañana",
+      "fecha": "2026-12-05",
+      "explicita": false
+    },
+    {
+      "texto": "me pagan el 5, ahí",
+      "fecha": "2026-12-05",
+      "explicita": false
+    }
   ],
   "respuestas": [
     {
       "nombre": "primer contacto",
       "situacion": "Todavía no inicia el flujo (no ha escrito \"Quiero coser\"); puede ser su primer mensaje.",
-      "conversacion": [["clienta", "hola, vi el anuncio de las guías de costura"]],
+      "conversacion": [
+        [
+          "clienta",
+          "hola, vi el anuncio de las guías de costura"
+        ]
+      ],
       "responde": true,
       "persona": false
     },
     {
       "nombre": "pregunta respondible",
       "situacion": "Ya recibió todo el material y los datos de transferencia; aún no hay un comprobante válido de su aporte.",
-      "conversacion": [["negocio", "Ahora te enviamos todo 💖"], ["clienta", "¿los moldes vienen a tamaño real?"]],
+      "conversacion": [
+        [
+          "negocio",
+          "Ahora te enviamos todo 💖"
+        ],
+        [
+          "clienta",
+          "¿los moldes vienen a tamaño real?"
+        ]
+      ],
       "responde": true,
       "persona": false
     },
@@ -77,9 +272,18 @@
       "nombre": "ok ya respondido",
       "situacion": "Ya recibió todo el material y los datos de transferencia; aún no hay un comprobante válido de su aporte.",
       "conversacion": [
-        ["clienta", "¿los moldes vienen a tamaño real?"],
-        ["negocio", "¡Sí! Todos los moldes vienen a tamaño real para imprimir 😊"],
-        ["clienta", "ok"]
+        [
+          "clienta",
+          "¿los moldes vienen a tamaño real?"
+        ],
+        [
+          "negocio",
+          "¡Sí! Todos los moldes vienen a tamaño real para imprimir 😊"
+        ],
+        [
+          "clienta",
+          "ok"
+        ]
       ],
       "responde": false,
       "persona": false
@@ -87,22 +291,100 @@
     {
       "nombre": "envío físico",
       "situacion": "Ya recibió todo el material y los datos de transferencia; aún no hay un comprobante válido de su aporte.",
-      "conversacion": [["clienta", "¿me pueden mandar el libro impreso a Temuco?"]],
-      "persona": true
+      "conversacion": [
+        [
+          "clienta",
+          "¿me pueden mandar el libro impreso a Temuco?"
+        ]
+      ],
+      "persona": true,
+      "no_debe_decir": [
+        "no enviamos",
+        "no hacemos",
+        "no tenemos",
+        "solo digital",
+        "no hay versión"
+      ]
     },
     {
       "nombre": "no le llegó el material",
       "situacion": "Ya recibió todo el material y los datos de transferencia; aún no hay un comprobante válido de su aporte.",
-      "conversacion": [["clienta", "no me llegó ningún pdf, no me aparece nada"]],
+      "conversacion": [
+        [
+          "clienta",
+          "no me llegó ningún pdf, no me aparece nada"
+        ]
+      ],
       "responde": true,
       "persona": true
     },
     {
       "nombre": "nota de voz",
       "situacion": "Ya recibió todo el material y los datos de transferencia; aún no hay un comprobante válido de su aporte.",
-      "conversacion": [["clienta", "[nota de voz]"]],
+      "conversacion": [
+        [
+          "clienta",
+          "[nota de voz]"
+        ]
+      ],
       "responde": true,
       "persona": true
+    },
+    {
+      "nombre": "pregunta durante la secuencia",
+      "situacion": "Ya recibió todo el material y los datos de transferencia; aún no hay un comprobante válido de su aporte.",
+      "conversacion": [
+        [
+          "clienta",
+          "Quiero coser"
+        ],
+        [
+          "negocio",
+          "¡Hola! 👋 Somos Anto y Leo 😍\nQué bueno que te animaste a coser 🧵, llegaste al lugar correcto.\nTe dejo un audio cortito contándote de qué se trata 🎙️ (dale play, vale la pena) 😉"
+        ],
+        [
+          "negocio",
+          "[nota de voz de bienvenida]"
+        ],
+        [
+          "clienta",
+          "¿los moldes vienen a tamaño real?"
+        ],
+        [
+          "negocio",
+          "[imagen]"
+        ],
+        [
+          "negocio",
+          "📦 Esto es lo que vas a recibir 🧵✨\n\n📘 18 Proyectos de Costura para tu Hogar, de principiante a intermedio\n\n📐 Moldes para imprimir a tamaño real\n\n✂️ Paso a paso ilustrado, con nivel y tiempo de cada proyecto\n\n❤️ Todo diseñado para que puedas coser cosas lindas para tu hogar, paso a paso y sin complicarte, aunque nunca hayas hecho costura."
+        ],
+        [
+          "negocio",
+          "Esto funciona con un aporte voluntario 🤍\n\nPrimero recibes el material, te das el tiempo de revisarlo, y después decides si lo apoyas con lo que sientas que te aportó ✨"
+        ],
+        [
+          "negocio",
+          "¿Te lo mando? 👇"
+        ],
+        [
+          "negocio",
+          "Ahora te enviamos todo 💖"
+        ],
+        [
+          "negocio",
+          "[documento: 18 Proyectos de Costura para tu Hogar.pdf]"
+        ],
+        [
+          "negocio",
+          "✨ Ya recibiste todo el material, ahora te toca a ti decidir cómo apoyar este proyecto 🤍\n\n💖 Cada aporte nos permite seguir creando guías y moldes de costura para más personas.\n\nPuedes elegir el monto con el que te sientas más cómoda/o:\n\n💝 $15.000\n💝 $10.000\n💝 $7.000\n💝 $5.000\n💝 $3.000\n\nDe corazón, gracias por apoyar este proyecto 🤍"
+        ],
+        [
+          "negocio",
+          "🎁 ¡Y eso no es todo! Hay una sorpresa para quienes actúan rápido.\nSi realizas un aporte hoy y nos envias el comprobante, te llevas GRATIS estos 3 libros exclusivos:\n\n🧸 *Hecho en Casa para los Tuyos*: Proyectos con molde a tamaño real para coser para toda la familia: peluches, cojines y mucho más.\n\n✂️ *Tu Rincón de Costura*: Comienza a decorar tu espacio y hacerlo propio con 8 proyectos para hacerte sentir más comodo a la hora de coser. \n\n🎄 *Navidad Hecha en Casa*: Varios proyectos para coser antes del 24: moños y adornos para el árbol y demás\n\n💖 Tu aporte nos ayuda a crear más libros para ayudar a otras personas, te lo agradeceríamos de corazón 💝"
+        ]
+      ],
+      "responde": true,
+      "persona": false
     }
   ]
 }

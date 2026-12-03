@@ -35,6 +35,8 @@ type Casos = {
     conversacion: ['clienta' | 'negocio', string][];
     responde?: boolean;
     persona?: boolean;
+    /** Frases que la respuesta NO debe contener (minúsculas). */
+    no_debe_decir?: string[];
   }[];
 };
 
@@ -110,8 +112,12 @@ if (want('respuestas')) {
     const history: ChatLine[] = c.conversacion.map(([from, text]) => ({ from, text, at: now }));
     const got = await replies.write({ ...ctx, prompt, contactName: 'Ana', situation: c.situacion, history, now, timeZone: tz });
     if (!got) return [false, `${c.nombre} → la IA no respondió`];
-    const pass = (c.responde === undefined || got.respond === c.responde) && (c.persona === undefined || got.needsHuman === c.persona);
-    const detalle = `responde=${got.respond} persona=${got.needsHuman}${got.respond ? ` «${got.reply}»` : ''}`;
+    const prohibida = (c.no_debe_decir ?? []).find((f) => got.reply.toLowerCase().includes(f));
+    const pass =
+      (c.responde === undefined || got.respond === c.responde) &&
+      (c.persona === undefined || got.needsHuman === c.persona) &&
+      !prohibida;
+    const detalle = `responde=${got.respond} persona=${got.needsHuman}${got.respond ? ` «${got.reply}»` : ''}${prohibida ? ` (dijo "${prohibida}")` : ''}`;
     return [pass, `${c.nombre} → ${detalle}`];
   });
 }
