@@ -178,12 +178,10 @@ input[type=checkbox] { width: auto; accent-color: var(--acento); }
 .numeros { display: grid; gap: .8rem; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
 .numeros label { font-weight: 400; font-size: .92rem; }
 .ayuda { color: var(--sutil); font-size: .9rem; margin: 0; }
-.acceso { max-width: 420px; margin: 2rem auto; }
 .en-linea { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin: 0; }
 .en-linea input, .en-linea select { width: auto; flex: 1 1 140px; }
 .fila-acciones { display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-start; }
 .check { display: flex; gap: .5rem; align-items: center; font-weight: 400; }
-.acceso-conexiones fieldset { border: 1px solid var(--borde); border-radius: var(--radio-chico); margin: 0 0 .6rem; }
 
 .etiqueta { display: inline-block; font-size: .74rem; font-weight: 600; padding: .08rem .55rem; border-radius: 999px;
   background: var(--gris-suave); color: var(--sutil); }
@@ -288,8 +286,6 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-sp
 .diferencias td { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 12rem; }
 .diferencias .antes { background: var(--alerta-suave); }
 .diferencias .despues { background: var(--ok-suave); }
-.solicitud { border-top: 1px solid var(--borde); padding: .8rem 0; }
-.solicitud blockquote { margin: .4rem 0 .6rem; padding: .3rem .7rem; border-left: 3px solid var(--acento); color: var(--sutil); }
 details summary { cursor: pointer; color: var(--acento); }
 details[open] { padding-top: .4rem; }
 .selector[open] { padding-top: 0; }
@@ -530,6 +526,70 @@ button.agregar-boton:hover { background: var(--acento-suave); }
   .paso-barra .tiempo { order: 3; width: 100%; }
   .tiempo-campo .numero-corto { width: 3rem; }
 }
+/* ── Entrar y pedir cuenta ── */
+.acceso { max-width: 400px; margin: clamp(1rem, 7vh, 4.5rem) auto 2rem; }
+.acceso-ancho { max-width: 500px; }
+.acceso-marca { display: flex; align-items: center; gap: .7rem; margin: 0 0 1.1rem .2rem; }
+.acceso-marca strong { display: block; font-size: 1.15rem; font-weight: 800; letter-spacing: -.02em; line-height: 1.2; }
+.acceso-marca small { font-size: .85rem; }
+.acceso-logo { width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; flex: none;
+  background: var(--acento); color: var(--acento-texto); }
+.acceso-logo .icono { width: 1.4rem; height: 1.4rem; }
+.acceso-tarjeta { padding: 1.5rem 1.5rem 1.2rem; margin: 0; }
+.acceso-tarjeta h1 { margin: 0 0 1.1rem; }
+.acceso-tarjeta .formulario small { font-weight: 400; }
+.ancho-completo { width: 100%; justify-content: center; padding-top: .6rem; padding-bottom: .6rem; margin-top: .2rem; }
+.acceso-pie { margin: 1.2rem -1.5rem 0; padding: 1rem 1.5rem 0; border-top: 1px solid var(--borde); color: var(--sutil);
+  font-size: .9rem; text-align: center; }
+.dos-campos { display: grid; gap: .9rem; grid-template-columns: 1fr 1fr; }
+.opcional { font-size: .78rem; font-weight: 500; color: var(--sutil); background: var(--gris-suave); border-radius: 999px;
+  padding: .05rem .5rem; margin-left: .25rem; }
+.pasos-solicitud { list-style: none; margin: 0 0 1.2rem; padding: 0; display: flex; flex-direction: column; gap: .45rem; font-size: .9rem; }
+.pasos-solicitud li { display: flex; gap: .6rem; align-items: flex-start; }
+.pasos-solicitud li > span:first-child { width: 1.45rem; height: 1.45rem; border-radius: 50%; flex: none; display: grid; place-items: center;
+  background: var(--acento-suave); color: var(--acento); font-size: .76rem; font-weight: 800; margin-top: .05rem; }
+@media (max-width: 480px) { .dos-campos { grid-template-columns: 1fr; } .acceso-tarjeta { padding: 1.2rem 1.1rem 1rem; }
+  .acceso-pie { margin: 1.1rem -1.1rem 0; padding: .9rem 1.1rem 0; } }
+
+/* ── Cuentas ── */
+.titulo-con-contador { display: flex; align-items: center; gap: .5rem; }
+.persona { display: flex; align-items: center; gap: .7rem; min-width: 0; }
+.persona strong { display: flex; align-items: center; flex-wrap: wrap; gap: .35rem; font-weight: 700; }
+.persona small { font-size: .84rem; overflow-wrap: anywhere; }
+.solicitud { border: 1px solid var(--borde); border-radius: var(--radio-chico); padding: 1rem; background: var(--fondo); }
+.solicitud + .solicitud { margin-top: .8rem; }
+.solicitud blockquote { margin: .8rem 0 0; padding: .5rem .8rem; background: var(--tarjeta); border-radius: var(--radio-chico);
+  border-left: 3px solid var(--acento); color: var(--texto); font-size: .92rem; }
+.elegir-acceso { border: 0; padding: 0; margin: 1rem 0 0; min-width: 0; }
+.elegir-acceso legend { font-size: .82rem; font-weight: 700; color: var(--sutil); text-transform: uppercase; letter-spacing: .04em;
+  padding: 0; margin-bottom: .5rem; }
+.chips-acceso { display: flex; flex-wrap: wrap; gap: .5rem; }
+.chip-acceso { display: inline-flex; align-items: center; gap: .5rem; padding: .4rem .8rem .4rem .55rem; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--borde); background: var(--tarjeta); font-weight: 600; font-size: .9rem; line-height: 1.2; }
+.chip-acceso:hover { border-color: var(--acento); }
+.chip-acceso:has(input:checked) { border-color: var(--acento); background: var(--acento-suave); color: var(--acento); }
+.chip-acceso:has(input:focus-visible) { outline: 2px solid var(--acento); outline-offset: 1px; }
+.chip-acceso small { display: inline; font-size: .78rem; margin-left: .2rem; }
+.chip-acceso .marca-conexion { width: 22px; height: 22px; font-size: .58rem; }
+.chip-todas .icono { color: var(--acento); }
+.solicitud-acciones { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: .5rem; margin-top: 1rem; }
+.cuentas-lista { list-style: none; margin: 0; padding: 0; }
+.cuenta { padding: .85rem 0; border-top: 1px solid var(--borde); }
+.cuenta:first-child { border-top: 0; padding-top: .2rem; }
+.cuenta-fila { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem 1rem; }
+.cuenta-fila .persona { flex: 1 1 220px; }
+.cuenta-acceso { display: flex; flex-wrap: wrap; gap: .35rem; }
+.cuenta-apagada .persona, .cuenta-apagada .cuenta-acceso { opacity: .6; }
+.chip-leer { display: inline-flex; align-items: center; gap: .35rem; padding: .15rem .6rem .15rem .25rem; border-radius: 999px;
+  background: var(--gris-suave); font-size: .84rem; font-weight: 600; }
+.chip-leer .marca-conexion { width: 20px; height: 20px; font-size: .55rem; }
+.chip-leer > .icono:first-child { margin-left: .3rem; color: var(--acento); }
+.cuenta-cambiar { margin: .5rem 0 0 calc(30px + .7rem); }
+.cuenta-cambiar summary { font-size: .88rem; font-weight: 600; width: max-content; }
+.cuenta-cambiar form { margin-top: .2rem; }
+.cuenta-cambiar .solicitud-acciones { justify-content: flex-start; }
+@media (max-width: 760px) { .cuenta-cambiar { margin-left: 0; } .solicitud-acciones { justify-content: stretch; }
+  .solicitud-acciones button { flex: 1; justify-content: center; } }
 ${CHART_CSS}
 `;
 

@@ -12,8 +12,10 @@ import {
   userConnectionIds,
 } from '../../db/repos/panel-users.js';
 import { field, fields, type PanelContext } from '../context.js';
-import { fmtDateTime, html } from '../html.js';
-import { csrfField } from '../layout.js';
+import { avatar } from '../cards.js';
+import { fmtShort, html } from '../html.js';
+import { icon } from '../icons.js';
+import { connectionMark, csrfField } from '../layout.js';
 import { errorPage } from '../server.js';
 
 /**
@@ -29,23 +31,30 @@ export function accountRoutes(app: FastifyInstance, ctx: PanelContext): void {
     return false;
   };
 
-  const accessForm = (u: PanelUserRow, csrf: string, action: string, button: string) => {
-    const conns = listConnections(db);
+  /** Casillas de acceso como chips: "Todas" (también administra cuentas) o conexiones sueltas. */
+  const accessChoices = (u: PanelUserRow) => {
     const current = new Set(userConnectionIds(db, u));
     const all = u.all_connections === 1;
-    return html`<form method="post" action="${action}" class="acceso-conexiones">
-      ${csrfField(csrf)}
-      <fieldset>
-        <legend>Puede ver</legend>
-        <label class="check"><input type="checkbox" name="todas" value="1" ${all ? 'checked' : ''}>
-          Todas las conexiones (también aprueba cuentas)</label>
-        ${conns.map(
-          (c) => html`<label class="check"><input type="checkbox" name="conexion" value="${c.id}"
-            ${!all && current.has(c.id) ? 'checked' : ''}> ${c.name} <small>(${c.id})</small></label>`,
+    return html`<fieldset class="elegir-acceso">
+      <legend>Puede ver</legend>
+      <div class="chips-acceso">
+        <label class="chip-acceso chip-todas"><input type="checkbox" name="todas" value="1" ${all ? 'checked' : ''}>
+          ${icon('cuentas')}<span>Todas las conexiones <small>también aprueba cuentas</small></span></label>
+        ${listConnections(db).map(
+          (c) => html`<label class="chip-acceso"><input type="checkbox" name="conexion" value="${c.id}"
+            ${!all && current.has(c.id) ? 'checked' : ''}>${connectionMark(c)}<span>${c.name}</span></label>`,
         )}
-      </fieldset>
-      <button class="primario">${button}</button>
-    </form>`;
+      </div>
+    </fieldset>`;
+  };
+
+  /** Lo que ve una cuenta, como chips de solo lectura. */
+  const accessSummary = (u: PanelUserRow) => {
+    if (u.all_connections) return html`<span class="chip-leer">${icon('cuentas')} Todas · administra cuentas</span>`;
+    const ids = new Set(userConnectionIds(db, u));
+    const conns = listConnections(db).filter((c) => ids.has(c.id));
+    if (conns.length === 0) return html`<span class="sutil">Ninguna conexión</span>`;
+    return conns.map((c) => html`<span class="chip-leer">${connectionMark(c)}${c.name}</span>`);
   };
 
   const readAccess = (body: unknown): { all: boolean; connectionIds: string[] } | null => {
@@ -59,54 +68,89 @@ export function accountRoutes(app: FastifyInstance, ctx: PanelContext): void {
   app.get('/cuentas', (req, reply) => {
     if (!ownerOnly(req, reply)) return reply;
     const csrf = req.session!.csrf_token;
+    const now = ctx.now();
     const pending = listPanelUsers(db, 'pending');
     const others = listPanelUsers(db).filter((u) => u.status !== 'pending');
+    const activeCount = others.filter((u) => u.status === 'active').length;
     return ctx.render(req, reply, {
       title: 'Cuentas',
-      body: html`<h1>Cuentas del panel</h1>
-        <section class="tarjeta">
-          <h2>Solicitudes pendientes</h2>
-          ${pending.length === 0
-            ? html`<p class="vacio">No hay solicitudes. Quien necesite entrar puede pedir una cuenta en
-                <code>/registro</code>; aparecerá aquí para que la apruebes.</p>`
-            : pending.map(
-                (u) => html`<article class="solicitud" id="solicitud-${u.id}">
-                  <header><strong>${u.name}</strong> <span class="sutil">usuario «${u.username}» · pedida el
-                    ${fmtDateTime(u.created_at)}</span></header>
-                  ${u.request_note ? html`<blockquote>${u.request_note}</blockquote>` : ''}
-                  <div class="fila-acciones">
-                    ${accessForm(u, csrf, `/cuentas/${u.id}/aprobar`, 'Aprobar')}
-                    <form method="post" action="/cuentas/${u.id}/rechazar">${csrfField(csrf)}
-                      <button class="peligro">Rechazar</button></form>
+      body: html`<div class="encabezado">
+          <h1>Cuentas</h1>
+          <span class="sutil">${activeCount} ${activeCount === 1 ? 'cuenta activa' : 'cuentas activas'}${pending.length
+            ? ` · ${pending.length} ${pending.length === 1 ? 'solicitud pendiente' : 'solicitudes pendientes'}`
+            : ''}</span>
+        </div>
+        <div class="columnas columnas-editor">
+          <div>
+            <section class="tarjeta">
+              <h2 class="titulo-con-contador">Solicitudes pendientes ${pending.length ? html`<span class="contador">${pending.length}</span>` : ''}</h2>
+              ${pending.length === 0
+                ? html`<p class="vacio">No hay solicitudes por revisar.</p>`
+                : pending.map(
+                    (u) => html`<article class="solicitud" id="solicitud-${u.id}">
+                      <form method="post" action="/cuentas/${u.id}/aprobar">
+                        ${csrfField(csrf)}
+                        <header class="persona">
+                          ${avatar(u.name, `u${u.id}`, 'grande')}
+                          <span><strong>${u.name}</strong><small>@${u.username} · pidió acceso ${fmtShort(u.created_at, now)}</small></span>
+                        </header>
+                        ${u.request_note ? html`<blockquote>${u.request_note}</blockquote>` : ''}
+                        ${accessChoices(u)}
+                        <div class="solicitud-acciones">
+                          <button class="peligro" formaction="/cuentas/${u.id}/rechazar">Rechazar</button>
+                          <button class="primario">${icon('check')} Aprobar</button>
+                        </div>
+                      </form>
+                    </article>`,
+                  )}
+            </section>
+            <section class="tarjeta">
+              <h2>Cuentas</h2>
+              <ul class="cuentas-lista">
+              ${others.map((u) => {
+                const self = u.id === req.user!.id;
+                const off = u.status === 'disabled';
+                return html`<li class="cuenta${off ? ' cuenta-apagada' : ''}" id="cuenta-${u.id}">
+                  <div class="cuenta-fila">
+                    <header class="persona">
+                      ${avatar(u.name, `u${u.id}`)}
+                      <span><strong>${u.name}${self ? html` <span class="etiqueta">tú</span>` : ''}${off
+                        ? html` <span class="etiqueta etiqueta-gris">sin acceso</span>`
+                        : ''}</strong>
+                        <small>@${u.username} · ${u.last_login_at ? `último ingreso ${fmtShort(u.last_login_at, now)}` : 'nunca ha entrado'}</small></span>
+                    </header>
+                    <div class="cuenta-acceso">${accessSummary(u)}</div>
                   </div>
-                </article>`,
-              )}
-        </section>
-        <section class="tarjeta">
-          <h2>Cuentas</h2>
-          <div class="tabla-scroll"><table>
-            <thead><tr><th>Nombre</th><th>Usuario</th><th>Puede ver</th><th>Último ingreso</th><th></th></tr></thead>
-            <tbody>
-            ${others.map((u) => {
-              const self = u.id === req.user!.id;
-              return html`<tr>
-                <td>${u.name}${u.status === 'disabled' ? html` <span class="etiqueta etiqueta-gris">desactivada</span>` : ''}</td>
-                <td>${u.username}</td>
-                <td>${u.all_connections ? 'todas' : userConnectionIds(db, u).join(', ') || '—'}</td>
-                <td>${fmtDateTime(u.last_login_at)}</td>
-                <td>${self
-                  ? html`<span class="sutil">tú</span>`
-                  : html`<details><summary>Cambiar</summary>
-                      ${accessForm(u, csrf, `/cuentas/${u.id}/acceso`, 'Guardar acceso')}
-                      <form method="post" action="/cuentas/${u.id}/${u.status === 'active' ? 'desactivar' : 'activar'}">
-                        ${csrfField(csrf)}<button class="${u.status === 'active' ? 'peligro' : ''}">
-                        ${u.status === 'active' ? 'Quitar acceso al panel' : 'Devolver acceso'}</button></form>
-                    </details>`}</td>
-              </tr>`;
-            })}
-            </tbody>
-          </table></div>
-        </section>`,
+                  ${self
+                    ? ''
+                    : html`<details class="cuenta-cambiar"><summary>Cambiar</summary>
+                        <form method="post" action="/cuentas/${u.id}/acceso">
+                          ${csrfField(csrf)}${accessChoices(u)}
+                          <div class="solicitud-acciones">
+                            <button class="${off ? '' : 'peligro'}" formaction="/cuentas/${u.id}/${off ? 'activar' : 'desactivar'}">
+                              ${off ? 'Devolver acceso' : 'Quitar acceso al panel'}</button>
+                            <button class="primario">Guardar acceso</button>
+                          </div>
+                        </form>
+                      </details>`}
+                </li>`;
+              })}
+              </ul>
+            </section>
+          </div>
+          <aside class="lateral">
+            <section class="tarjeta">
+              <h2>Cómo se agrega a alguien</h2>
+              <ol class="pasos-solicitud">
+                <li><span>1</span><span>La persona pide una cuenta en <code>/registro</code> (el enlace «Pide una» de la página de entrar).</span></li>
+                <li><span>2</span>Su solicitud aparece aquí.</li>
+                <li><span>3</span>Eliges qué conexiones puede ver y la apruebas.</li>
+              </ol>
+              <p class="ayuda">«Todas las conexiones» también deja aprobar cuentas: dáselo solo a quien administre el panel contigo.
+                Quitar el acceso cierra sus sesiones de inmediato.</p>
+            </section>
+          </aside>
+        </div>`,
     });
   });
 

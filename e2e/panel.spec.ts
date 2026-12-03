@@ -159,4 +159,18 @@ test('pedir una cuenta: queda pendiente hasta que la dueña la aprueba', async (
   await expect(page).toHaveURL(/\/c\/prueba$/);
   const blocked = await page.goto('/c/costura/chats');
   expect(blocked?.status()).toBe(404);
+
+  // La dueña le cambia el acceso y después se lo quita
+  const cuenta = owner.locator('li.cuenta', { hasText: 'Marta' });
+  await expect(cuenta).toContainText('Prueba (demo)');
+  await cuenta.getByText('Cambiar').click();
+  await cuenta.getByLabel('Costura (demo)').check();
+  await cuenta.getByRole('button', { name: 'Guardar acceso' }).click();
+  await expect(owner.getByRole('status')).toContainText('Acceso actualizado');
+  await expect(owner.locator('li.cuenta', { hasText: 'Marta' })).toContainText('Costura (demo)');
+  await owner.locator('li.cuenta', { hasText: 'Marta' }).getByText('Cambiar').click();
+  await owner.getByRole('button', { name: 'Quitar acceso al panel' }).click();
+  await expect(owner.locator('li.cuenta', { hasText: 'Marta' })).toContainText('sin acceso');
+  await page.goto('/c/prueba');
+  await expect(page).toHaveURL(/\/login/);
 });

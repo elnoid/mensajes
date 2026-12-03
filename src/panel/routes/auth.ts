@@ -9,6 +9,7 @@ import {
 import { countPanelUsers, createPanelUser, findPanelUser, touchPanelUserLogin } from '../../db/repos/panel-users.js';
 import { field, type PanelContext, query } from '../context.js';
 import { html } from '../html.js';
+import { icon } from '../icons.js';
 import { DisplayNameSchema, hashPassword, MIN_PASSWORD, PasswordSchema, UsernameSchema, verifyPassword } from '../passwords.js';
 import { endSession, startSession } from '../session.js';
 
@@ -26,39 +27,61 @@ function safeNext(next: string): string {
   return /^\/(?!\/)[\w\-/?=&%.]*$/.test(next) && !next.startsWith('/login') ? next : '/';
 }
 
+/** Marca del panel arriba de las tarjetas de entrar y pedir cuenta. */
+const authBrand = html`<div class="acceso-marca">
+  <span class="acceso-logo" aria-hidden="true">${icon('chats')}</span>
+  <span><strong>mensajes</strong><small>Panel de tus conexiones de WhatsApp</small></span>
+</div>`;
+
 function loginForm(error: string | null, username: string, next: string) {
-  return html`<section class="tarjeta acceso">
-    <h1>Entrar</h1>
-    ${error ? html`<p class="aviso aviso-error" role="alert">${error}</p>` : ''}
-    <form method="post" action="/login" class="formulario">
-      <input type="hidden" name="siguiente" value="${next}">
-      <label>Usuario <input name="usuario" autocomplete="username" required value="${username}" autofocus></label>
-      <label>Clave <input name="clave" type="password" autocomplete="current-password" required></label>
-      <button class="primario">Entrar</button>
-    </form>
-    <p class="ayuda">¿No tienes cuenta? <a href="/registro">Pide una</a>: la dueña del panel tiene que aprobarla.</p>
-  </section>`;
+  return html`<div class="acceso">
+    ${authBrand}
+    <section class="tarjeta acceso-tarjeta">
+      <h1>Entrar</h1>
+      ${error ? html`<p class="aviso aviso-error" role="alert">${icon('alerta')}${error}</p>` : ''}
+      <form method="post" action="/login" class="formulario">
+        <input type="hidden" name="siguiente" value="${next}">
+        <label>Usuario <input name="usuario" autocomplete="username" autocapitalize="none" spellcheck="false" required
+          value="${username}" autofocus></label>
+        <label>Clave <input name="clave" type="password" autocomplete="current-password" required></label>
+        <button class="primario ancho-completo">Entrar</button>
+      </form>
+      <p class="acceso-pie">¿No tienes cuenta? <a href="/registro">Pide una</a>: la dueña del panel tiene que aprobarla.</p>
+    </section>
+  </div>`;
 }
 
 function signupForm(errors: string[], values: { nombre: string; usuario: string; nota: string }) {
-  return html`<section class="tarjeta acceso">
-    <h1>Pedir una cuenta</h1>
-    <p class="ayuda">El panel es solo para personas de confianza. Tu cuenta quedará <strong>pendiente</strong>
-      hasta que la dueña la apruebe y elija qué conexiones puedes ver.</p>
-    ${errors.length ? html`<div class="aviso aviso-error" role="alert"><ul>${errors.map((e) => html`<li>${e}</li>`)}</ul></div>` : ''}
-    <form method="post" action="/registro" class="formulario">
-      <label>Tu nombre <input name="nombre" required maxlength="80" value="${values.nombre}" autocomplete="name"></label>
-      <label>Usuario <input name="usuario" required maxlength="32" value="${values.usuario}" autocomplete="username"
-        pattern="[a-zA-Z0-9._\\-]{3,32}"><small>3 a 32 letras, números, punto o guion.</small></label>
-      <label>Clave <input name="clave" type="password" required minlength="${MIN_PASSWORD}" autocomplete="new-password">
-        <small>Mínimo ${MIN_PASSWORD} caracteres.</small></label>
-      <label>Repite la clave <input name="clave2" type="password" required minlength="${MIN_PASSWORD}" autocomplete="new-password"></label>
-      <label>¿Quién eres? (opcional) <textarea name="nota" maxlength="300" rows="2"
-        placeholder="Para que sepa que eres tú">${values.nota}</textarea></label>
-      <button class="primario">Enviar solicitud</button>
-    </form>
-    <p class="ayuda"><a href="/login">Volver a entrar</a></p>
-  </section>`;
+  return html`<div class="acceso acceso-ancho">
+    ${authBrand}
+    <section class="tarjeta acceso-tarjeta">
+      <h1>Pedir una cuenta</h1>
+      <ol class="pasos-solicitud">
+        <li><span>1</span>Envías esta solicitud.</li>
+        <li><span>2</span>La dueña del panel la aprueba y elige qué conexiones puedes ver.</li>
+        <li><span>3</span>Entras con tu usuario y clave.</li>
+      </ol>
+      ${errors.length
+        ? html`<div class="aviso aviso-error" role="alert"><strong>Revisa esto:</strong><ul>${errors.map((e) => html`<li>${e}</li>`)}</ul></div>`
+        : ''}
+      <form method="post" action="/registro" class="formulario">
+        <label>Tu nombre <input name="nombre" required maxlength="80" value="${values.nombre}" autocomplete="name"
+          placeholder="Ej.: Ana Pérez"></label>
+        <label>Usuario <input name="usuario" required maxlength="32" value="${values.usuario}" autocomplete="username"
+          autocapitalize="none" spellcheck="false" pattern="[a-zA-Z0-9._\\-]{3,32}" placeholder="Ej.: ana.perez">
+          <small>3 a 32 letras, números, punto o guion. Con esto vas a entrar.</small></label>
+        <div class="dos-campos">
+          <label>Clave <input name="clave" type="password" required minlength="${MIN_PASSWORD}" autocomplete="new-password">
+            <small>Mínimo ${MIN_PASSWORD} caracteres.</small></label>
+          <label>Repite la clave <input name="clave2" type="password" required minlength="${MIN_PASSWORD}" autocomplete="new-password"></label>
+        </div>
+        <label><span>¿Quién eres? <span class="opcional">opcional</span></span><textarea name="nota" maxlength="300" rows="2"
+          placeholder="Para que la dueña sepa que eres tú">${values.nota}</textarea></label>
+        <button class="primario ancho-completo">Enviar solicitud</button>
+      </form>
+      <p class="acceso-pie">¿Ya tienes cuenta? <a href="/login">Entrar</a></p>
+    </section>
+  </div>`;
 }
 
 export function authRoutes(app: FastifyInstance, ctx: PanelContext): void {
