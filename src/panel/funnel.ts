@@ -118,7 +118,7 @@ export function computeFunnel(
     )
     .all(params) as { tag: string; count: number }[];
   // Embudo resumido: las respuestas que esperamos en la secuencia inicial, su final y el comprobante.
-  const stages: FunnelStage[] = [{ label: 'Escribieron la frase de inicio', count: started }];
+  const stages: FunnelStage[] = [{ label: 'Personas que escribieron', count: started }];
   const startSteps = def.sequences[def.start]!.steps;
   startSteps.forEach((step, i) => {
     if (!isWaitStep(step)) return;

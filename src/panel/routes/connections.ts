@@ -71,7 +71,7 @@ export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void 
                   <span class="conexion-cabeza">${connectionMark({ id, name: c.name }, 'grande')}
                     <span><strong>${c.name}</strong>${statusBadge(ctx.connectionStatus(id))}</span></span>
                   <span class="conexion-datos">
-                    <span><strong>${s.chatsToday}</strong> chats hoy</span>
+                    <span><strong>${s.startedToday}</strong> ${s.startedToday === 1 ? 'persona escribió' : 'personas escribieron'} hoy</span>
                     <span><strong>${s.activeRuns}</strong> en el flujo</span>
                     <span><strong>${s.paid7d}</strong> ${s.paid7d === 1 ? 'aporte' : 'aportes'} en 7 días</span>
                   </span>
@@ -135,27 +135,26 @@ export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void 
         <div class="resumen">
           <div class="resumen-principal">
             <div class="kpis">
-              <div class="kpi"><span>Clientas que escribieron</span><strong>${cur.totals.chats}</strong>${delta(cur.totals.chats, prev.chats)}</div>
-              <div class="kpi"><span>Entraron al flujo</span><strong>${cur.totals.started}</strong>${delta(cur.totals.started, prev.started)}</div>
+              <div class="kpi"><span>Personas que escribieron</span><strong>${cur.totals.started}</strong>${delta(cur.totals.started, prev.started)}</div>
               <div class="kpi"><span>Aportes confirmados</span><strong>${cur.totals.paid}</strong>
                 <small>${money(cur.totals.amount)} en total</small></div>
               <div class="kpi"><span>Aportaron</span><strong>${conversion === null ? '—' : `${conversion} %`}</strong>
                 ${conversion !== null && prevConversion !== null
                   ? delta(conversion, prevConversion, (n) => `${n} pts`)
-                  : html`<small>de las que entraron al flujo</small>`}</div>
+                  : html`<small>de las personas que escribieron</small>`}</div>
             </div>
             <section class="tarjeta grafico-tarjeta">
               ${columnChart({
                 id: 'chats',
                 title: 'Mensajes diarios',
-                total: plural(cur.totals.chats, 'clienta', 'clientas'),
-                valueLabel: 'Clientas',
+                total: plural(cur.totals.started, 'persona', 'personas'),
+                valueLabel: 'Personas',
                 empty: 'Nadie escribió en este período.',
                 columns: cur.points.map((p, i) => ({
                   label: label(dayList[i]!, i),
                   longLabel: fmtDay(dayList[i]!, now, tz),
-                  value: p.chats,
-                  detail: `${plural(p.chats, 'clienta', 'clientas')} · ${plural(p.started, 'entró', 'entraron')} al flujo`,
+                  value: p.started,
+                  detail: p.started ? plural(p.started, 'persona escribió', 'personas escribieron') : 'nadie escribió',
                 })),
               })}
             </section>

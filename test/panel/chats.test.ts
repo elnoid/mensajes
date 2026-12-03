@@ -166,12 +166,13 @@ describe('panel: conexión y QR', () => {
   it('el resumen cuenta clientas, flujo, atención y dibuja la actividad por día', async () => {
     const { b } = await conClientas();
     const res = await b.get('/c/ventas');
-    expect(res.body).toMatch(/Clientas que escribieron<\/span><strong>2<\/strong>/);
-    expect(res.body).toMatch(/Entraron al flujo<\/span><strong>1<\/strong>/);
+    // Solo cuenta a quienes entraron al flujo: Bea escribió fuera del flujo y no suma.
+    expect(res.body).toMatch(/Personas que escribieron<\/span><strong>1<\/strong>/);
+    expect(res.body).not.toContain('Entraron al flujo');
     expect(res.body).toMatch(/<strong>1<\/strong><span>en el flujo<\/span>/);
     expect(res.body).toMatch(/<strong>1<\/strong><span>necesitan atención<\/span>/); // Bea escribió fuera del flujo
     expect(res.body).toContain('Escribió fuera del flujo');
-    expect(res.body).toContain('aria-label="Hoy: 2 clientas · 1 entró al flujo"');
+    expect(res.body).toContain('aria-label="Hoy: 1 persona escribió"');
     expect(res.body).toContain('Todavía no hay aportes confirmados en este período.');
     expect((await b.get('/c/ventas?dias=30')).body).toContain('aria-current="page">30 días');
   });

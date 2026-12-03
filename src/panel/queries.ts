@@ -160,8 +160,8 @@ export function removeTag(db: DB, connectionId: string, contactId: number, name:
 }
 
 export type Summary = {
-  chatsToday: number;
-  chats7d: number;
+  /** Personas que entraron al flujo hoy. */
+  startedToday: number;
   activeRuns: number;
   waitingPayment: number;
   paid7d: number;
@@ -174,8 +174,7 @@ export function connectionSummary(db: DB, connectionId: string, now: Date, daySt
   const n = (sql: string, ...p: unknown[]): number => (db.prepare(sql).get(connectionId, ...p) as { n: number }).n;
   const week = nowIso(new Date(now.getTime() - 7 * 86_400_000));
   return {
-    chatsToday: n(`SELECT COUNT(DISTINCT contact_id) n FROM messages WHERE connection_id = ? AND direction = 'in' AND wa_timestamp >= ?`, nowIso(dayStart)),
-    chats7d: n(`SELECT COUNT(DISTINCT contact_id) n FROM messages WHERE connection_id = ? AND direction = 'in' AND wa_timestamp >= ?`, week),
+    startedToday: n(`SELECT COUNT(*) n FROM flow_runs WHERE connection_id = ? AND started_at >= ?`, nowIso(dayStart)),
     activeRuns: n(`SELECT COUNT(*) n FROM flow_runs WHERE connection_id = ? AND status IN ${ACTIVE_IN}`),
     waitingPayment: n(`SELECT COUNT(*) n FROM flow_runs WHERE connection_id = ? AND status IN ('waiting_payment', 'asking_when')`),
     paid7d: n(`SELECT COUNT(*) n FROM flow_runs WHERE connection_id = ? AND status = 'paid' AND ended_at >= ?`, week),

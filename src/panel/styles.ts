@@ -305,7 +305,7 @@ details[open] { padding-top: .4rem; }
 .resumen { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr) minmax(280px, 340px); align-items: start; }
 .resumen-principal, .resumen-lateral { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
 .resumen .tarjeta { margin: 0; }
-.kpis { display: grid; gap: .75rem; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.kpis { display: grid; gap: .75rem; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .kpi { background: var(--tarjeta); border: 1px solid var(--borde); border-radius: var(--radio); padding: .85rem 1rem;
   box-shadow: var(--sombra); display: flex; flex-direction: column; gap: .15rem; min-width: 0; }
 .kpi > span { color: var(--sutil); font-size: .85rem; font-weight: 550; }
@@ -341,6 +341,7 @@ details[open] { padding-top: .4rem; }
   .resumen .conectada { order: 5; }
   .resumen .pie-resumen { order: 6; }
   .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .kpi:last-child:nth-child(odd) { grid-column: span 2; }
 }
 
 /* ── Gráfico de columnas (una serie) ── */
