@@ -65,6 +65,7 @@ small { display: block; font-size: .82rem; }
   .columnas { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); align-items: start; }
   .columnas-chat, .columnas-editor, .columnas-embudo { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); }
 }
+@media (max-width: 899px) { .columnas-chat .lateral { order: -1; } }
 .grilla { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
 a.tarjeta { display: block; color: inherit; text-decoration: none; }
 a.tarjeta:hover { border-color: var(--acento); }
@@ -126,7 +127,7 @@ input[type=checkbox] { width: auto; }
 .check { display: flex; gap: .5rem; align-items: center; font-weight: 400; }
 .acceso-conexiones fieldset { border: 1px solid var(--borde); border-radius: 8px; margin: 0 0 .6rem; }
 
-.filtros { display: grid; gap: .6rem; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); margin-bottom: 1rem; }
+.filtros { display: grid; gap: .6rem; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); margin-bottom: 1rem; }
 .filtros label { display: flex; flex-direction: column; gap: .2rem; font-size: .88rem; color: var(--sutil); }
 .chats { list-style: none; margin: 0; padding: 0; background: var(--tarjeta); border: 1px solid var(--borde);
   border-radius: var(--radio); overflow: hidden; }

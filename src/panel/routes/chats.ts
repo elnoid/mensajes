@@ -12,7 +12,7 @@ import { addTag, listContactTags } from '../../db/repos/tags.js';
 import { formatPhone } from '../../pipeline/format.js';
 import { field, type PanelContext, query } from '../context.js';
 import { fmtDateTime, fmtShort, html } from '../html.js';
-import { END_REASON, JOB_KIND, messagePreview, PAYMENT_STATUS, RUN_STATUS, SENT_BY } from '../labels.js';
+import { END_REASON, JOB_KIND, messagePreview, PAYMENT_STATUS, RUN_STATUS, runLabel, SENT_BY } from '../labels.js';
 import { csrfField } from '../layout.js';
 import { type ChatFilters, ESTADOS, type Estado, listChats, listCurrentSteps, listTagNames, removeTag } from '../queries.js';
 import { errorPage } from '../server.js';
@@ -83,8 +83,8 @@ export function chatRoutes(app: FastifyInstance, ctx: PanelContext): void {
                 </div>
                 <p class="chat-ultimo">${r.last_direction === 'out' ? html`<span class="sutil">${SENT_BY[r.last_sent_by] ?? ''}:</span> ` : ''}${messagePreview(r.last_type, r.last_body).slice(0, 140)}</p>
                 <div class="chat-etiquetas">
-                  ${paused ? html`<span class="etiqueta etiqueta-pausa">⏸ pausado</span>` : ''}
-                  ${r.run_status ? html`<span class="etiqueta etiqueta-flujo">${RUN_STATUS[r.run_status] ?? r.run_status}${r.run_step && ['running', 'waiting_reply'].includes(r.run_status) ? ` · ${r.run_step}` : ''}</span>` : ''}
+                  ${paused ? html`<span class="etiqueta etiqueta-pausa">bot pausado</span>` : ''}
+                  ${r.run_status ? html`<span class="etiqueta etiqueta-flujo">${runLabel(r.run_status, r.run_end_reason)}${r.run_step && ['running', 'waiting_reply'].includes(r.run_status) ? ` · ${r.run_step}` : ''}</span>` : ''}
                   ${(r.tags ?? '').split('|').filter(Boolean).map((t) => html`<span class="etiqueta">${t}</span>`)}
                 </div>
               </a></li>`;

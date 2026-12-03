@@ -5,7 +5,7 @@ import { listMessages } from '../../db/repos/messages.js';
 import { logPanelAction } from '../../db/repos/panel-auth.js';
 import type { PanelContext } from '../context.js';
 import { fmtDateTime } from '../html.js';
-import { RUN_STATUS, SENT_BY } from '../labels.js';
+import { runLabel, SENT_BY } from '../labels.js';
 import { type ChatFilters, listChats } from '../queries.js';
 
 /** Máximo de chats por exportación (evita respuestas gigantes). */
@@ -66,7 +66,7 @@ export function exportChats(
   const lines = [header.join(';')];
   for (const r of rows) {
     const tags = (r.tags ?? '').split('|').filter(Boolean).join(', ');
-    const status = r.run_status ? (RUN_STATUS[r.run_status] ?? r.run_status) : '';
+    const status = r.run_status ? runLabel(r.run_status, r.run_end_reason) : '';
     for (const m of listMessages(ctx.db, conn, r.id)) {
       lines.push(
         [

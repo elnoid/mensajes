@@ -1,0 +1,134 @@
+import { expect, type Page, test } from '@playwright/test';
+
+const USER = 'demo';
+const PASSWORD = 'demo-panel-2026';
+
+async function login(page: Page, user = USER, password = PASSWORD): Promise<void> {
+  await page.goto('/login');
+  await page.getByLabel('Usuario').fill(user);
+  await page.getByLabel('Clave').fill(password);
+  await page.getByRole('button', { name: 'Entrar' }).click();
+}
+
+test.describe.configure({ mode: 'serial' });
+
+test('login: clave incorrecta y luego correcta', async ({ page }) => {
+  await login(page, USER, 'clave-equivocada');
+  await expect(page.getByRole('alert')).toContainText('Usuario o clave incorrectos');
+  await login(page);
+  await expect(page.getByRole('heading', { name: 'Conexiones' })).toBeVisible();
+  await expect(page.getByText('Datos de demostración')).toBeVisible();
+});
+
+test('resumen de la conexión, estado y QR de la conexión sin vincular', async ({ page }) => {
+  await login(page);
+  await page.locator('a.tarjeta', { hasText: 'Costura (demo)' }).click();
+  await expect(page.locator('#estado')).toContainText('Conectada');
+  await expect(page.getByText('comprobante por revisar')).toBeVisible();
+  await page.goto('/c/prueba');
+  await expect(page.locator('#estado')).toContainText('Esperando QR');
+  await expect(page.locator('#estado svg')).toBeVisible();
+});
+
+test('chats: buscar, filtrar, abrir, pausar y reactivar, etiquetar', async ({ page }) => {
+  await login(page);
+  await page.goto('/c/costura/chats');
+  await expect(page.locator('ul.chats > li')).toHaveCount(12);
+
+  await page.getByLabel('Buscar').fill('josefina');
+  await expect(page.locator('ul.chats > li')).toHaveCount(1); // htmx actualiza la lista sin recargar
+  await expect(page).toHaveURL(/q=josefina/);
+  await page.getByLabel('Buscar').fill('');
+  await page.getByLabel('Etiqueta').selectOption('revisar');
+  await expect(page.locator('ul.chats > li')).toHaveCount(1);
+  await expect(page.locator('ul.chats')).toContainText('Francisca');
+  await page.getByLabel('Etiqueta').selectOption('');
+  await page.getByLabel('Estado').selectOption('pagado');
+  await expect(page.locator('ul.chats > li')).toHaveCount(2);
+
+  await page.locator('ul.chats a', { hasText: 'Hilda' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Hilda');
+  await page.getByLabel('Duración de la pausa').selectOption({ label: '1 h' });
+  await page.getByRole('button', { name: 'Pausar' }).click();
+  await expect(page.getByText('Pausado hasta')).toBeVisible();
+  await expect(page.getByText('(panel: demo)')).toBeVisible();
+  await page.getByRole('button', { name: 'Reactivar el bot' }).click();
+  await expect(page.getByRole('button', { name: 'Pausar' })).toBeVisible();
+
+  await page.getByLabel('Etiqueta', { exact: true }).fill('llamar');
+  await page.getByRole('button', { name: 'Agregar' }).click();
+  await expect(page.locator('.etiquetas-editables')).toContainText('llamar');
+  await page.getByRole('button', { name: 'Quitar llamar' }).click();
+  await expect(page.locator('.etiquetas-editables')).not.toContainText('llamar');
+});
+
+test('exportar CSV con los filtros', async ({ page }) => {
+  await login(page);
+  await page.goto('/c/costura/chats?estado=pagado');
+  const download = page.waitForEvent('download');
+  await page.getByRole('link', { name: 'CSV (Excel)' }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toMatch(/^chats-costura-\d{8}\.csv$/);
+  const text = (await (await file.createReadStream()).toArray()).join('');
+  expect(text.startsWith('﻿fecha;nombre;telefono')).toBe(true);
+  expect(text).toContain('Hilda');
+  expect(text).not.toContain('Josefina');
+});
+
+test('embudo por paso', async ({ page }) => {
+  await login(page);
+  await page.goto('/c/costura/embudo');
+  await page.getByLabel('Período').selectOption('todo');
+  await expect(page.getByRole('heading', { name: /clientas iniciaron el flujo/ })).toBeVisible();
+  await expect(page.locator('table.embudo')).toContainText('bienvenida');
+  await expect(page.locator('table.embudo')).toContainText('Secuencia «si_paga»');
+});
+
+test('flujos: un error no se guarda; un cambio válido crea una versión nueva y se puede volver atrás', async ({ page }) => {
+  await login(page);
+  await page.goto('/c/costura/flujos/costura');
+  const bienvenida = page.locator('textarea[name="texto:bienvenida"]');
+  const original = await bienvenida.inputValue();
+
+  await bienvenida.fill('');
+  await page.getByRole('button', { name: 'Revisar cambios' }).click();
+  await expect(page.getByRole('alert')).toContainText('No se guardó');
+
+  await page.locator('textarea[name="texto:bienvenida"]').fill(`${original}\n(prueba e2e)`);
+  await page.getByRole('button', { name: 'Revisar cambios' }).click();
+  await expect(page.getByText('1 cambio respecto a v1')).toBeVisible();
+  await expect(page.locator('table.diferencias')).toContainText('(prueba e2e)');
+  await page.getByRole('button', { name: 'Guardar como versión v2' }).click();
+  await expect(page.getByRole('status')).toContainText('Flujo guardado');
+  await expect(page.locator('.historial')).toContainText('v2');
+
+  page.once('dialog', (d) => void d.accept());
+  await page.locator('.historial li', { hasText: 'v1' }).getByRole('button', { name: 'activar' }).click();
+  await expect(page.getByRole('status')).toContainText('Versión activada');
+  await expect(page.locator('textarea[name="texto:bienvenida"]')).toHaveValue(original);
+});
+
+test('pedir una cuenta: queda pendiente hasta que la dueña la aprueba', async ({ page, browser }) => {
+  await page.goto('/registro');
+  await page.getByLabel('Tu nombre').fill('Marta');
+  await page.getByLabel('Usuario').fill('marta');
+  await page.locator('input[name=clave]').fill('clave-de-marta-1');
+  await page.getByLabel('Repite la clave').fill('clave-de-marta-1');
+  await page.getByRole('button', { name: 'Enviar solicitud' }).click();
+  await expect(page.getByRole('status')).toContainText('Solicitud enviada');
+  await login(page, 'marta', 'clave-de-marta-1');
+  await expect(page.getByRole('alert')).toContainText('espera aprobación');
+
+  const owner = await browser.newPage();
+  await login(owner);
+  await owner.getByRole('link', { name: /Cuentas/ }).click();
+  const solicitud = owner.locator('article.solicitud', { hasText: 'Marta' });
+  await solicitud.getByLabel('Prueba (demo)').check();
+  await solicitud.getByRole('button', { name: 'Aprobar' }).click();
+  await expect(owner.getByRole('status')).toContainText('Cuenta aprobada');
+
+  await login(page, 'marta', 'clave-de-marta-1');
+  await expect(page).toHaveURL(/\/c\/prueba$/);
+  const blocked = await page.goto('/c/costura/chats');
+  expect(blocked?.status()).toBe(404);
+});

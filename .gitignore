@@ -13,3 +13,5 @@ auth_state/
 *.sqlite
 *.log
 .DS_Store
+test-results/
+playwright-report/

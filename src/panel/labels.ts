@@ -8,7 +8,7 @@ export const RUN_STATUS: Record<string, string> = {
   paid: 'Pagado',
   lost: 'No le interesa',
   completed: 'Terminado',
-  cancelled: 'Cancelado',
+  cancelled: 'Cerrado',
 };
 
 export const END_REASON: Record<string, string> = {
@@ -16,7 +16,17 @@ export const END_REASON: Record<string, string> = {
   pausa: 'el bot estaba pausado',
   atraso: 'un envío venció con el bot apagado',
   fusion_contacto: 'contacto duplicado fusionado',
+  sin_respuesta: 'no respondió',
+  error: 'falló un envío',
+  secuencia_terminada: 'terminó la secuencia',
+  no_me_interesa: 'dijo que no le interesa',
 };
+
+/** "Cerrado · no respondió": estado de la ejecución con el motivo cuando aporta. */
+export function runLabel(status: string, reason: string | null): string {
+  const base = RUN_STATUS[status] ?? status;
+  return status === 'cancelled' && reason ? `${base} · ${END_REASON[reason] ?? reason}` : base;
+}
 
 export const SENT_BY: Record<string, string> = {
   contact: 'Clienta',

@@ -91,7 +91,7 @@ export function funnelRoutes(app: FastifyInstance, ctx: PanelContext): void {
                 </table></div>`}
           </section>
           <aside class="lateral">
-            <section class="tarjeta"><h2>Cómo terminaron</h2>
+            <section class="tarjeta"><h2>Dónde están ahora</h2>
               <ul class="conteos">${f.statuses.map(
                 (s) => html`<li><span>${RUN_STATUS[s.status] ?? s.status}</span><strong>${s.count}</strong></li>`,
               )}</ul>
