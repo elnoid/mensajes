@@ -2,16 +2,27 @@ import type { FastifyInstance } from 'fastify';
 import { getActiveFlow, getFlowVersion, listFlowNames, listFlowVersions } from '../../db/repos/flows.js';
 import type { FlowDefinition } from '../../flows/schema.js';
 import { type PanelContext, query } from '../context.js';
-import { computeFunnel } from '../funnel.js';
-import { html } from '../html.js';
+import { type FunnelRow, computeFunnel } from '../funnel.js';
+import { humanize } from '../board.js';
+import { type Html, html } from '../html.js';
 import { END_REASON, RUN_STATUS } from '../labels.js';
 import { requireConnection } from './connections.js';
 
 const PERIODS: Record<string, { label: string; days: number | null }> = {
-  '7': { label: 'Últimos 7 días', days: 7 },
-  '30': { label: 'Últimos 30 días', days: 30 },
-  '90': { label: 'Últimos 90 días', days: 90 },
+  '7': { label: '7 días', days: 7 },
+  '30': { label: '30 días', days: 30 },
+  '90': { label: '90 días', days: 90 },
   todo: { label: 'Todo', days: null },
+};
+
+const KIND_LABEL: Record<FunnelRow['kind'], string> = {
+  texto: 'Mensaje',
+  audio: 'Nota de voz',
+  imagen: 'Imagen',
+  documento: 'PDF',
+  espera: 'Respuesta',
+  recordatorio: 'Recordatorio',
+  seguimiento: 'Seguimiento',
 };
 
 const EVENT_LABEL: Record<string, string> = {
@@ -25,7 +36,10 @@ const EVENT_LABEL: Record<string, string> = {
   reminder_default: 'Recordatorio al día siguiente (no se entendió la fecha)',
 };
 
-const pct = (n: number, total: number): string => (total > 0 ? `${Math.round((n / total) * 100)} %` : '—');
+const share = (n: number, total: number): number => (total > 0 ? Math.min(100, Math.round((n / total) * 100)) : 0);
+const pct = (n: number, total: number): string => (total > 0 ? `${share(n, total)} %` : '—');
+const bar = (n: number, total: number): Html =>
+  html`<span class="pista" aria-hidden="true"><span class="relleno ancho-${share(n, total)}"></span></span>`;
 
 export function funnelRoutes(app: FastifyInstance, ctx: PanelContext): void {
   const { db } = ctx;
@@ -52,68 +66,95 @@ export function funnelRoutes(app: FastifyInstance, ctx: PanelContext): void {
     const def = JSON.parse(row.definition_json) as FlowDefinition;
     const since = period.days ? new Date(ctx.now().getTime() - period.days * 86_400_000) : null;
     const f = computeFunnel(db, conn, name, def, { since, version });
-    const max = Math.max(f.started, 1);
-    let lastSeq = '';
+
+    const periodHref = (k: string) => {
+      const q = new URLSearchParams({ flujo: name, periodo: k });
+      if (version) q.set('version', String(version));
+      return `/c/${conn}/embudo?${q.toString()}`;
+    };
+    const plural = (n: number, one: string, many: string) => `${n.toLocaleString('es-CL')} ${n === 1 ? one : many}`;
+    const bySequence = new Map<string, FunnelRow[]>();
+    for (const r of f.rows) bySequence.set(r.sequence, [...(bySequence.get(r.sequence) ?? []), r]);
+    const seqTitle = (s: string) => (s === def.start ? 'Secuencia principal' : humanize(s));
+    const list = (items: { label: Html | string; count: number }[], empty: string) =>
+      items.length === 0
+        ? html`<p class="sutil">${empty}</p>`
+        : html`<ul class="conteos">${items.map((i) => html`<li><span>${i.label}</span><strong>${i.count}</strong></li>`)}</ul>`;
 
     return ctx.render(req, reply, {
       title: 'Embudo',
       current: { id: conn, section: 'embudo' },
-      body: html`<h1>Embudo</h1>
+      body: html`<div class="encabezado"><h1>Embudo</h1>
+          <nav class="segmentos" aria-label="Período">${Object.entries(PERIODS).map(
+            ([k, p]) => html`<a href="${periodHref(k)}" class="${k === periodKey ? 'activa' : ''}" ${k === periodKey ? html`aria-current="page"` : ''}>${p.label}</a>`,
+          )}</nav></div>
         <form class="filtros" method="get" action="/c/${conn}/embudo" hx-get="/c/${conn}/embudo" hx-target="main"
           hx-select="main" hx-swap="outerHTML" hx-push-url="true" hx-trigger="change">
+          <input type="hidden" name="periodo" value="${periodKey}">
           ${names.length > 1
-            ? html`<label>Flujo <select name="flujo">${names.map((n) => html`<option ${n === name ? 'selected' : ''}>${n}</option>`)}</select></label>`
+            ? html`<label>Flujo <select name="flujo">${names.map((n) => html`<option value="${n}" ${n === name ? 'selected' : ''}>${humanize(n)}</option>`)}</select></label>`
             : html`<input type="hidden" name="flujo" value="${name}">`}
-          <label>Período <select name="periodo">${Object.entries(PERIODS).map(
-            ([k, p]) => html`<option value="${k}" ${k === periodKey ? 'selected' : ''}>${p.label}</option>`,
-          )}</select></label>
-          <label>Versión <select name="version"><option value="">Todas</option>${versions.map(
-            (v) => html`<option value="${v.version}" ${v.version === version ? 'selected' : ''}>v${v.version}${v.active ? ' (activa)' : ''}</option>`,
+          <label>Versión <select name="version"><option value="">Todas las versiones</option>${versions.map(
+            (v) => html`<option value="${v.version}" ${v.version === version ? 'selected' : ''}>Versión ${v.version}${v.active ? ' (la activa)' : ''}</option>`,
           )}</select></label>
           <noscript><button>Ver</button></noscript>
         </form>
         <div class="columnas columnas-embudo">
-          <section class="tarjeta">
-            <h2>${f.started} ${f.started === 1 ? 'clienta inició' : 'clientas iniciaron'} el flujo</h2>
+          <div class="embudo-principal">
+            <section class="tarjeta">
+              <h2>${plural(f.started, 'clienta inició', 'clientas iniciaron')} el flujo</h2>
+              ${f.started === 0
+                ? html`<p class="vacio">Nadie inició el flujo en este período. Prueba con un período más largo.</p>`
+                : html`<ol class="etapas">${f.stages.map((st, i) => {
+                    const prev = i > 0 ? f.stages[i - 1]!.count : 0;
+                    const lost = prev - st.count;
+                    return html`${i > 0 && lost > 0
+                        ? html`<li class="caida"><span aria-hidden="true">▼</span> ${plural(lost, 'no siguió', 'no siguieron')} (${pct(lost, prev)})</li>`
+                        : ''}
+                      <li class="etapa">
+                        <span class="etapa-texto"><span>${st.label}</span><strong>${st.count}</strong><em>${pct(st.count, f.started)}</em></span>
+                        ${bar(st.count, f.started)}
+                      </li>`;
+                  })}</ol>`}
+            </section>
             ${f.started === 0
-              ? html`<p class="vacio">Sin datos en este período.</p>`
-              : html`<div class="tabla-scroll"><table class="embudo">
-                  <thead><tr><th>Paso</th><th>Qué</th><th class="num">Llegaron</th><th class="num">%</th><th class="barra-col"></th></tr></thead>
-                  <tbody>${f.rows.map((r) => {
-                    const head = r.sequence !== lastSeq ? html`<tr class="secuencia"><th colspan="5">Secuencia «${r.sequence}»</th></tr>` : '';
-                    lastSeq = r.sequence;
-                    return html`${head}<tr class="paso-${r.kind}">
-                      <td><code>${r.id}</code></td><td>${r.kind}: ${r.label}</td>
-                      <td class="num">${r.count}</td><td class="num">${pct(r.count, f.started)}</td>
-                      <td class="barra-col"><progress max="${max}" value="${r.count}">${pct(r.count, f.started)}</progress></td>
-                    </tr>`;
-                  })}</tbody>
-                </table></div>`}
-          </section>
+              ? ''
+              : html`<section class="tarjeta">
+                  <h2>Paso a paso</h2>
+                  <p class="sutil">Cuántas clientas recibieron cada mensaje (el % es sobre las que iniciaron).</p>
+                  ${[...bySequence].map(
+                    ([seq, rows]) => html`<h3 class="secuencia-titulo">${seqTitle(seq)}</h3>
+                      <div class="tabla-scroll"><table class="embudo">
+                        <thead><tr><th>Mensaje</th><th class="num">Llegaron</th><th class="num">%</th><th class="barra-col"><span class="oculto">Proporción</span></th></tr></thead>
+                        <tbody>${rows.map(
+                          (r) => html`<tr class="paso-${r.kind}" data-paso="${r.id}">
+                            <td><span class="tipo tipo-${r.kind}">${KIND_LABEL[r.kind]}</span> ${r.label}</td>
+                            <td class="num">${r.count}</td><td class="num">${pct(r.count, f.started)}</td>
+                            <td class="barra-col">${bar(r.count, f.started)}</td>
+                          </tr>`,
+                        )}</tbody>
+                      </table></div>`,
+                  )}
+                </section>`}
+          </div>
           <aside class="lateral">
             <section class="tarjeta"><h2>Dónde están ahora</h2>
-              <ul class="conteos">${f.statuses.map(
-                (s) => html`<li><span>${RUN_STATUS[s.status] ?? s.status}</span><strong>${s.count}</strong></li>`,
-              )}</ul>
+              ${list(f.statuses.map((s) => ({ label: RUN_STATUS[s.status] ?? humanize(s.status), count: s.count })), 'Sin datos.')}
               ${f.endReasons.length
-                ? html`<h3>Motivos de cierre</h3><ul class="conteos">${f.endReasons.map(
-                    (s) => html`<li><span>${END_REASON[s.reason] ?? s.reason}</span><strong>${s.count}</strong></li>`,
-                  )}</ul>`
+                ? html`<h3>Por qué se cerraron</h3>${list(
+                    f.endReasons.map((s) => ({ label: END_REASON[s.reason] ?? humanize(s.reason), count: s.count })),
+                    '',
+                  )}`
                 : ''}
             </section>
             <section class="tarjeta"><h2>Respuestas y comprobantes</h2>
-              ${f.events.length === 0
-                ? html`<p class="sutil">Sin datos.</p>`
-                : html`<ul class="conteos">${f.events.map(
-                    (e) => html`<li><span>${EVENT_LABEL[e.event] ?? e.event}</span><strong>${e.count}</strong></li>`,
-                  )}</ul>`}
+              ${list(f.events.map((e) => ({ label: EVENT_LABEL[e.event] ?? humanize(e.event), count: e.count })), 'Sin datos.')}
             </section>
             <section class="tarjeta"><h2>Etiquetas</h2>
-              ${f.tags.length === 0
-                ? html`<p class="sutil">Sin etiquetas.</p>`
-                : html`<ul class="conteos">${f.tags.map(
-                    (t) => html`<li><a href="/c/${conn}/chats?etiqueta=${encodeURIComponent(t.tag)}">${t.tag}</a><strong>${t.count}</strong></li>`,
-                  )}</ul>`}
+              ${list(
+                f.tags.map((t) => ({ label: html`<a href="/c/${conn}/chats?etiqueta=${encodeURIComponent(t.tag)}">${t.tag}</a>`, count: t.count })),
+                'Sin etiquetas.',
+              )}
             </section>
           </aside>
         </div>`,

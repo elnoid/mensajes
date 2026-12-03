@@ -10,9 +10,13 @@ export type FunnelRow = {
   sequence: string;
   id: string;
   kind: 'texto' | 'audio' | 'imagen' | 'documento' | 'espera' | 'recordatorio' | 'seguimiento';
+  /** Nombre legible: la primera línea del texto, el nombre del PDF o "Nota de voz". */
   label: string;
   count: number;
 };
+
+/** Etapa del embudo resumido (inicio → respondieron → final de la secuencia → comprobante). */
+export type FunnelStage = { label: string; count: number };
 
 export type Funnel = {
   started: number;
@@ -21,7 +25,19 @@ export type Funnel = {
   endReasons: { reason: string; count: number }[];
   events: { event: string; count: number }[];
   tags: { tag: string; count: number }[];
+  stages: FunnelStage[];
 };
+
+const readable = (id: string): string => {
+  const t = id.replace(/_/g, ' ').trim();
+  return t ? t[0]!.toUpperCase() + t.slice(1) : t;
+};
+
+/** Primera línea de un texto del flujo, sin variables y corta: "¡Hola! 👋 Somos Anto y Leo 😍". */
+export function firstLine(text: string | undefined, max = 60): string {
+  const line = (text ?? '').replace(/\{\{[^}]*\}\}/g, '').split('\n').map((l) => l.trim()).find(Boolean) ?? '';
+  return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
+}
 
 const KIND: Record<string, FunnelRow['kind']> = { text: 'texto', voice: 'audio', image: 'imagen', document: 'documento' };
 
@@ -58,16 +74,23 @@ export function computeFunnel(
     for (const step of seq.steps) {
       if (isWaitStep(step)) {
         for (const r of step.reminders) {
-          rows.push({ sequence: name, id: r.id, kind: 'recordatorio', label: `recordatorio (${r.text})`, count: counts.get(`${r.id}|followup_sent`) ?? 0 });
+          rows.push({ sequence: name, id: r.id, kind: 'recordatorio', label: firstLine(def.texts[r.text]), count: counts.get(`${r.id}|followup_sent`) ?? 0 });
         }
-        rows.push({ sequence: name, id: step.id, kind: 'espera', label: 'respondió', count: counts.get(`${step.id}|reply_received`) ?? 0 });
+        rows.push({ sequence: name, id: step.id, kind: 'espera', label: 'Contestaron y siguieron', count: counts.get(`${step.id}|reply_received`) ?? 0 });
       } else {
-        const label = step.send === 'text' ? step.text : step.send === 'document' ? step.filename : step.file;
+        const label =
+          step.send === 'text'
+            ? firstLine(def.texts[step.text])
+            : step.send === 'document'
+              ? step.filename
+              : step.send === 'image'
+                ? firstLine(step.caption ? def.texts[step.caption] : '') || readable(step.id)
+                : readable(step.id);
         rows.push({ sequence: name, id: step.id, kind: KIND[step.send]!, label, count: counts.get(`${step.id}|step_sent`) ?? 0 });
       }
     }
     for (const f of seq.followups) {
-      rows.push({ sequence: name, id: f.id, kind: 'seguimiento', label: f.text, count: counts.get(`${f.id}|followup_sent`) ?? 0 });
+      rows.push({ sequence: name, id: f.id, kind: 'seguimiento', label: firstLine(def.texts[f.text]), count: counts.get(`${f.id}|followup_sent`) ?? 0 });
     }
   }
 
@@ -94,5 +117,18 @@ export function computeFunnel(
        GROUP BY t.name ORDER BY count DESC`,
     )
     .all(params) as { tag: string; count: number }[];
-  return { started, rows, statuses, endReasons, events, tags };
+  // Embudo resumido: las respuestas que esperamos en la secuencia inicial, su final y el comprobante.
+  const stages: FunnelStage[] = [{ label: 'Escribieron la frase de inicio', count: started }];
+  const startSteps = def.sequences[def.start]!.steps;
+  startSteps.forEach((step, i) => {
+    if (!isWaitStep(step)) return;
+    const asked = [...startSteps.slice(0, i)].reverse().find((s) => !isWaitStep(s) && s.send === 'text');
+    const question = asked && !isWaitStep(asked) && asked.send === 'text' ? firstLine(def.texts[asked.text], 40) : '';
+    stages.push({ label: question ? `Respondieron a «${question}»` : 'Respondieron', count: counts.get(`${step.id}|reply_received`) ?? 0 });
+  });
+  const last = startSteps.at(-1)!;
+  if (!isWaitStep(last)) stages.push({ label: 'Recibieron todos los mensajes', count: counts.get(`${last.id}|step_sent`) ?? 0 });
+  const valid = events.find((e) => e.event === 'receipt_valid')?.count ?? 0;
+  if (def.receipt) stages.push({ label: 'Enviaron un comprobante válido', count: valid });
+  return { started, rows, statuses, endReasons, events, tags, stages };
 }

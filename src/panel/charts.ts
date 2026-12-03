@@ -64,5 +64,5 @@ export function columnChart(o: { id: string; title: string; total: string; colum
   </figure>`;
 }
 
-/** Clases de altura y posición (0–100 %) para las barras y las líneas del eje. */
-export const CHART_CSS = Array.from({ length: 101 }, (_, n) => `.alto-${n}{height:${n}%}.abajo-${n}{bottom:${n}%}`).join('');
+/** Clases de altura, posición y ancho (0–100 %) para las barras, las líneas del eje y el embudo. */
+export const CHART_CSS = Array.from({ length: 101 }, (_, n) => `.alto-${n}{height:${n}%}.abajo-${n}{bottom:${n}%}.ancho-${n}{width:${n}%}`).join('');

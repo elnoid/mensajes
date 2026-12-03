@@ -190,12 +190,14 @@ describe('panel: embudo', () => {
     const res = await b.get('/c/ventas/embudo?periodo=todo');
     expect(res.statusCode).toBe(200);
     expect(res.body).toContain('2 clientas iniciaron');
-    const row = (id: string) => new RegExp(`<code>${id}</code></td><td>[^<]*</td>\\s*<td class="num">(\\d+)</td>`).exec(res.body)?.[1];
+    const row = (id: string) => new RegExp(`data-paso="${id}">[\\s\\S]*?<td class="num">(\\d+)</td>`).exec(res.body)?.[1];
     expect(row('bienvenida')).toBe('2');
     expect(row('espera_respuesta')).toBe('1');
     expect(row('recordatorio_espera')).toBe('1');
     expect(row('ahora_enviamos')).toBe('1');
     expect(res.body).toContain('sin respuesta');
+    expect(res.body).toContain('Secuencia principal');
+    expect(res.body).not.toContain('<code>');
 
     const empty = await b.get('/c/ventas/embudo?periodo=7');
     expect(empty.body).toContain('0 clientas iniciaron');

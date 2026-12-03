@@ -78,10 +78,11 @@ test('exportar CSV con los filtros', async ({ page }) => {
 test('embudo por paso', async ({ page }) => {
   await login(page);
   await page.goto('/c/costura/embudo');
-  await page.getByLabel('Período').selectOption('todo');
+  await page.getByRole('navigation', { name: 'Período' }).getByRole('link', { name: 'Todo' }).click();
   await expect(page.getByRole('heading', { name: /clientas iniciaron el flujo/ })).toBeVisible();
-  await expect(page.locator('table.embudo')).toContainText('bienvenida');
-  await expect(page.locator('table.embudo')).toContainText('Secuencia «si_paga»');
+  await expect(page.locator('ol.etapas')).toContainText('Enviaron un comprobante válido');
+  await expect(page.getByRole('heading', { name: 'Secuencia principal' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Si paga' })).toBeVisible();
 });
 
 test('flujos: un error no se guarda; un cambio válido crea una versión nueva y se puede volver atrás', async ({ page }) => {
