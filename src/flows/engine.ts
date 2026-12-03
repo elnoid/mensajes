@@ -42,6 +42,7 @@ import { applyQuiet, isQuiet, type QuietHours, quietEnd } from '../scheduler/qui
 import { Scheduler } from '../scheduler/scheduler.js';
 import type { ChatPresence, IncomingMessage, OutgoingMedia } from '../whatsapp/adapter.js';
 import { chatJidFor, selfChatJid } from '../whatsapp/jid.js';
+import { WaLabeler, type WaLabelerOptions } from './wa-labeler.js';
 import type { ConnectionSetup } from './loader.js';
 import { matchesTrigger } from './normalize.js';
 import { describeWhen } from './when-text.js';
@@ -62,6 +63,8 @@ export type EngineOptions = {
   jitter?: number;
   /** Si devuelve false (conexión caída), los jobs esperan. */
   canRun?: () => boolean;
+  /** Reintento y tiempo máximo de las etiquetas de WhatsApp (tests). */
+  waLabels?: WaLabelerOptions;
 };
 
 /** Qué pasó con un mensaje entrante (para registro y tests). */
@@ -101,6 +104,8 @@ const REPLYABLE = new Set<MessageOutcome>(['stored', 'deferred', 'reply_continue
  */
 export class FlowEngine {
   readonly scheduler: Scheduler;
+  /** Etiquetas de WhatsApp Business (en segundo plano; nunca cortan el flujo). */
+  readonly waLabels: WaLabeler;
   private readonly rt: ConnectionRuntime;
   private readonly random: () => number;
   private readonly timeScale: number;
@@ -113,6 +118,7 @@ export class FlowEngine {
     this.random = opts.random ?? Math.random;
     this.timeScale = Math.max(1, opts.timeScale ?? 1);
     this.jitter = opts.jitter ?? 0.3;
+    this.waLabels = new WaLabeler(opts.rt, opts.waLabels);
     this.scheduler = new Scheduler({
       db: opts.rt.db,
       connectionId: opts.rt.connectionId,
@@ -263,6 +269,7 @@ export class FlowEngine {
       return true;
     })();
     if (!applied) return 'stored';
+    this.waLabels.apply(run, contact, action.wa_label);
     if (action.reply) await this.reply(contact, def, action.reply);
     return `intent:${intent}`;
   }
@@ -376,6 +383,7 @@ export class FlowEngine {
         return this.advance(run, def, contact, receipt.valid.sequence, 0);
       })();
       if (hint === false) return 'stored';
+      this.waLabels.apply(run, contact, receipt.valid.wa_label);
       await this.afterAdvance(hint);
       return 'receipt_valid';
     }
@@ -388,6 +396,7 @@ export class FlowEngine {
         cancelRunJobs(db, connectionId, run.id, now, ['followup']);
         this.event(run, null, 'receipt_doubtful', { reason: verdict.reason, amount: verdict.amount });
       })();
+      this.waLabels.apply(run, contact, receipt.doubtful.wa_label);
       if (receipt.doubtful.notify_self) {
         const lines = [`⚠️ Comprobante por revisar: ${describeContact(contact)}`];
         if (verdict.reason) lines.push(`Motivo: ${verdict.reason}`);
@@ -507,6 +516,7 @@ export class FlowEngine {
     const { db, connectionId } = this.rt;
     const now = this.rt.now();
     const { sequence, index } = JSON.parse(job.payload_json) as StepPayload;
+    let waLabel: string | undefined;
     const hint = db.transaction((): PresenceHint => {
       if (run.status !== 'waiting_reply' || run.current_step !== job.step_id) {
         finishJob(db, connectionId, job.id, 'cancelled', now);
@@ -518,12 +528,14 @@ export class FlowEngine {
       if (step && isWaitStep(step) && step.on_timeout === 'end') {
         // Sin respuesta: se cierra en silencio (nada llega a la clienta).
         if (step.timeout_tag) addTag(db, connectionId, contact.id, step.timeout_tag, now);
+        waLabel = step.timeout_wa_label;
         this.stopRun(run, 'cancelled', 'sin_respuesta');
         return null;
       }
       updateRun(db, connectionId, run.id, { status: 'running' });
       return this.advance(run, def, contact, sequence, index + 1);
     })();
+    this.waLabels.apply(run, contact, waLabel);
     await this.afterAdvance(hint, true);
   }
 

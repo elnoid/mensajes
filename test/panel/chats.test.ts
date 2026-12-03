@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { getChatState } from '../../src/db/repos/chat-state.js';
 import { findContactByPhone } from '../../src/db/repos/contacts.js';
+import { logFlowEvent } from '../../src/db/repos/events.js';
 import { listPanelAudit } from '../../src/db/repos/panel-auth.js';
 import { listContactTags } from '../../src/db/repos/tags.js';
 import { csvCell } from '../../src/panel/routes/export.js';
@@ -168,5 +169,21 @@ describe('panel: conexión y QR', () => {
     const res = await b.get('/c/ventas');
     expect(res.body).toMatch(/<strong>2<\/strong><span>chats hoy<\/span>/);
     expect(res.body).toMatch(/<strong>1<\/strong><span>en el flujo<\/span>/);
+  });
+
+  it('el resumen avisa de etiquetas de WhatsApp que faltan o fallan, y escapa el nombre', async () => {
+    const { b, ana } = await conClientas();
+    const log = (etiqueta: string, resultado: string) =>
+      logFlowEvent(env.db, { connectionId: 'ventas', contactId: ana.id, event: 'wa_label', detail: { etiqueta, resultado }, at: new Date() });
+    log('Pagado <x>', 'no_existe');
+    log('Revisar', 'error');
+    log('Revisar', 'error');
+    log('Perdida', 'error');
+    log('Perdida', 'ok'); // la última vez funcionó: no se muestra
+    const res = await b.get('/c/ventas');
+    expect(res.body).toContain('Crea la etiqueta «Pagado &lt;x&gt;» en WhatsApp Business');
+    expect(res.body).toMatch(/No se pudo poner la etiqueta «Revisar» en WhatsApp\s+\(2 veces en 7 días\)/);
+    expect(res.body).not.toContain('«Perdida»');
+    expect(res.body).not.toContain('no usa WhatsApp Business');
   });
 });

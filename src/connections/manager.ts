@@ -9,7 +9,9 @@ import {
   setConnectionStatus,
   touchConnectionOnline,
 } from '../db/repos/connections.js';
+import { upsertWaLabel } from '../db/repos/wa-labels.js';
 import { FlowEngine } from '../flows/engine.js';
+import type { WaLabelerOptions } from '../flows/wa-labeler.js';
 import type { ConnectionSetup } from '../flows/loader.js';
 import { handleCall } from '../pipeline/calls.js';
 import { handleSelfCommand } from '../pipeline/commands.js';
@@ -38,6 +40,8 @@ export type ManagerOptions = {
   /** Cada cuánto revisa el programador los jobs vencidos. 0 = sin bucle (tests). */
   schedulerIntervalMs?: number;
   onQr?: (connectionId: string, qr: string) => void;
+  /** Reintento y tiempo máximo de las etiquetas de WhatsApp (tests: sin espera). */
+  waLabels?: WaLabelerOptions;
 };
 
 type Running = {
@@ -108,6 +112,7 @@ export class ConnectionManager {
       ai: this.opts.aiFor?.(connectionId, setup) ?? this.ai,
       timeScale,
       ...(this.opts.random ? { random: this.opts.random } : {}),
+      ...(this.opts.waLabels ? { waLabels: this.opts.waLabels } : {}),
       canRun: () => this.running.get(connectionId)?.status === 'open',
     });
     engine.init();
@@ -146,6 +151,11 @@ export class ConnectionManager {
       rt.log.debug({ result, type: msg.type, offline: msg.offline }, 'mensaje procesado');
     });
     adapter.on('call', (call) => handleCall(rt, call));
+    // Etiquetas de WhatsApp Business: solo llegan al vincular o al cambiar, por eso se guardan.
+    adapter.on('label', (label) => {
+      upsertWaLabel(this.opts.db, connectionId, label, this.clock.now());
+      rt.log.debug({ id: label.id, deleted: label.deleted }, 'etiqueta de WhatsApp actualizada');
+    });
 
     const interval = this.opts.schedulerIntervalMs ?? 250;
     if (interval > 0) engine.scheduler.start(interval);
@@ -193,6 +203,7 @@ export class ConnectionManager {
     if (!entry) return;
     clearInterval(entry.timer);
     await entry.engine.scheduler.stop();
+    await entry.engine.waLabels.settle();
     this.heartbeat(connectionId);
     await entry.rt.adapter.stop();
     this.running.delete(connectionId);

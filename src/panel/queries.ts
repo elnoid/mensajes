@@ -182,3 +182,22 @@ export function connectionSummary(db: DB, connectionId: string, now: Date, daySt
     pendingJobs: n(`SELECT COUNT(*) n FROM scheduled_jobs WHERE connection_id = ? AND status = 'pending'`),
   };
 }
+
+export type WaLabelProblem = { etiqueta: string; resultado: 'no_business' | 'no_existe' | 'error'; veces: number };
+
+/**
+ * Etiquetas de WhatsApp que el flujo pidió y no se pudieron poner desde `since`
+ * (solo las que siguen fallando: si la última vez salió bien, no se muestra).
+ */
+export function waLabelProblems(db: DB, connectionId: string, since: Date): WaLabelProblem[] {
+  return db
+    .prepare(
+      `WITH e AS (
+         SELECT json_extract(detail_json, '$.etiqueta') AS etiqueta, json_extract(detail_json, '$.resultado') AS resultado, id
+         FROM flow_events WHERE connection_id = ? AND event = 'wa_label' AND created_at >= ?)
+       SELECT etiqueta, resultado, (SELECT COUNT(*) FROM e e2 WHERE e2.etiqueta = e.etiqueta AND e2.resultado <> 'ok') AS veces
+       FROM e WHERE id = (SELECT MAX(id) FROM e e3 WHERE e3.etiqueta = e.etiqueta) AND resultado <> 'ok'
+       ORDER BY etiqueta`,
+    )
+    .all(connectionId, nowIso(since)) as WaLabelProblem[];
+}

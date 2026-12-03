@@ -273,4 +273,17 @@ export const migrations: string[] = [
   ALTER TABLE flows ADD COLUMN source TEXT NOT NULL DEFAULT 'archivo' CHECK (source IN ('archivo', 'panel'));
   ALTER TABLE flows ADD COLUMN created_by INTEGER REFERENCES panel_users(id);
   `,
+
+  // 5: etiquetas de WhatsApp Business conocidas por conexión (solo llegan al vincular o al cambiar)
+  `
+  CREATE TABLE wa_labels (
+    connection_id TEXT NOT NULL REFERENCES connections(id),
+    label_id      TEXT NOT NULL,
+    name          TEXT NOT NULL,
+    predefined_id TEXT,
+    deleted       INTEGER NOT NULL DEFAULT 0,
+    updated_at    TEXT NOT NULL,
+    PRIMARY KEY (connection_id, label_id)
+  );
+  `,
 ];

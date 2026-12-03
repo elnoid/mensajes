@@ -11,6 +11,12 @@ const FileName = z
   .string()
   .regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/, 'nombre de archivo sin carpetas ni espacios');
 
+/**
+ * Nombre de una etiqueta de WhatsApp Business que el bot pone en el chat (además de la etiqueta
+ * interna). Tiene que existir en el teléfono: el bot no la crea. Solo funciona con WhatsApp Business.
+ */
+const WaLabelName = z.string().trim().min(1, 'escribe el nombre de la etiqueta de WhatsApp').max(64);
+
 const Pause = {
   /** Espera antes de enviar el paso (segundos). Las pausas de hasta 60 s se humanizan ±30 %. */
   pause_s: z.number().min(0).max(3600).default(0),
@@ -46,6 +52,8 @@ const WaitStep = z.strictObject({
   on_timeout: z.enum(['continue', 'end']).default('continue'),
   /** Etiqueta para quien no respondió (solo con on_timeout "end"). */
   timeout_tag: z.string().min(1).optional(),
+  /** Etiqueta de WhatsApp Business para quien no respondió (solo con on_timeout "end"). */
+  timeout_wa_label: WaLabelName.optional(),
   reminders: z
     .array(z.strictObject({ id: Id, text: TextKey, delay_min: z.number().min(1).max(30 * 24 * 60) }))
     .default([]),
@@ -71,6 +79,7 @@ const Sequence = z.strictObject({
 const IntentAction = z.strictObject({
   cancel_followups: z.boolean().default(true),
   tag: z.string().min(1).optional(),
+  wa_label: WaLabelName.optional(),
   reply: TextKey.optional(),
   end: z.enum(['lost', 'completed']).optional(),
   /** Pregunta cuándo y agenda un recordatorio con este texto a la hora que diga la clienta. */
@@ -98,8 +107,12 @@ export const FlowSchema = z
       .default({}),
     receipt: z
       .strictObject({
-        valid: z.strictObject({ sequence: Id, tag: z.string().min(1).optional() }),
-        doubtful: z.strictObject({ tag: z.string().min(1).optional(), notify_self: z.boolean().default(true) }),
+        valid: z.strictObject({ sequence: Id, tag: z.string().min(1).optional(), wa_label: WaLabelName.optional() }),
+        doubtful: z.strictObject({
+          tag: z.string().min(1).optional(),
+          wa_label: WaLabelName.optional(),
+          notify_self: z.boolean().default(true),
+        }),
       })
       .optional(),
   })

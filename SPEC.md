@@ -108,6 +108,13 @@ API oficial de WhatsApp, permisos por rol, venta del servicio a terceros, más d
 ### Avisos
 Al chat "Yo" de cada conexión (comprobante por revisar, errores). Si la conexión cae, el estado se ve en el panel.
 
+### Etiquetas de WhatsApp Business (opcional)
+- Además de la etiqueta interna (`tag`), el flujo puede pedir una etiqueta visible en la app de WhatsApp Business con `wa_label` (en `intents.*`, `receipt.valid`, `receipt.doubtful`) y `timeout_wa_label` (en esperas con `on_timeout: "end"`). Es opcional: `flows/costura.json` no la usa hasta que se pruebe en 5b.
+- Solo con WhatsApp Business (credencial `platform` = `smba`/`smbi`). El bot **no crea** etiquetas: hay que crearlas en el teléfono con el mismo nombre (sin importar mayúsculas ni tildes). Las predefinidas (p. ej. "Pagado") también se reconocen por su número predefinido (a confirmar con un teléfono real).
+- Baileys no lista etiquetas: llegan al vincular el teléfono y luego solo los cambios (`labels.edit`), así que se guardan en `wa_labels`. Una conexión vinculada antes de este cambio solo conoce las etiquetas creadas o editadas después.
+- Se pone en segundo plano, después de guardar la etiqueta interna: un reintento y 15 s como máximo por intento. Si no es Business, si la etiqueta no existe o si falla (p. ej. "App state key not present!"), se registra `wa_label` en `flow_events` y el flujo sigue igual. El Resumen del panel avisa de las que faltan o fallan.
+- WhatsApp no confirma que la etiqueta se vea en el teléfono; se verifica en 5b con un número de prueba en WhatsApp Business.
+
 ### Panel (v1, iteración 5)
 - Fastify + htmx (servido localmente, sin CDN), en el mismo proceso que el bot (`npm run dev` lo abre en `http://127.0.0.1:3000`; `PANEL_PUERTO=0` lo desactiva). Escucha solo en 127.0.0.1; en el servidor, Caddy pone el HTTPS (`PANEL_HTTPS=1`: cookie `__Host-sid` con `Secure`).
 - Login con contraseña (argon2id) y cookie de sesión (`HttpOnly`, `SameSite=Lax`, 7 días). En la base solo se guarda el hash del token. Token CSRF por sesión en todo POST y rechazo de POST de otro origen. CSP sin scripts en línea, `X-Frame-Options: DENY`, `no-store`.
@@ -144,6 +151,7 @@ Mixtas: algunas de la dueña, otras de personas de confianza que entran al panel
 | `contacts` | id, connection_id, lid, phone, name — UNIQUE(connection_id, lid) y UNIQUE(connection_id, phone) |
 | `messages` | id, connection_id, contact_id, wa_message_id, direction, type, body, media_path, sent_by (`flow`/`ai`/`human`/`contact`/`system`), offline, wa_timestamp, created_at — UNIQUE(connection_id, wa_message_id) |
 | `tags`, `contact_tags` | etiquetas por conexión |
+| `wa_labels` | connection_id, label_id, name, predefined_id, deleted, updated_at — etiquetas de WhatsApp Business conocidas |
 | `ai_calls` | connection_id, contact_id, kind (`intent`/`when`/`receipt`/`reply`), model, tokens, cost_usd, outcome (`ok`/`refusal`/`invalid`/`error`) |
 | `pending_commands` | connection_id, command, options_json, expires_at (lista de `#pausa`/`#bot` esperando un número) |
 | `chat_state` | connection_id, contact_id, paused_until, paused_by |
@@ -165,7 +173,7 @@ Estado: 1, 2 y 3 cerradas y probadas en Windows con el número de prueba (iterac
 | 3 | Motor de flujo, programador, horario de silencio, pausas humanizadas, comandos, envío de audio/imagen/PDF | Tests con reloj falso: secuencia de `docs/flujo-costura.md`, seguimiento a los 30 min, cancelación por intención, reanudación tras reinicio, silencio 22:00–09:00 |
 | 4 | IA: intenciones, respuestas, fechas, comprobantes, costos | Tests con cliente simulado + `npm run ai:eval` contra la API real |
 | 5 | Panel | Tests de rutas + `npm run e2e` |
-| 5b | Prueba local 1–2 días con flujo real | Sin errores, embudo coherente, seguimientos a tiempo |
+| 5b | Prueba local 1–2 días con flujo real | Sin errores, embudo coherente, seguimientos a tiempo; con un número de prueba en WhatsApp Business, la etiqueta `wa_label` aparece en el chat |
 | 6 | Despliegue y respaldos | `deploy/verify.sh`: HTTPS, reinicio sin QR, restauración + `integrity_check` |
 | 7 | Cambio al número de ventas, apagar Sendypro | 48 h sin errores con flujo real |
 

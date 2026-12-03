@@ -7,7 +7,7 @@ import { userConnectionIds } from '../../db/repos/panel-users.js';
 import type { PanelContext } from '../context.js';
 import { fmtShort, html, raw } from '../html.js';
 import { statusBadge } from '../layout.js';
-import { connectionSummary } from '../queries.js';
+import { connectionSummary, waLabelProblems } from '../queries.js';
 import { errorPage } from '../server.js';
 
 /** Un QR de WhatsApp dura ~20 s; pasado este plazo ya no sirve mostrarlo. */
@@ -80,6 +80,7 @@ export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void 
     const s = connectionSummary(db, conn, now, localDayAt(now, 0, 0, 0, c.timezone));
     const ai7 = aiCostSince(db, conn, new Date(now.getTime() - 7 * 86_400_000));
     const ai30 = aiCostSince(db, conn, new Date(now.getTime() - 30 * 86_400_000));
+    const labelProblems = waLabelProblems(db, conn, new Date(now.getTime() - 7 * 86_400_000));
     const stat = (n: number, label: string, href?: string) =>
       href
         ? html`<a class="dato" href="${href}"><strong>${n}</strong><span>${label}</span></a>`
@@ -103,6 +104,17 @@ export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void 
             ? html`<p class="aviso aviso-error"><a href="/c/${conn}/chats?etiqueta=revisar">${s.review}
                 ${s.review === 1 ? 'comprobante' : 'comprobantes'} por revisar</a></p>`
             : ''}
+          ${labelProblems.some((p) => p.resultado === 'no_business')
+            ? html`<p class="aviso aviso-info">El flujo pide etiquetas de WhatsApp, pero este número no usa WhatsApp Business:
+                solo quedan las etiquetas del panel.</p>`
+            : ''}
+          ${labelProblems.filter((p) => p.resultado !== 'no_business').map((p) =>
+            p.resultado === 'no_existe'
+              ? html`<p class="aviso aviso-info">Crea la etiqueta «${p.etiqueta}» en WhatsApp Business: el flujo la pide y no
+                  está en el teléfono (${p.veces} ${p.veces === 1 ? 'chat' : 'chats'} sin ella en 7 días).</p>`
+              : html`<p class="aviso aviso-info">No se pudo poner la etiqueta «${p.etiqueta}» en WhatsApp
+                  (${p.veces} ${p.veces === 1 ? 'vez' : 'veces'} en 7 días). La etiqueta del panel sí quedó.</p>`,
+          )}
           <p class="sutil">IA: US$ ${ai7.costUsd.toFixed(2)} en 7 días (${ai7.calls} llamadas) · US$
             ${ai30.costUsd.toFixed(2)} en 30 días · ${s.pendingJobs} envíos programados</p>
         </section>

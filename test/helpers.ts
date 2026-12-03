@@ -1,3 +1,4 @@
+import type { WaLabelerOptions } from '../src/flows/wa-labeler.js';
 import { ClaudeService } from '../src/ai/claude.js';
 import { ClaudeIntentClassifier, ClaudeWhenParser } from '../src/ai/claude-intents.js';
 import { ClaudeReceiptReader } from '../src/ai/claude-receipts.js';
@@ -33,6 +34,10 @@ export type SetupOptions = {
   random?: () => number;
   /** Usa los servicios de Claude reales (intención, fecha, comprobante, respuestas) sobre este cliente simulado. */
   claude?: FakeClaudeClient;
+  /** Carpeta de flujos (por defecto flows/ del proyecto). */
+  flowsDir?: string;
+  /** Etiquetas de WhatsApp: reintento y tiempo máximo (por defecto sin espera entre intentos). */
+  waLabels?: WaLabelerOptions;
 };
 
 /**
@@ -69,8 +74,9 @@ export function setup(opts: SetupOptions = {}) {
     ai: services ?? ai,
     random: opts.random ?? (() => 0.5), // 0,5 = pausas exactamente en su valor base
     schedulerIntervalMs: 0,
+    waLabels: opts.waLabels ?? { retryDelayMs: 0 },
     ...(opts.timeScale ? { timeScale: opts.timeScale } : {}),
-    ...(dataDir ? { setup: (id: string) => loadConnectionSetup({ flowsDir: FLOWS_DIR, dataDir }, id) } : {}),
+    ...(dataDir ? { setup: (id: string) => loadConnectionSetup({ flowsDir: opts.flowsDir ?? FLOWS_DIR, dataDir }, id) } : {}),
     factory: (id) => {
       const a = new FakeAdapter(id, { lid: `9${id.length}0000000001`, phone: `5690000000${id.length}` }, () => clock.now());
       adapters.set(id, a);
