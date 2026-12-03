@@ -10,6 +10,9 @@ Plataforma personal de WhatsApp (Baileys + TypeScript + SQLite + Claude). Decisi
 - `npm run conexion:preparar -- --connection <id> [--ia]` — crea la configuración local (`data/conexiones/<id>/`), lista los archivos de media que faltan y, con `--ia`, activa la IA
 - `npm run ai:eval` — evalúa la IA contra la API real (requiere `ANTHROPIC_API_KEY`; gasta centavos)
 - `npm run simular [-- --caso c] [-- --sin-ia]` — corre el bot real sobre un WhatsApp simulado con tiempo acelerado e imprime las conversaciones (no conecta teléfonos ni toca `data/app.db`)
+- `npm run panel:usuario -- --usuario <u> --nombre "<N>" (--todas | --conexiones a,b)` — crea una cuenta del panel ya aprobada (`--clave-nueva` cambia la clave)
+- `npm run panel:demo [-- --puerto 3001]` — panel con datos simulados (WhatsApp falso, base en memoria; usuario `demo`, clave `demo-panel-2026`)
+- `npm run e2e` — e2e del panel con Playwright sobre `panel:demo`
 - En Windows/PowerShell usar `npm.cmd` en vez de `npm`
 - `npm run check` — lint + typecheck + tests (debe pasar antes de cada commit)
 - `npm test` — tests (vitest)
@@ -23,6 +26,8 @@ Plataforma personal de WhatsApp (Baileys + TypeScript + SQLite + Claude). Decisi
 - Datos bancarios solo en `data/conexiones/<id>/banco.txt`, nunca en git.
 - IA solo a través de `src/ai/` (interfaces en `types.ts`); tests con `FakeClaudeClient`, nunca contra la API real. Modelo: `claude-haiku-5-5`.
 - Estado y seguimientos en la base de datos, nunca solo en memoria.
+- Panel (`src/panel/`): HTML solo con la plantilla `html` (escapa todo); cada ruta `/c/:conn/...` revisa el acceso del usuario; todo POST lleva `_csrf`; sin estilos ni scripts en línea (CSP). Tests de rutas con `fastify.inject` (`test/panel/`).
+- Las cuentas del panel requieren aprobación: `/registro` solo crea solicitudes pendientes.
 - Nunca commitear `.env`, `data/`, `auth_state/` ni bases de datos.
 - Desarrollo solo con el número de prueba; el número de ventas se conecta solo en el servidor.
 - Iteraciones cortas, cada una con su comando de verificación (ver `SPEC.md`).

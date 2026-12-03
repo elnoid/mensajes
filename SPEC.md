@@ -108,10 +108,18 @@ API oficial de WhatsApp, permisos por rol, venta del servicio a terceros, más d
 ### Avisos
 Al chat "Yo" de cada conexión (comprobante por revisar, errores). Si la conexión cae, el estado se ve en el panel.
 
-### Panel (v1)
-- Login con contraseña (hash argon2) y cookie de sesión, solo por HTTPS en producción.
-- Usuarios sin roles; cada usuario ve solo las conexiones asignadas (`user_connections`). La dueña tiene todas.
-- Funciones: elegir conexión, ver chats, editar flujos (validado y versionado), etiquetar y filtrar, exportar chats (CSV/JSON), embudo por paso, estado de conexión y QR.
+### Panel (v1, iteración 5)
+- Fastify + htmx (servido localmente, sin CDN), en el mismo proceso que el bot (`npm run dev` lo abre en `http://127.0.0.1:3000`; `PANEL_PUERTO=0` lo desactiva). Escucha solo en 127.0.0.1; en el servidor, Caddy pone el HTTPS (`PANEL_HTTPS=1`: cookie `__Host-sid` con `Secure`).
+- Login con contraseña (argon2id) y cookie de sesión (`HttpOnly`, `SameSite=Lax`, 7 días). En la base solo se guarda el hash del token. Token CSRF por sesión en todo POST y rechazo de POST de otro origen. CSP sin scripts en línea, `X-Frame-Options: DENY`, `no-store`.
+- Mismo mensaje para usuario inexistente o clave mala (y mismo tiempo de respuesta). 5 fallos en 15 min (por IP o usuario) bloquean 15 min.
+- **Cuentas con aprobación** (pedido del 2026-12-03): nadie entra sin aprobación. `/registro` solo crea una solicitud pendiente (máx. 3 por IP por hora y 10 pendientes); la dueña la aprueba en «Cuentas» eligiendo conexiones, o la rechaza (se borra). También puede cambiar el acceso o quitarlo (cierra sus sesiones). La primera cuenta se crea por consola: `npm run panel:usuario -- --usuario <u> --nombre "<N>" --todas`.
+- Usuarios sin roles; cada usuario ve solo sus conexiones (`user_connections`). `all_connections = 1` (la dueña) ve todas, también las futuras, y es quien aprueba cuentas. Una conexión ajena responde 404.
+- Funciones: elegir conexión; estado en vivo y QR (se actualiza cada 3 s; el QR vive solo en memoria); chats con búsqueda y filtros (estado, etiqueta, paso actual); conversación con remitente (clienta, flujo, IA, teléfono), paso, próximos envíos y comprobantes; pausar (duración de la conexión, 1 h o 7 días) y reactivar el bot por chat; agregar y quitar etiquetas; exportar CSV (UTF-8 con BOM y `;` para Excel, una fila por mensaje) o JSON (por chat) respetando los filtros; embudo por paso (por período y versión) con estado actual, motivos de cierre, intenciones, comprobantes y etiquetas.
+- Edición de flujos: modo guiado (disparadores, textos, pausas y esperas) o avanzado (JSON completo, para cambiar la estructura). Se valida con el mismo `FlowSchema` y las mismas revisiones del arranque (archivos de media, variables, "COMPLETAR"); se muestra la diferencia campo por campo y avisos (p. ej. un texto que dejó de usar `{{banco}}`) antes de guardar. Guardar crea una versión nueva (`source = panel`) y el motor la usa sin reiniciar; las ejecuciones en curso siguen con su versión. Cualquier versión se puede reactivar (volver atrás) o descargar en JSON. Si otra versión se activó mientras se editaba, no se guarda.
+- Archivo frente a panel al arrancar: si `flows/<nombre>.json` cambió desde la última importación, se importa como versión nueva (y el log avisa si reemplaza una edición del panel); si no cambió, se mantiene la versión activa aunque venga del panel.
+- Cada acción del panel (login, pausa, etiqueta, exportación, flujo, cuentas) queda en `panel_audit`.
+- Fuera de v1: responder chats, ver las imágenes recibidas y administrar conexiones desde el panel.
+- Prueba sin WhatsApp: `npm run panel:demo` (bot real con WhatsApp simulado, clientas inventadas, base en memoria; usuario `demo`, clave `demo-panel-2026`).
 
 ### Conexiones futuras
 Mixtas: algunas de la dueña, otras de personas de confianza que entran al panel con su clave.
@@ -128,15 +136,18 @@ Mixtas: algunas de la dueña, otras de personas de confianza que entran al panel
 | Tabla | Campos clave |
 |---|---|
 | `connections` | id, name, enabled, status, self_lid, self_phone, last_online_at, ai_prompt, ai_enabled, pause_default_min, quiet_start, quiet_end, late_grace_min, receipt_account_json, call_reject_message |
-| `panel_users` | id, name, password_hash |
+| `panel_users` | id, username, name, password_hash, status (`pending`/`active`/`disabled`), all_connections, request_note, approved_by, approved_at, last_login_at |
 | `user_connections` | user_id, connection_id |
+| `panel_sessions` | token_hash (sha256 del token de la cookie), user_id, csrf_token, expires_at |
+| `auth_attempts` | kind (`login_failed`/`signup`), username, ip, created_at |
+| `panel_audit` | user_id, connection_id, action, detail_json, created_at |
 | `contacts` | id, connection_id, lid, phone, name — UNIQUE(connection_id, lid) y UNIQUE(connection_id, phone) |
 | `messages` | id, connection_id, contact_id, wa_message_id, direction, type, body, media_path, sent_by (`flow`/`ai`/`human`/`contact`/`system`), offline, wa_timestamp, created_at — UNIQUE(connection_id, wa_message_id) |
 | `tags`, `contact_tags` | etiquetas por conexión |
 | `ai_calls` | connection_id, contact_id, kind (`intent`/`when`/`receipt`/`reply`), model, tokens, cost_usd, outcome (`ok`/`refusal`/`invalid`/`error`) |
 | `pending_commands` | connection_id, command, options_json, expires_at (lista de `#pausa`/`#bot` esperando un número) |
 | `chat_state` | connection_id, contact_id, paused_until, paused_by |
-| `flows` | id, connection_id, name, version, definition_json, active |
+| `flows` | id, connection_id, name, version, definition_json, hash, active, source (`archivo`/`panel`), created_by |
 | `flow_runs` | id, connection_id, contact_id, flow_id, flow_version, current_sequence, current_step, status, end_reason, started_at, ended_at — una sola activa por contacto |
 | `scheduled_jobs` | id, connection_id, contact_id, flow_run_id, kind, step_id, run_at, quiet_policy, payload_json, status, attempts, last_error, dedupe_key — índice (status, run_at) |
 | `flow_events` | connection_id, flow_run_id, step_id, event, created_at |
@@ -145,7 +156,7 @@ Mixtas: algunas de la dueña, otras de personas de confianza que entran al panel
 
 ## Iteraciones
 
-Estado: 1, 2 y 3 cerradas y probadas en Windows con el número de prueba (iteración 3: secuencia completa con audio, imagen y PDF, seguimiento, comprobante, `#pausa`/`#bot` y `db:resumen`, el 2026-12-01). Iteración 4: tests en verde, `npm run ai:eval` aprobado con la API real (intenciones 39/39, fechas 15/15, comprobantes 3/3, respuestas 10/11) y `npm run simular` revisado caso a caso (2026-12-03). Pendiente: descargar un comprobante real desde WhatsApp con un número de prueba (se hará en la prueba local, iteración 5b).
+Estado: 1, 2 y 3 cerradas y probadas en Windows con el número de prueba (iteración 3: secuencia completa con audio, imagen y PDF, seguimiento, comprobante, `#pausa`/`#bot` y `db:resumen`, el 2026-12-01). Iteración 4: tests en verde, `npm run ai:eval` aprobado con la API real (intenciones 39/39, fechas 15/15, comprobantes 3/3, respuestas 10/11) y `npm run simular` revisado caso a caso (2026-12-03). Pendiente: descargar un comprobante real desde WhatsApp con un número de prueba (se hará en la prueba local, iteración 5b). Iteración 5 (panel): tests de rutas y `npm run e2e` en verde (2026-12-03); falta la prueba manual con `npm run panel:demo` en Windows.
 
 | # | Entrega | Criterio de término |
 |---|---|---|
