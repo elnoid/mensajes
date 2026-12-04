@@ -138,6 +138,30 @@ test('flujos: agregar un mensaje y crear un flujo nuevo', async ({ page }) => {
   await expect(page.locator('.encabezado')).toContainText('Apagado');
 });
 
+test('flujos de la cuenta: dónde funciona y «Todos mis números»', async ({ page }) => {
+  await login(page);
+  await page.goto('/c/costura/flujos/costura');
+  const donde = page.locator('#donde');
+  // Costura lo pide en su configuración del servidor: siempre marcado
+  await expect(donde.getByLabel(/Costura \(demo\)/)).toBeChecked();
+  await expect(donde.getByLabel(/Costura \(demo\)/)).toBeDisabled();
+  await expect(donde.getByLabel(/Respaldo \(demo\)/)).not.toBeChecked();
+  await donde.getByLabel(/Respaldo \(demo\)/).check();
+  await donde.getByRole('button', { name: 'Guardar dónde funciona' }).click();
+  await expect(page.getByRole('status')).toContainText('funciona en los números marcados');
+  await expect(page.locator('#donde').getByLabel(/Respaldo \(demo\)/)).toBeChecked();
+
+  await page.goto('/c/respaldo/flujos');
+  await expect(page.locator('a.flujo-tarjeta[href="/c/respaldo/flujos/costura"]')).toContainText('Respaldo (demo)');
+
+  await page.goto('/c/costura/chats');
+  await page.getByRole('navigation', { name: 'Números' }).getByRole('link', { name: 'Todos mis números' }).click();
+  await expect(page).toHaveURL(/numeros=todos/);
+  await expect(page.locator('.ficha-numero').first()).toHaveText('Costura (demo)');
+  await page.goto('/c/costura?numeros=todos');
+  await expect(page.getByRole('heading', { name: 'Tus números' })).toBeVisible();
+});
+
 test('pedir una cuenta: queda pendiente, se aprueba y la administradora le asigna un número', async ({ page, browser }) => {
   await page.goto('/registro');
   await page.getByLabel('Tu nombre').fill('Marta');

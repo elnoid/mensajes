@@ -13,6 +13,7 @@ import { icon } from '../icons.js';
 import { connectionMark, csrfField, statusBadge } from '../layout.js';
 import { usageText } from './accounts.js';
 import { activityByDay, connectionSummary, listBoard } from '../queries.js';
+import { scopeFor, scopeSelector, withScope } from '../scope.js';
 import { errorPage } from '../server.js';
 
 /** Un QR de WhatsApp dura ~20 s; pasado este plazo ya no sirve mostrarlo. */
@@ -153,6 +154,9 @@ export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void 
     const c = getConnection(db, conn)!;
     const tz = c.timezone;
     const dias = query(req, 'dias') === '30' ? 30 : 7;
+    const scope = scopeFor(ctx, req, conn);
+    const ids = scope.ids;
+    const names = new Map(scope.numbers.map((n) => [n.id, n.name]));
 
     // Días locales del período (el último es hoy) y el período anterior, para comparar.
     const dayList = Array.from({ length: dias }, (_, i) => localDayAt(now, i - dias + 1, 0, 0, tz));
@@ -160,13 +164,16 @@ export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void 
     const to = localDayAt(now, 1, 0, 0, tz);
     const prevFrom = localDayAt(now, -2 * dias + 1, 0, 0, tz);
     const dayOf = (iso: string) => dayKey(iso, tz);
-    const cur = activityByDay(db, conn, dayList.map((d) => dayKey(d, tz)), from, to, dayOf);
-    const prev = activityByDay(db, conn, [], prevFrom, from, dayOf).totals;
+    const cur = activityByDay(db, ids, dayList.map((d) => dayKey(d, tz)), from, to, dayOf);
+    const prev = activityByDay(db, ids, [], prevFrom, from, dayOf).totals;
 
-    const s = connectionSummary(db, conn, now, localDayAt(now, 0, 0, 0, tz));
-    const { rows, counts } = listBoard(db, conn, {}, now, { carril: 'atencion', perLane: 3 });
+    const s = connectionSummary(db, ids, now, localDayAt(now, 0, 0, 0, tz));
+    const { rows, counts } = listBoard(db, ids, {}, now, { carril: 'atencion', perLane: 3 });
     const describer = new BoardDescriber(db, conn, now, tz);
-    const ai30 = aiCostSince(db, conn, new Date(now.getTime() - 30 * 86_400_000));
+    const ai30 = ids
+      .map((id) => aiCostSince(db, id, new Date(now.getTime() - 30 * 86_400_000)))
+      .reduce((a, b) => ({ ...a, calls: a.calls + b.calls, costUsd: a.costUsd + b.costUsd }));
+    const chats = (q: string) => withScope(scope, `/c/${conn}/chats?${q}`);
 
     const money = (n: number) => `$${n.toLocaleString('es-CL')}`;
     const plural = (n: number, one: string, many: string) => `${n.toLocaleString('es-CL')} ${n === 1 ? one : many}`;
@@ -191,9 +198,10 @@ export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void 
       current: { id: conn, section: 'resumen' },
       body: html`<div class="encabezado"><h1>Resumen</h1>
           <nav class="segmentos" aria-label="Período">
-            <a href="/c/${conn}" class="${dias === 7 ? 'activa' : ''}" ${dias === 7 ? html`aria-current="page"` : ''}>7 días</a>
-            <a href="/c/${conn}?dias=30" class="${dias === 30 ? 'activa' : ''}" ${dias === 30 ? html`aria-current="page"` : ''}>30 días</a>
+            <a href="${withScope(scope, `/c/${conn}`)}" class="${dias === 7 ? 'activa' : ''}" ${dias === 7 ? html`aria-current="page"` : ''}>7 días</a>
+            <a href="${withScope(scope, `/c/${conn}?dias=30`)}" class="${dias === 30 ? 'activa' : ''}" ${dias === 30 ? html`aria-current="page"` : ''}>30 días</a>
           </nav></div>
+        ${scopeSelector(ctx, req, scope, '', dias === 30 ? 'dias=30' : '')}
         <div class="resumen">
           <div class="resumen-principal">
             <div class="kpis">
@@ -237,30 +245,40 @@ export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void 
             </section>
           </div>
           <aside class="resumen-lateral">
-            ${await statusFragment(ctx, req, conn)}
-            <section class="tarjeta numero-acciones">
-              <h2>Ajustes del número</h2>
-              <ul>
-                <li><a href="/c/${conn}/desvincular">Desvincular WhatsApp</a><small>Cierra la sesión; los datos quedan.</small></li>
-                <li><a class="peligro-enlace" href="/c/${conn}/eliminar">Eliminar número</a><small>Lo saca del panel y libera un lugar.</small></li>
-              </ul>
-            </section>
+            ${scope.all
+              ? html`<section class="tarjeta numeros-estado">
+                  <h2>Tus números</h2>
+                  <ul>${scope.numbers.map(
+                    (n) => html`<li><a href="/c/${n.id}">${connectionMark(n)}<span>${n.name}</span></a>
+                      ${statusBadge(ctx.connectionStatus(n.id))}</li>`,
+                  )}</ul>
+                </section>`
+              : html`${await statusFragment(ctx, req, conn)}
+                <section class="tarjeta numero-acciones">
+                  <h2>Ajustes del número</h2>
+                  <ul>
+                    <li><a href="/c/${conn}/desvincular">Desvincular WhatsApp</a><small>Cierra la sesión; los datos quedan.</small></li>
+                    <li><a class="peligro-enlace" href="/c/${conn}/eliminar">Eliminar número</a><small>Lo saca del panel y libera un lugar.</small></li>
+                  </ul>
+                </section>`}
             <section class="tarjeta ahora-tarjeta">
               <h2>Ahora</h2>
               <ul class="ahora">
-                ${nowItem(counts.atencion, 'necesitan atención', `/c/${conn}/chats?carril=atencion`, true)}
-                ${nowItem(s.activeRuns, 'en el flujo', `/c/${conn}/chats?estado=en_flujo`)}
-                ${nowItem(s.waitingPayment, 'esperando aporte', `/c/${conn}/chats?estado=esperando_pago`)}
-                ${nowItem(s.paused, 'con el bot pausado', `/c/${conn}/chats?estado=pausado`)}
+                ${nowItem(counts.atencion, 'necesitan atención', chats('carril=atencion'), true)}
+                ${nowItem(s.activeRuns, 'en el flujo', chats('estado=en_flujo'))}
+                ${nowItem(s.waitingPayment, 'esperando aporte', chats('estado=esperando_pago'))}
+                ${nowItem(s.paused, 'con el bot pausado', chats('estado=pausado'))}
               </ul>
             </section>
             <section class="tarjeta atencion">
               <h2>Necesitan atención</h2>
               ${rows.length === 0
                 ? html`<p class="vacio">Nada pendiente por ahora.</p>`
-                : html`<ul class="chats">${rows.map((r) => html`<li>${chatCard(conn, describer.describe(r), now)}</li>`)}</ul>
+                : html`<ul class="chats">${rows.map(
+                    (r) => html`<li>${chatCard(describer.describe(r), now, scope.all ? names.get(r.connection_id) : undefined)}</li>`,
+                  )}</ul>
                     ${counts.atencion > rows.length
-                      ? html`<p><a href="/c/${conn}/chats?carril=atencion">Ver las ${counts.atencion}</a></p>`
+                      ? html`<p><a href="${chats('carril=atencion')}">Ver las ${counts.atencion}</a></p>`
                       : ''}`}
             </section>
             <p class="sutil pie-resumen">${plural(s.pendingJobs, 'envío programado', 'envíos programados')} · IA: US$

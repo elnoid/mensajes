@@ -41,24 +41,29 @@ export function firstLine(text: string | undefined, max = 60): string {
 
 const KIND: Record<string, FunnelRow['kind']> = { text: 'texto', voice: 'audio', image: 'imagen', document: 'documento' };
 
+/**
+ * Embudo de un flujo de la cuenta `owner` en uno o varios de sus números (las conversaciones
+ * guardan en qué número ocurrieron).
+ */
 export function computeFunnel(
   db: DB,
-  connectionId: string,
+  numbers: string[],
+  owner: number | null,
   flowName: string,
   def: FlowDefinition,
   opts: { since: Date | null; version: number | null },
 ): Funnel {
   const runFilter = `SELECT r.id FROM flow_runs r JOIN flows f ON f.id = r.flow_id
-    WHERE r.connection_id = @conn AND f.name = @name AND (@since IS NULL OR r.started_at >= @since)
+    WHERE r.connection_id IN (SELECT value FROM json_each(@conns)) AND f.owner_id IS @owner AND f.name = @name AND (@since IS NULL OR r.started_at >= @since)
     AND (@version IS NULL OR r.flow_version = @version)`;
-  const params = { conn: connectionId, name: flowName, since: opts.since ? nowIso(opts.since) : null, version: opts.version };
+  const params = { conns: JSON.stringify(numbers), owner, name: flowName, since: opts.since ? nowIso(opts.since) : null, version: opts.version };
 
   const started = (db.prepare(`SELECT COUNT(*) n FROM (${runFilter})`).get(params) as { n: number }).n;
   const counts = new Map<string, number>();
   for (const r of db
     .prepare(
       `SELECT step_id, event, COUNT(DISTINCT flow_run_id) n FROM flow_events
-       WHERE connection_id = @conn AND flow_run_id IN (${runFilter}) AND step_id IS NOT NULL
+       WHERE flow_run_id IN (${runFilter}) AND step_id IS NOT NULL
        AND event IN ('step_sent', 'reply_received', 'reply_before_wait', 'followup_sent')
        GROUP BY step_id, event`,
     )
@@ -105,15 +110,15 @@ export function computeFunnel(
     .all(params) as { reason: string; count: number }[];
   const events = db
     .prepare(
-      `SELECT event, COUNT(DISTINCT flow_run_id) count FROM flow_events WHERE connection_id = @conn
-       AND flow_run_id IN (${runFilter}) AND (event LIKE 'intent:%' OR event LIKE 'receipt_%' OR event = 'reminder_scheduled'
+      `SELECT event, COUNT(DISTINCT flow_run_id) count FROM flow_events WHERE flow_run_id IN (${runFilter}) AND (event LIKE 'intent:%' OR event LIKE 'receipt_%' OR event = 'reminder_scheduled'
        OR event = 'reminder_default') GROUP BY event ORDER BY count DESC`,
     )
     .all(params) as { event: string; count: number }[];
   const tags = db
     .prepare(
       `SELECT t.name AS tag, COUNT(DISTINCT ct.contact_id) count FROM contact_tags ct JOIN tags t ON t.id = ct.tag_id
-       WHERE ct.connection_id = @conn AND ct.contact_id IN (SELECT contact_id FROM flow_runs WHERE id IN (${runFilter}))
+       WHERE ct.connection_id IN (SELECT value FROM json_each(@conns))
+       AND ct.contact_id IN (SELECT contact_id FROM flow_runs WHERE id IN (${runFilter}))
        GROUP BY t.name ORDER BY count DESC`,
     )
     .all(params) as { tag: string; count: number }[];

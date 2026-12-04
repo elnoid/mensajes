@@ -15,6 +15,7 @@ import { createLogger } from '../src/core/logger.js';
 import { ConnectionManager } from '../src/connections/manager.js';
 import { type DB, openDatabase } from '../src/db/database.js';
 import { loadConnectionSetup } from '../src/flows/loader.js';
+import { flowOwnerOf } from '../src/db/repos/flows.js';
 import { FakeAdapter } from '../src/whatsapp/fake/fake-adapter.js';
 import { FLOWS_DIR } from './fixtures.js';
 
@@ -65,7 +66,7 @@ export function setup(opts: SetupOptions = {}) {
   // Una sola configuración por conexión, compartida con el panel (como en src/index.ts).
   const setups = new Map<string, ReturnType<typeof loadConnectionSetup>>();
   const setupFor = (id: string) => {
-    if (!setups.has(id)) setups.set(id, loadConnectionSetup({ flowsDir: FLOWS_DIR, dataDir: dataDir! }, id));
+    if (!setups.has(id)) setups.set(id, loadConnectionSetup({ flowsDir: FLOWS_DIR, dataDir: dataDir! }, id, flowOwnerOf(db, id)));
     return setups.get(id)!;
   };
   const manager = new ConnectionManager({

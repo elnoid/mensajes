@@ -7,10 +7,10 @@ import {
   createPanelUser,
   findPanelUser,
   setPanelUserPassword,
-  setConnectionOwner,
   setPanelUserAdmin,
   setPanelUserStatus,
 } from '../db/repos/panel-users.js';
+import { transferNumber } from '../connections/ownership.js';
 import { DisplayNameSchema, hashPassword, PasswordSchema, UsernameSchema } from '../panel/passwords.js';
 
 /**
@@ -150,7 +150,7 @@ async function main(): Promise<void> {
 
   const assign = (userId: number): void => {
     for (const id of connectionIds) {
-      const r = setConnectionOwner(db, id, userId);
+      const r = transferNumber(db, config.dataDir, id, userId);
       if (!r.ok && r.reason === 'tope') throw new Error(`la cuenta llegó a su tope (${r.max} números); súbelo en el panel, en "Cuentas"`);
       if (!r.ok) throw new Error(`no se pudo asignar ${id}`);
     }

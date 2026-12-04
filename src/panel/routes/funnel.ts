@@ -1,11 +1,12 @@
 import type { FastifyInstance } from 'fastify';
-import { getActiveFlow, getFlowVersion, listFlowNames, listFlowVersions } from '../../db/repos/flows.js';
+import { flowOwnerOf, getActiveFlow, getFlowVersion, listFlowNames, listFlowVersions } from '../../db/repos/flows.js';
 import type { FlowDefinition } from '../../flows/schema.js';
 import { type PanelContext, query } from '../context.js';
 import { type FunnelRow, computeFunnel } from '../funnel.js';
 import { humanize } from '../board.js';
 import { type Html, html } from '../html.js';
 import { END_REASON, RUN_STATUS } from '../labels.js';
+import { scopeFor, scopeSelector, withScope } from '../scope.js';
 import { requireConnection } from './connections.js';
 
 const PERIODS: Record<string, { label: string; days: number | null }> = {
@@ -47,30 +48,32 @@ export function funnelRoutes(app: FastifyInstance, ctx: PanelContext): void {
   app.get('/c/:conn/embudo', (req, reply) => {
     const conn = requireConnection(ctx, req, reply);
     if (!conn) return reply;
-    const names = listFlowNames(db, conn);
+    const owner = flowOwnerOf(db, conn);
+    const scope = scopeFor(ctx, req, conn);
+    const names = listFlowNames(db, owner);
     const name = names.includes(query(req, 'flujo')) ? query(req, 'flujo') : names[0];
     const periodKey = query(req, 'periodo') in PERIODS ? query(req, 'periodo') : '30';
     const period = PERIODS[periodKey]!;
-    const versions = name ? listFlowVersions(db, conn, name) : [];
+    const versions = name ? listFlowVersions(db, owner, name) : [];
     const vParam = Number(query(req, 'version'));
     const version = versions.some((v) => v.version === vParam) ? vParam : null;
-    const row = name ? (version ? getFlowVersion(db, conn, name, version) : getActiveFlow(db, conn, name)) : undefined;
+    const row = name ? (version ? getFlowVersion(db, owner, name, version) : getActiveFlow(db, owner, name)) : undefined;
 
     if (!name || !row) {
       return ctx.render(req, reply, {
         title: 'Embudo',
         current: { id: conn, section: 'embudo' },
-        body: html`<h1>Embudo</h1><p class="tarjeta vacio">Esta conexión no tiene flujos todavía.</p>`,
+        body: html`<h1>Embudo</h1><p class="tarjeta vacio">Tu cuenta no tiene flujos todavía.</p>`,
       });
     }
     const def = JSON.parse(row.definition_json) as FlowDefinition;
     const since = period.days ? new Date(ctx.now().getTime() - period.days * 86_400_000) : null;
-    const f = computeFunnel(db, conn, name, def, { since, version });
+    const f = computeFunnel(db, scope.ids, owner, name, def, { since, version });
 
     const periodHref = (k: string) => {
       const q = new URLSearchParams({ flujo: name, periodo: k });
       if (version) q.set('version', String(version));
-      return `/c/${conn}/embudo?${q.toString()}`;
+      return withScope(scope, `/c/${conn}/embudo?${q.toString()}`);
     };
     const plural = (n: number, one: string, many: string) => `${n.toLocaleString('es-CL')} ${n === 1 ? one : many}`;
     const bySequence = new Map<string, FunnelRow[]>();
@@ -88,9 +91,11 @@ export function funnelRoutes(app: FastifyInstance, ctx: PanelContext): void {
           <nav class="segmentos" aria-label="Período">${Object.entries(PERIODS).map(
             ([k, p]) => html`<a href="${periodHref(k)}" class="${k === periodKey ? 'activa' : ''}" ${k === periodKey ? html`aria-current="page"` : ''}>${p.label}</a>`,
           )}</nav></div>
+        ${scopeSelector(ctx, req, scope, '/embudo', new URLSearchParams({ flujo: name, periodo: periodKey }).toString())}
         <form class="filtros" method="get" action="/c/${conn}/embudo" hx-get="/c/${conn}/embudo" hx-target="main"
           hx-select="main" hx-swap="outerHTML" hx-push-url="true" hx-trigger="change">
           <input type="hidden" name="periodo" value="${periodKey}">
+          ${scope.all ? html`<input type="hidden" name="numeros" value="todos">` : ''}
           ${names.length > 1
             ? html`<label>Flujo <select name="flujo">${names.map((n) => html`<option value="${n}" ${n === name ? 'selected' : ''}>${humanize(n)}</option>`)}</select></label>`
             : html`<input type="hidden" name="flujo" value="${name}">`}
@@ -152,7 +157,7 @@ export function funnelRoutes(app: FastifyInstance, ctx: PanelContext): void {
             </section>
             <section class="tarjeta"><h2>Etiquetas</h2>
               ${list(
-                f.tags.map((t) => ({ label: html`<a href="/c/${conn}/chats?etiqueta=${encodeURIComponent(t.tag)}">${t.tag}</a>`, count: t.count })),
+                f.tags.map((t) => ({ label: html`<a href="${withScope(scope, `/c/${conn}/chats?etiqueta=${encodeURIComponent(t.tag)}`)}">${t.tag}</a>`, count: t.count })),
                 'Sin etiquetas.',
               )}
             </section>

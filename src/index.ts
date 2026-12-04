@@ -14,6 +14,7 @@ import { ConnectionManager, defaultAi } from './connections/manager.js';
 import { openDatabase } from './db/database.js';
 import { ensureConnection, listEnabledConnections } from './db/repos/connections.js';
 import { type ConnectionSetup, FlowConfigError, loadConnectionSetup } from './flows/loader.js';
+import { flowOwnerOf } from './db/repos/flows.js';
 import { countPanelUsers } from './db/repos/panel-users.js';
 import { liveFromManager, startPanel } from './panel/start.js';
 import { BaileysAdapter } from './whatsapp/baileys/baileys-adapter.js';
@@ -43,7 +44,7 @@ async function main(): Promise<void> {
   const setups = new Map<string, ConnectionSetup>();
   // Los números agregados desde el panel se cargan al encenderlos (si falla, el panel muestra el motivo).
   const setupFor = (id: string): ConnectionSetup => {
-    if (!setups.has(id)) setups.set(id, loadConnectionSetup(config, id));
+    if (!setups.has(id)) setups.set(id, loadConnectionSetup(config, id, flowOwnerOf(db, id)));
     return setups.get(id)!;
   };
   for (const id of ids) setupFor(id);
@@ -99,7 +100,9 @@ async function main(): Promise<void> {
           db,
           log,
           clock: systemClock,
-          live: liveFromManager(manager, (id) => setups.get(id), config.devTimeScale),
+          live: liveFromManager(manager, (id) => setups.get(id), config.devTimeScale, (id) =>
+            loadConnectionSetup(config, id, flowOwnerOf(db, id)),
+          ),
           https: config.panel.https,
           dataDir: config.dataDir,
           host: config.panel.host,

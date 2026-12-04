@@ -50,7 +50,7 @@ export class BoardDescriber {
     if (id === null) return null;
     let info = this.flows.get(id);
     if (!info) {
-      info = readFlowInfo(flowDefinitionById(this.db, this.connectionId, id));
+      info = readFlowInfo(flowDefinitionById(this.db, id));
       this.flows.set(id, info);
     }
     return info;

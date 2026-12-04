@@ -20,6 +20,7 @@ import { listJobs } from '../db/repos/jobs.js';
 import { listRuns } from '../db/repos/runs.js';
 import { listContactTags } from '../db/repos/tags.js';
 import { type ConnectionSetup, loadConnectionSetup } from '../flows/loader.js';
+import { ownerFromDataDir } from './owner.js';
 import { renderText } from '../flows/schema.js';
 import type { ContactRef } from '../whatsapp/adapter.js';
 import { FakeAdapter, type SentMessage } from '../whatsapp/fake/fake-adapter.js';
@@ -50,7 +51,7 @@ const H = 60 * MIN;
 const DAY = 24 * H;
 
 // ── Configuración real de la conexión (flujo, banco, prompt), con media y base temporales ──
-const loaded = loadConnectionSetup(config, conn);
+const loaded = loadConnectionSetup(config, conn, ownerFromDataDir(config.dataDir, conn));
 if (loaded.flows.length === 0) {
   out(`❌ La conexión "${conn}" no tiene flujos. Corre: npm run conexion:preparar -- --connection ${conn}`);
   process.exit(1);

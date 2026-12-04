@@ -10,7 +10,14 @@ import { lastEventSince, logFlowEvent } from '../db/repos/events.js';
 import { countAiCalls } from '../db/repos/ai-calls.js';
 import { hasIncomingAfter, listMessages, type MessageRow, setMessageMediaPath } from '../db/repos/messages.js';
 import { findOperationUsedByOther, insertPayment } from '../db/repos/payments.js';
-import { type FlowRow, getActiveFlow, getFlow, listPanelOnlyFlowNames, syncFlowFromFile } from '../db/repos/flows.js';
+import {
+  activeFlowsForConnection,
+  type FlowRow,
+  flowOwnerOf,
+  getActiveFlow,
+  getFlowById,
+  syncFlowFromFile,
+} from '../db/repos/flows.js';
 import {
   cancelJob,
   cancelRunJobs,
@@ -130,31 +137,25 @@ export class FlowEngine {
     const { setup } = this.opts;
     if (setup.quiet !== undefined) setQuietHours(db, connectionId, setup.quiet?.start ?? null, setup.quiet?.end ?? null);
     if (setup.configured) setConnectionAi(db, connectionId, setup.ai?.promptName ?? null);
-    this.activeFlows = setup.flows.map((f) => {
-      const { row, replacedPanel } = syncFlowFromFile(db, connectionId, f.definition.name, f.json, f.hash);
+    // Flujos de archivo que lista config.json: se importan a la cuenta dueña del número y quedan marcados en él.
+    const owner = flowOwnerOf(db, connectionId);
+    for (const f of setup.flows) {
+      const { row, replacedPanel } = syncFlowFromFile(db, owner, connectionId, f.definition.name, f.json, f.hash);
       if (replacedPanel) {
         this.rt.log.warn({ flujo: row.name, version: row.version }, 'flows/<nombre>.json cambió: reemplaza la versión editada en el panel');
       }
       if (row.hash === f.hash) this.definitions.set(row.id, f.definition);
-      return row;
-    });
-    this.addPanelFlows();
+    }
+    this.reloadFlows();
     this.scheduler.recover();
   }
 
-  /** Vuelve a leer la versión activa de cada flujo (tras editarlo o cambiar de versión en el panel). */
+  /**
+   * Vuelve a leer qué flujos corren en este número: los de su dueña marcados para él, cada uno en su
+   * versión activa (tras editar, cambiar de versión o cambiar "Dónde funciona" en el panel).
+   */
   reloadFlows(): void {
-    this.activeFlows = this.activeFlows.map((f) => getActiveFlow(this.rt.db, this.rt.connectionId, f.name) ?? f);
-    this.addPanelFlows();
-  }
-
-  /** Suma los flujos creados en el panel (después de los de config.json, que tienen prioridad). */
-  private addPanelFlows(): void {
-    const known = new Set(this.activeFlows.map((f) => f.name));
-    for (const name of listPanelOnlyFlowNames(this.rt.db, this.rt.connectionId)) {
-      const row = known.has(name) ? undefined : getActiveFlow(this.rt.db, this.rt.connectionId, name);
-      if (row) this.activeFlows.push(row);
-    }
+    this.activeFlows = activeFlowsForConnection(this.rt.db, this.rt.connectionId);
   }
 
   get flowNames(): string[] {
@@ -414,7 +415,7 @@ export class FlowEngine {
     return 'receipt_not_receipt';
   }
 
-  /** Descarga una imagen o PDF recibido, lo guarda en data/media/<id>/recibidos/ y lo anota en messages. */
+  /** Descarga una imagen o PDF recibido, lo guarda en data/media/<número>/recibidos/ y lo anota en messages. */
   private async saveIncomingMedia(
     contact: ContactRow,
     msg: IncomingMessage,
@@ -422,10 +423,9 @@ export class FlowEngine {
     const data = await this.rt.adapter.downloadMedia(msg).catch(() => null);
     if (!data) return null;
     const mimetype = msg.mimetype ?? (msg.type === 'image' ? 'image/jpeg' : 'application/octet-stream');
-    const dir = this.opts.setup.mediaDir;
-    if (dir) {
+    const folder = this.opts.setup.receivedDir;
+    if (folder) {
       try {
-        const folder = path.join(dir, 'recibidos');
         await mkdir(folder, { recursive: true });
         const file = path.join(folder, `${msg.id.replace(/[^A-Za-z0-9_-]/g, '_')}.${extensionFor(mimetype)}`);
         await writeFile(file, data);
@@ -874,7 +874,7 @@ export class FlowEngine {
   private definition(flowId: number): FlowDefinition {
     let def = this.definitions.get(flowId);
     if (!def) {
-      const row = getFlow(this.rt.db, this.rt.connectionId, flowId);
+      const row = getFlowById(this.rt.db, flowId);
       if (!row) throw new Error(`No existe el flujo ${flowId}`);
       def = JSON.parse(row.definition_json) as FlowDefinition;
       this.definitions.set(flowId, def);
@@ -883,7 +883,7 @@ export class FlowEngine {
   }
 
   activeFlow(name: string): FlowRow | undefined {
-    return getActiveFlow(this.rt.db, this.rt.connectionId, name);
+    return getActiveFlow(this.rt.db, flowOwnerOf(this.rt.db, this.rt.connectionId), name);
   }
 
   private quietHours(): QuietHours | null {

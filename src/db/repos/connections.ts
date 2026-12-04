@@ -99,6 +99,11 @@ export function listActiveConnections(db: DB): ConnectionRow[] {
   return db.prepare('SELECT * FROM connections WHERE archived_at IS NULL ORDER BY id').all() as ConnectionRow[];
 }
 
+/** Números vigentes de una cuenta (null = los números sin dueña). */
+export function ownerConnections(db: DB, owner: number | null): ConnectionRow[] {
+  return db.prepare('SELECT * FROM connections WHERE owner_id IS ? AND archived_at IS NULL ORDER BY name, id').all(owner) as ConnectionRow[];
+}
+
 /**
  * Identificador libre a partir del nombre visible ("Ventas Tejido" → "ventas-tejido", "ventas-tejido-2"…).
  * Considera también los números eliminados: un id nunca se reutiliza.

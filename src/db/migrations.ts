@@ -296,4 +296,50 @@ export const migrations: string[] = [
   `
   ALTER TABLE connections ADD COLUMN archived_at TEXT;
   `,
+  // 7: los flujos son de la cuenta (owner_id = dueña del número; null = números sin dueña) y cada uno
+  // elige en qué números funciona (flow_targets). Se conservan ids, versiones e historial. Si una misma
+  // cuenta tenía un flujo con el mismo nombre en varios números, el primero conserva el nombre y los
+  // demás pasan a "<nombre>_<número>".
+  `
+  CREATE TEMP TABLE flow_names_v7 AS
+    SELECT f.connection_id, f.name AS old_name, c.owner_id,
+      CASE WHEN f.connection_id = (
+          SELECT MIN(f2.connection_id) FROM flows f2 JOIN connections c2 ON c2.id = f2.connection_id
+          WHERE f2.name = f.name AND c2.owner_id IS c.owner_id)
+        THEN f.name ELSE f.name || '_' || replace(f.connection_id, '-', '_') END AS new_name
+    FROM flows f JOIN connections c ON c.id = f.connection_id
+    GROUP BY f.connection_id, f.name;
+
+  CREATE TABLE flows_v7 (
+    id              INTEGER PRIMARY KEY,
+    owner_id        INTEGER REFERENCES panel_users(id),
+    name            TEXT NOT NULL,
+    version         INTEGER NOT NULL,
+    definition_json TEXT NOT NULL,
+    hash            TEXT NOT NULL,
+    active          INTEGER NOT NULL DEFAULT 1,
+    created_at      TEXT NOT NULL DEFAULT ${NOW},
+    source          TEXT NOT NULL DEFAULT 'archivo' CHECK (source IN ('archivo', 'panel')),
+    created_by      INTEGER REFERENCES panel_users(id)
+  );
+  INSERT INTO flows_v7 (id, owner_id, name, version, definition_json, hash, active, created_at, source, created_by)
+    SELECT f.id, n.owner_id, n.new_name, f.version,
+      CASE WHEN n.new_name = f.name THEN f.definition_json ELSE json_set(f.definition_json, '$.name', n.new_name) END,
+      f.hash, f.active, f.created_at, f.source, f.created_by
+    FROM flows f JOIN flow_names_v7 n ON n.connection_id = f.connection_id AND n.old_name = f.name;
+
+  CREATE TABLE flow_targets (
+    owner_id      INTEGER REFERENCES panel_users(id),
+    flow_name     TEXT NOT NULL,
+    connection_id TEXT NOT NULL REFERENCES connections(id)
+  );
+  INSERT INTO flow_targets (owner_id, flow_name, connection_id) SELECT owner_id, new_name, connection_id FROM flow_names_v7;
+
+  DROP TABLE flows;
+  ALTER TABLE flows_v7 RENAME TO flows;
+  CREATE UNIQUE INDEX flows_owner_name_version ON flows(COALESCE(owner_id, 0), name, version);
+  CREATE UNIQUE INDEX flow_targets_unique ON flow_targets(COALESCE(owner_id, 0), flow_name, connection_id);
+  CREATE INDEX flow_targets_connection ON flow_targets(connection_id);
+  DROP TABLE flow_names_v7;
+  `,
 ];

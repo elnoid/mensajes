@@ -53,7 +53,7 @@ cuenta funciona.** Reemplaza el modelo actual en que la dueña asigna conexiones
 - Demo: el adaptador falso simula el QR y un botón "Simular escaneo" (solo en demo).
 - Nunca probar con el teléfono real: solo adaptador falso, tests y `panel:demo`.
 
-### Paso 3 — Flujos de la cuenta con "Dónde funciona"
+### Paso 3 — Flujos de la cuenta con "Dónde funciona" ✅ (2026-12-04)
 - Migración: flujos con dueña (cuenta) y tabla de destinos (flujo ↔ número). `flow_runs` y eventos siguen
   con `connection_id` (dónde ocurrió la conversación). Migrar `costura` sin perder versiones ni historial.
 - Editor: sección "Dónde funciona" con casillas de los números de la cuenta; un flujo nuevo parte marcado

@@ -15,9 +15,9 @@ npm run dev -- --connection prueba
 ```
 
 ## Configurar una conexión (Windows: usar `npm.cmd`)
-1. `npm run conexion:preparar -- --connection prueba` crea `data/conexiones/prueba/` y `data/media/prueba/`.
-2. Escribe los datos de transferencia en `data/conexiones/prueba/banco.txt` (3 líneas).
-3. Copia en `data/media/prueba/` los archivos que lista el comando (nombres exactos de `docs/flujo-costura.md`).
+1. `npm run conexion:preparar -- --connection prueba` crea `data/conexiones/prueba/` (su `config.json`) y la carpeta de su cuenta `data/cuentas/<cuenta>/` (`sin-duena` si el número no tiene dueña).
+2. Escribe los datos de transferencia en `data/cuentas/<cuenta>/banco.txt` (3 líneas; el comando muestra la ruta exacta). Son los mismos para todos los números de la cuenta y también se editan desde el panel.
+3. Copia en `data/cuentas/<cuenta>/media/` los archivos que lista el comando (nombres exactos de `docs/flujo-costura.md`).
 4. Repite el paso 1 hasta que diga "✅ La conexión está lista".
 
 ## Verificación de la iteración 3

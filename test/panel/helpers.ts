@@ -5,6 +5,9 @@ import { createPanelUser, setConnectionOwner } from '../../src/db/repos/panel-us
 import { hashPassword } from '../../src/panel/passwords.js';
 import { buildPanel } from '../../src/panel/server.js';
 import { liveFromManager } from '../../src/panel/start.js';
+import { flowOwnerOf } from '../../src/db/repos/flows.js';
+import { loadConnectionSetup } from '../../src/flows/loader.js';
+import { FLOWS_DIR } from '../fixtures.js';
 import { setup as setupBot, silentLog } from '../helpers.js';
 import { makeDataDir } from '../fixtures.js';
 
@@ -130,26 +133,33 @@ export async function panelWithBot(ids: string[] = ['ventas', 'otra'], opts: { d
   const bot = setupBot({ dataDir });
   for (const id of ids) createConnection(bot.db, id, id === 'ventas' ? 'Ventas costura' : id);
   for (const id of ids) await bot.manager.start(id);
-  const app = await buildPanel({
-    db: bot.db,
-    log: silentLog,
-    clock: bot.clock,
-    live: {
-      ...liveFromManager(bot.manager, (id) => {
+  const live = {
+    ...liveFromManager(
+      bot.manager,
+      (id) => {
         try {
           return bot.setupFor(id);
         } catch {
           return undefined;
         }
-      }),
-      simulateScan: (id) => bot.adapter(id).simulateStatus('open'),
-    },
+      },
+      1,
+      (id) => loadConnectionSetup({ flowsDir: FLOWS_DIR, dataDir }, id, flowOwnerOf(bot.db, id)),
+    ),
+    simulateScan: (id: string) => bot.adapter(id).simulateStatus('open'),
+  };
+  const app = await buildPanel({
+    db: bot.db,
+    log: silentLog,
+    clock: bot.clock,
+    live,
     dataDir,
     demo: opts.demo ?? false,
   });
   return {
     ...bot,
     app,
+    live,
     dataDir,
     async close() {
       await app.close();

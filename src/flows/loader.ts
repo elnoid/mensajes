@@ -1,15 +1,18 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { ConnectionIdSchema } from '../core/config.js';
 import { type FlowDefinition, FlowSchema, mediaFiles, renderText, RUNTIME_SAMPLE, textVariables } from './schema.js';
 
 /**
- * Configuración local de una conexión (fuera de git):
- *   data/conexiones/<id>/config.json  → { "flujos": ["costura"], "silencio": "22:00-09:00" }
- *   data/conexiones/<id>/<variable>.txt → valor de {{variable}} (p. ej. banco.txt)
- *   data/media/<id>/                  → archivos que envían los flujos
+ * Configuración local (fuera de git):
+ *   data/conexiones/<id>/config.json → del número: { "flujos": ["costura"], "silencio": "22:00-09:00", "ia": … }
+ *   data/cuentas/<cuenta>/<variable>.txt → de la cuenta: valor de {{variable}} (p. ej. banco.txt)
+ *   data/cuentas/<cuenta>/media/     → de la cuenta: archivos que envían sus flujos
+ *   data/media/<id>/recibidos/       → del número: imágenes y PDF que llegan
+ * <cuenta> es el id de la cuenta dueña del número, o "sin-duena". Los banco.txt y archivos que antes
+ * vivían en data/conexiones/<id>/ y data/media/<id>/ se copian a la cuenta al arrancar (sin borrarlos).
  */
 /** Texto de las plantillas que crea `npm run conexion:preparar`: si sigue ahí, el bot no arranca. */
 export const PLACEHOLDER = 'COMPLETAR';
@@ -53,8 +56,14 @@ export type ConnectionSetup = {
   flows: LoadedFlow[];
   /** undefined: sin config.json (no se toca lo guardado); null: sin horario de silencio. */
   quiet: { start: string; end: string } | null | undefined;
+  /** Variables de la cuenta dueña (banco…). */
   variables: Record<string, string>;
+  /** Archivos de los flujos de la cuenta dueña. */
   mediaDir: string;
+  /** Carpeta de la cuenta dueña (donde se guardan sus variables). */
+  accountDir: string;
+  /** Donde se guardan las imágenes y PDF que llegan a este número. */
+  receivedDir: string;
   /** Hay config.json para esta conexión. */
   configured: boolean;
   /** null: la conexión no usa IA (intenciones por palabras clave y sin respuestas). */
@@ -79,6 +88,43 @@ export function connectionConfigDir(dataDir: string, connectionId: string): stri
 
 export function mediaDirFor(dataDir: string, connectionId: string): string {
   return path.join(dataDir, 'media', ConnectionIdSchema.parse(connectionId));
+}
+
+/** Carpeta de la cuenta: sus variables (banco.txt…) y, en media/, los archivos de sus flujos. */
+export function accountDir(dataDir: string, owner: number | null): string {
+  if (owner !== null && (!Number.isInteger(owner) || owner < 1)) throw new Error(`cuenta inválida: ${owner}`);
+  return path.join(dataDir, 'cuentas', owner === null ? 'sin-duena' : String(owner));
+}
+
+export function accountMediaDir(dataDir: string, owner: number | null): string {
+  return path.join(accountDir(dataDir, owner), 'media');
+}
+
+/** Copia las variables y archivos de una cuenta a otra (al pasarle un número). Nunca sobrescribe. */
+export function adoptAccountFiles(dataDir: string, from: number | null, to: number | null): void {
+  if (from === to) return;
+  copyMissing(accountDir(dataDir, from), accountDir(dataDir, to), (f) => /^[a-z0-9_]+\.txt$/.test(f));
+  copyMissing(accountMediaDir(dataDir, from), accountMediaDir(dataDir, to), () => true);
+}
+
+function copyMissing(from: string, to: string, wanted: (file: string) => boolean): void {
+  if (!existsSync(from)) return;
+  for (const f of readdirSync(from)) {
+    const src = path.join(from, f);
+    if (!wanted(f) || !statSync(src).isFile() || existsSync(path.join(to, f))) continue;
+    mkdirSync(to, { recursive: true });
+    copyFileSync(src, path.join(to, f));
+  }
+}
+
+/**
+ * Copia a la cuenta lo que antes era del número: variables (*.txt de data/conexiones/<id>/) y
+ * archivos de media (data/media/<id>/, sin recibidos/). Solo copia lo que la cuenta no tiene;
+ * nunca sobrescribe ni borra.
+ */
+export function adoptLegacyFiles(dataDir: string, connectionId: string, owner: number | null): void {
+  copyMissing(connectionConfigDir(dataDir, connectionId), accountDir(dataDir, owner), (f) => /^[a-z0-9_]+\.txt$/.test(f));
+  copyMissing(mediaDirFor(dataDir, connectionId), accountMediaDir(dataDir, owner), () => true);
 }
 
 /** Configuración local con la que nace un número creado desde el panel: sin flujos y con silencio 22:00–09:00. */
@@ -173,13 +219,17 @@ export function parseFlowDefinition(raw: unknown): { flow?: LoadedFlow; issues: 
  * (no al enviar) si falta un flujo, un archivo de media o una variable.
  */
 /**
- * Guarda una variable en data/conexiones/<id>/<nombre>.txt (fuera de git) y la aplica en caliente:
- * los mensajes, la revisión de comprobantes y el prompt de la IA la usan desde ya.
+ * Guarda una variable de la cuenta en data/cuentas/<cuenta>/<nombre>.txt (fuera de git) y la aplica
+ * en caliente en los números que corren: mensajes, comprobantes y prompt de la IA la usan desde ya.
  */
-export function saveVariable(setup: ConnectionSetup | undefined, configDir: string, name: string, value: string): void {
-  mkdirSync(configDir, { recursive: true });
-  writeFileSync(path.join(configDir, `${name}.txt`), `${value}\n`);
-  if (!setup) return;
+export function saveVariable(setups: (ConnectionSetup | undefined)[], dir: string, name: string, value: string): void {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, `${name}.txt`), `${value}\n`);
+  for (const setup of setups) if (setup) applyVariable(setup, name, value);
+}
+
+/** Aplica en memoria una variable recién guardada (mensajes, comprobantes y prompt de la IA). */
+function applyVariable(setup: ConnectionSetup, name: string, value: string): void {
   setup.variables[name] = value;
   if (setup.ai?.template) {
     try {
@@ -190,18 +240,26 @@ export function saveVariable(setup: ConnectionSetup | undefined, configDir: stri
   }
 }
 
-/** Valor actual de una variable (el de memoria si la conexión corre; si no, el archivo). */
-export function readVariable(setup: ConnectionSetup | undefined, configDir: string, name: string): string {
-  if (setup?.variables[name] !== undefined) return setup.variables[name];
-  const file = path.join(configDir, `${name}.txt`);
+/** Valor actual de una variable de la cuenta (su archivo). */
+export function readVariable(dir: string, name: string): string {
+  const file = path.join(dir, `${name}.txt`);
   return existsSync(file) ? readTextFile(file) : '';
 }
 
-export function loadConnectionSetup(paths: LoaderPaths, connectionId: string): ConnectionSetup {
+export function loadConnectionSetup(paths: LoaderPaths, connectionId: string, owner: number | null = null): ConnectionSetup {
   const configDir = connectionConfigDir(paths.dataDir, connectionId);
-  const mediaDir = mediaDirFor(paths.dataDir, connectionId);
   const configFile = path.join(configDir, 'config.json');
-  const base = { connectionId, mediaDir, variables: {} as Record<string, string> };
+  adoptLegacyFiles(paths.dataDir, connectionId, owner);
+  const varsDir = accountDir(paths.dataDir, owner);
+  const mediaDir = accountMediaDir(paths.dataDir, owner);
+  const variables = readVariables(varsDir);
+  const base = {
+    connectionId,
+    mediaDir,
+    accountDir: varsDir,
+    receivedDir: path.join(mediaDirFor(paths.dataDir, connectionId), 'recibidos'),
+    variables,
+  };
   if (!existsSync(configFile)) return { ...base, flows: [], quiet: undefined, configured: false, ai: null };
 
   const problems: string[] = [];
@@ -214,14 +272,13 @@ export function loadConnectionSetup(paths: LoaderPaths, connectionId: string): C
     throw new FlowConfigError(connectionId, [`${configFile}: ${(err as Error).message}`]);
   }
 
-  const variables = readVariables(configDir);
   const flows: LoadedFlow[] = [];
   for (const name of config.flujos) {
     const { flow, problems: p } = parseFlowFile(path.join(paths.flowsDir, `${name}.json`));
     problems.push(...p);
     if (!flow) continue;
     if (flow.definition.name !== name) problems.push(`flows/${name}.json tiene "name": "${flow.definition.name}"`);
-    problems.push(...checkFlowResources(flow.definition, { variables, mediaDir, configDir }));
+    problems.push(...checkFlowResources(flow.definition, { variables, mediaDir, configDir: varsDir }));
     flows.push(flow);
   }
   let ai: ConnectionAi | null = null;
@@ -234,7 +291,7 @@ export function loadConnectionSetup(paths: LoaderPaths, connectionId: string): C
       const missing = [...raw.matchAll(/\{\{\s*([a-z0-9_]+)\s*\}\}/g)]
         .map((m) => m[1]!)
         .filter((v) => !variables[v] || variables[v]!.includes(PLACEHOLDER));
-      for (const v of new Set(missing)) problems.push(`el prompt usa {{${v}}}: completa ${path.join(configDir, `${v}.txt`)}`);
+      for (const v of new Set(missing)) problems.push(`el prompt usa {{${v}}}: completa ${path.join(varsDir, `${v}.txt`)}`);
       if (missing.length === 0) {
         ai = { promptName: config.ia.prompt, prompt: renderText(raw, variables), dailyLimit: config.ia.limite_diario, template: raw };
       }
@@ -245,7 +302,6 @@ export function loadConnectionSetup(paths: LoaderPaths, connectionId: string): C
   const [start, end] = config.silencio ? config.silencio.split('-') : [];
   return {
     ...base,
-    variables,
     flows,
     quiet: start && end ? { start, end } : null,
     configured: true,

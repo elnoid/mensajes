@@ -9,6 +9,8 @@ export function liveFromManager(
   manager: ConnectionManager,
   setups: (connectionId: string) => ConnectionSetup | undefined,
   timeScale = 1,
+  /** Vuelve a leer la configuración de un número (sin guardarla), p. ej. tras cambiar de dueña. */
+  reload?: (connectionId: string) => ConnectionSetup,
 ): PanelLive {
   return {
     status: (id) => manager.status(id),
@@ -23,6 +25,18 @@ export function liveFromManager(
       await manager.start(id);
     },
     unlink: (id) => manager.unlink(id),
+    ownerChanged: (id) => {
+      const current = setups(id);
+      if (current && reload) {
+        try {
+          const fresh = reload(id);
+          Object.assign(current, { variables: fresh.variables, mediaDir: fresh.mediaDir, accountDir: fresh.accountDir, ai: fresh.ai });
+        } catch {
+          // Falta algo en la cuenta nueva (p. ej. el banco): sigue con lo anterior hasta reiniciar.
+        }
+      }
+      manager.engine(id)?.reloadFlows();
+    },
     timeScale,
   };
 }

@@ -23,6 +23,8 @@ export interface PanelLive {
   start(connectionId: string): Promise<void>;
   /** Desvincula: cierra la sesión de WhatsApp, borra sus credenciales y lo detiene. */
   unlink(connectionId: string): Promise<void>;
+  /** El número cambió de dueña: usa el banco, los archivos y los flujos de la cuenta nueva. */
+  ownerChanged(connectionId: string): void;
   /** Solo en panel:demo: simula que se escaneó el QR. */
   simulateScan?: (connectionId: string) => Promise<void>;
   /** Solo desarrollo: acelera la duración de las pausas, igual que #pausa. */

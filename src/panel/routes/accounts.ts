@@ -11,11 +11,11 @@ import {
   MAX_CONNECTIONS_LIMIT,
   type PanelUserRow,
   rejectPanelUser,
-  setConnectionOwner,
   setMaxConnections,
   setPanelUserAdmin,
   setPanelUserStatus,
 } from '../../db/repos/panel-users.js';
+import { transferNumber } from '../../connections/ownership.js';
 import { field, type PanelContext } from '../context.js';
 import { avatar } from '../cards.js';
 import { fmtShort, html } from '../html.js';
@@ -212,7 +212,8 @@ export function accountRoutes(app: FastifyInstance, ctx: PanelContext): void {
     if (conn.owner_id !== null && conn.owner_id !== owner.id) {
       return errorPage(ctx, req, reply, 400, `«${conn.name}» ya tiene dueña. Quítaselo primero si quieres pasárselo a otra cuenta.`);
     }
-    const result: AssignResult = setConnectionOwner(db, conn.id, owner.id);
+    const result: AssignResult = transferNumber(db, ctx.opts.dataDir ?? 'data', conn.id, owner.id);
+    if (result.ok) ctx.opts.live.ownerChanged(conn.id);
     if (!result.ok) {
       const text =
         result.reason === 'tope'
@@ -266,7 +267,8 @@ export function accountRoutes(app: FastifyInstance, ctx: PanelContext): void {
     const conn = targetConnection(req);
     if (!conn || conn.owner_id === null) return reply.redirect('/cuentas', 303);
     const owner = getPanelUser(db, conn.owner_id);
-    setConnectionOwner(db, conn.id, null);
+    transferNumber(db, ctx.opts.dataDir ?? 'data', conn.id, null);
+    ctx.opts.live.ownerChanged(conn.id);
     logPanelAction(db, {
       userId: req.user!.id,
       connectionId: conn.id,

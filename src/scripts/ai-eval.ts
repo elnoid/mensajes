@@ -14,7 +14,8 @@ import { openDatabase } from '../db/database.js';
 import { aiCostSince } from '../db/repos/ai-calls.js';
 import { createConnection } from '../db/repos/connections.js';
 import { upsertContact } from '../db/repos/contacts.js';
-import { connectionConfigDir } from '../flows/loader.js';
+import { accountDir, connectionConfigDir } from '../flows/loader.js';
+import { ownerFromDataDir } from './owner.js';
 import { renderText } from '../flows/schema.js';
 
 /**
@@ -64,7 +65,11 @@ const ctx = { connectionId: 'eval', contactId: contact.id };
 const evalDir = path.join(config.dataDir, 'eval', 'comprobantes');
 const bancoFile = existsSync(path.join(evalDir, 'banco.txt'))
   ? path.join(evalDir, 'banco.txt')
-  : path.join(connectionConfigDir(config.dataDir, ConnectionIdSchema.parse(values.connection)), 'banco.txt');
+  : (() => {
+      const id = ConnectionIdSchema.parse(values.connection);
+      const own = path.join(accountDir(config.dataDir, ownerFromDataDir(config.dataDir, id)), 'banco.txt');
+      return existsSync(own) ? own : path.join(connectionConfigDir(config.dataDir, id), 'banco.txt');
+    })();
 const banco = existsSync(bancoFile) ? readFileSync(bancoFile, 'utf8').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trimEnd() : '';
 
 const results: { seccion: string; ok: number; total: number }[] = [];

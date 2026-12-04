@@ -49,7 +49,7 @@ async function setup() {
   await addUser(env.db, 'anto');
   const b = new Browser(env.app);
   await b.login('anto');
-  const active = getActiveFlow(env.db, 'ventas', 'costura')!;
+  const active = getActiveFlow(env.db, null, 'costura')!;
   return { b, def: JSON.parse(active.definition_json) as FlowDefinition, version: active.version };
 }
 
@@ -69,11 +69,11 @@ describe('panel: editar flujos', () => {
     expect(review.statusCode).toBe(200);
     expect(review.body).toContain('1 cambio respecto a la versión 1');
     expect(review.body).toContain('Texto · Secuencia principal, paso 1');
-    expect(listFlowVersions(env.db, 'ventas', 'costura')).toHaveLength(1);
+    expect(listFlowVersions(env.db, null, 'costura')).toHaveLength(1);
 
     const saved = await b.post('/c/ventas/flujos/costura/guardar', { base: '1', json: hidden(review.body, 'json') });
     expect(saved.headers.location).toBe('/c/ventas/flujos/costura?aviso=flujo_guardado');
-    const v2 = getActiveFlow(env.db, 'ventas', 'costura')!;
+    const v2 = getActiveFlow(env.db, null, 'costura')!;
     expect(v2).toMatchObject({ version: 2, source: 'panel' });
     expect(listPanelAudit(env.db, 'ventas').at(-1)).toMatchObject({ action: 'guardar_flujo' });
 
@@ -110,7 +110,7 @@ describe('panel: editar flujos', () => {
 
     const renamed = await b.post('/c/ventas/flujos/costura/revisar', { base: '1', modo: 'avanzado', json: JSON.stringify({ ...def, name: 'otro' }) });
     expect(renamed.body).toContain('debe seguir siendo');
-    expect(listFlowVersions(env.db, 'ventas', 'costura')).toHaveLength(1);
+    expect(listFlowVersions(env.db, null, 'costura')).toHaveLength(1);
   });
 
   it('guardar revalida en el servidor (no confía en el campo oculto) y sin cambios no crea versión', async () => {
@@ -119,7 +119,7 @@ describe('panel: editar flujos', () => {
     expect(forged.statusCode).toBe(422);
     const same = await b.post('/c/ventas/flujos/costura/guardar', { base: '1', json: JSON.stringify(def) });
     expect(same.headers.location).toContain('aviso=sin_cambios');
-    expect(listFlowVersions(env.db, 'ventas', 'costura')).toHaveLength(1);
+    expect(listFlowVersions(env.db, null, 'costura')).toHaveLength(1);
   });
 
   it('avisa si un texto deja de usar {{banco}}', async () => {
@@ -149,7 +149,7 @@ describe('panel: editar flujos', () => {
 
     const back = await b.post('/c/ventas/flujos/costura/versiones/1/activar');
     expect(back.headers.location).toContain('aviso=flujo_activado');
-    expect(getActiveFlow(env.db, 'ventas', 'costura')!.version).toBe(1);
+    expect(getActiveFlow(env.db, null, 'costura')!.version).toBe(1);
     await a.simulateMessage({ contact: CLIENTA, text: 'Quiero coser' });
     await env.advance(1000);
     expect(a.sent.length).toBeGreaterThan(0);
@@ -161,7 +161,7 @@ describe('panel: editar flujos', () => {
 
   it('no activa una versión si le faltan archivos de media', async () => {
     const { b, def } = await setup();
-    rmSync(path.join(env.dataDir, 'media', 'ventas', 'entrega.jpg'));
+    rmSync(path.join(env.dataDir, 'cuentas', 'sin-duena', 'media', 'entrega.jpg'));
     const review = await b.post('/c/ventas/flujos/costura/revisar', { base: '1', modo: 'avanzado', json: JSON.stringify(def) });
     expect(review.statusCode).toBe(422);
     expect(review.body).toContain('entrega.jpg');
@@ -183,7 +183,7 @@ describe('panel: armar flujos', () => {
     const added = await submitEditor(b, {}, 'agregar:inicio:texto');
     expect(added.statusCode).toBe(200);
     expect(added.body).toContain('name="texto:mensaje_1"');
-    expect(listFlowVersions(env.db, 'ventas', 'costura')).toHaveLength(1);
+    expect(listFlowVersions(env.db, null, 'costura')).toHaveLength(1);
 
     const moved = await submitEditor(b, { 'texto:mensaje_1': 'Mensaje nuevo de prueba' }, 'subir:mensaje_1', added.body);
     expect(moved.body.indexOf('id="p-mensaje_1"')).toBeLessThan(moved.body.indexOf('id="p-urgencia"'));
@@ -200,7 +200,7 @@ describe('panel: armar flujos', () => {
     expect(review.body).toContain('Mensaje nuevo de prueba');
     await b.post('/c/ventas/flujos/costura/guardar', { base: '1', json: hidden(review.body, 'json') });
 
-    const v2 = JSON.parse(getActiveFlow(env.db, 'ventas', 'costura')!.definition_json) as FlowDefinition;
+    const v2 = JSON.parse(getActiveFlow(env.db, null, 'costura')!.definition_json) as FlowDefinition;
     const ids = v2.sequences.inicio!.steps.map((st) => st.id);
     expect(ids.indexOf('mensaje_1')).toBe(ids.indexOf('urgencia') - 1);
     expect(ids).not.toContain('mensaje_2');
@@ -230,7 +230,7 @@ describe('panel: armar flujos', () => {
     const nuevo = 'Banco Nuevo · Cuenta Vista\nAna Pérez\n12.345.678-9\nCuenta 999';
     const saved = await b.post('/c/ventas/flujos/costura/banco', { banco: nuevo });
     expect(saved.headers.location).toContain('aviso=banco_guardado');
-    expect(readFileSync(path.join(env.dataDir, 'conexiones', 'ventas', 'banco.txt'), 'utf8')).toBe(`${nuevo}\n`);
+    expect(readFileSync(path.join(env.dataDir, 'cuentas', 'sin-duena', 'banco.txt'), 'utf8')).toBe(`${nuevo}\n`);
     expect((await b.get('/c/ventas/flujos/costura')).body).toContain('Ana Pérez');
     expect(listPanelAudit(env.db, 'ventas').at(-1)).toMatchObject({ action: 'editar_banco' });
     expect((await b.post('/c/ventas/flujos/costura/banco', { banco: '  ' })).statusCode).toBe(422);
@@ -256,11 +256,11 @@ describe('panel: armar flujos', () => {
       'subir:pdf_18_proyectos': { filename: 'Guía Nº 2 (final).PDF', data: pdf },
     });
     expect(res.statusCode).toBe(200);
-    const mediaDir = path.join(env.dataDir, 'media', 'ventas');
+    const mediaDir = path.join(env.dataDir, 'cuentas', 'sin-duena', 'media');
     expect(readFileSync(path.join(mediaDir, 'guia-n-2-final.pdf')).equals(pdf)).toBe(true);
     expect(res.body).toContain('<option value="guia-n-2-final.pdf" selected>');
     expect(res.body).toContain('value="Guía Nº 2 (final).PDF"'); // nombre que verá la clienta
-    expect(listFlowVersions(env.db, 'ventas', 'costura')).toHaveLength(1); // no se guarda hasta revisar
+    expect(listFlowVersions(env.db, null, 'costura')).toHaveLength(1); // no se guarda hasta revisar
 
     // Otro archivo distinto con el mismo nombre no pisa el anterior
     const otro = await b.postFiles('/c/ventas/flujos/costura/revisar', { ...editorForm(res.body), accion: 'subir:pdf_bolsos' }, {
@@ -288,14 +288,14 @@ describe('panel: armar flujos', () => {
     const review = await submitEditor(b, {}, 'revisar', res.body);
     expect(review.statusCode).toBe(200);
     await b.post('/c/ventas/flujos/costura/guardar', { base: '1', json: hidden(review.body, 'json') });
-    const v2 = JSON.parse(getActiveFlow(env.db, 'ventas', 'costura')!.definition_json) as FlowDefinition;
+    const v2 = JSON.parse(getActiveFlow(env.db, null, 'costura')!.definition_json) as FlowDefinition;
     expect(v2.sequences.inicio!.steps.find((st) => st.id === 'pdf_18_proyectos')).toMatchObject({ file: 'guia-n-2-final.pdf' });
   });
 
   it('un audio .mp3 o .wav se convierte solo a nota de voz de WhatsApp (OGG Opus)', async () => {
     const { b } = await setup();
     const form = editorForm((await b.get('/c/ventas/flujos/costura')).body);
-    const mediaDir = path.join(env.dataDir, 'media', 'ventas');
+    const mediaDir = path.join(env.dataDir, 'cuentas', 'sin-duena', 'media');
     const tmp = mkdtempSync(path.join(os.tmpdir(), 'audio-test-'));
     const wav = toneWav(1);
     writeFileSync(path.join(tmp, 'tono.wav'), wav);
@@ -328,7 +328,7 @@ describe('panel: armar flujos', () => {
     b.csrf = 'otro';
     const forged = await b.postFiles('/c/ventas/flujos/costura/revisar', { ...form, accion: 'subir:pdf_bolsos' }, file);
     expect(forged.statusCode).toBe(403);
-    expect(existsSync(path.join(env.dataDir, 'media', 'ventas', 'x.pdf'))).toBe(false);
+    expect(existsSync(path.join(env.dataDir, 'cuentas', 'sin-duena', 'media', 'x.pdf'))).toBe(false);
   });
 
   it('no deja una secuencia sin mensajes', async () => {
@@ -371,13 +371,13 @@ describe('flujos: archivo frente a panel al arrancar', () => {
     await b.post('/c/ventas/flujos/costura/guardar', { base: '1', json: hidden(review.body, 'json') });
 
     const file = costuraFlow();
-    expect(syncFlowFromFile(env.db, 'ventas', 'costura', file.json, file.hash)).toMatchObject({
+    expect(syncFlowFromFile(env.db, null, 'ventas', 'costura', file.json, file.hash)).toMatchObject({
       row: { version: 2, source: 'panel' },
       replacedPanel: false,
     });
     const changed = { ...file.definition, triggers: ['quiero coser', 'nuevo disparador'] };
     const json = JSON.stringify(changed);
-    const res = syncFlowFromFile(env.db, 'ventas', 'costura', json, 'hash-nuevo');
+    const res = syncFlowFromFile(env.db, null, 'ventas', 'costura', json, 'hash-nuevo');
     expect(res).toMatchObject({ row: { version: 3, source: 'archivo' }, replacedPanel: true });
   });
 });

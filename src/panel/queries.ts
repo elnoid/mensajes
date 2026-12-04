@@ -2,7 +2,15 @@ import type { DB } from '../db/database.js';
 import { nowIso } from '../db/database.js';
 import { ACTIVE_RUN_STATUSES } from '../db/repos/runs.js';
 
-/** Consultas de lectura del panel. Todas filtran por connection_id. */
+/**
+ * Consultas de lectura del panel. Todas filtran por connection_id: un número, o varios de la misma
+ * cuenta (vista «Todos mis números»).
+ */
+export type Numbers = string | string[];
+
+/** Lista de números como JSON, para `connection_id IN (SELECT value FROM json_each(?))`. */
+const idsJson = (n: Numbers): string => JSON.stringify(typeof n === 'string' ? [n] : n);
+const IN_IDS = 'IN (SELECT value FROM json_each(?))';
 
 const ACTIVE_IN = `(${ACTIVE_RUN_STATUSES.map((s) => `'${s}'`).join(', ')})`;
 
@@ -22,6 +30,7 @@ export type ChatFilters = { q?: string; tag?: string; estado?: Estado; paso?: st
 
 export type ChatListRow = {
   id: number;
+  connection_id: string;
   name: string | null;
   phone: string | null;
   lid: string | null;
@@ -90,7 +99,7 @@ function chatWhere(f: ChatFilters, now: Date): { sql: string; params: Record<str
 }
 
 const CHAT_SELECT = `
-  SELECT c.id, c.name, c.phone, c.lid,
+  SELECT c.id, c.connection_id, c.name, c.phone, c.lid,
     lm.wa_timestamp AS last_at, lm.body AS last_body, lm.type AS last_type, lm.direction AS last_direction,
     lm.sent_by AS last_sent_by,
     (SELECT COUNT(*) FROM messages m WHERE m.connection_id = c.connection_id AND m.contact_id = c.id) AS messages,
@@ -106,18 +115,18 @@ const CHAT_SELECT = `
                                    ORDER BY x.id DESC LIMIT 1)
   LEFT JOIN flows f ON f.id = r.flow_id
   LEFT JOIN chat_state s ON s.connection_id = c.connection_id AND s.contact_id = c.id
-  WHERE c.connection_id = @conn`;
+  WHERE c.connection_id IN (SELECT value FROM json_each(@conns))`;
 
 /** Chats con actividad, del más reciente al más antiguo. */
 export function listChats(
   db: DB,
-  connectionId: string,
+  numbers: Numbers,
   f: ChatFilters,
   now: Date,
   page: { limit: number; offset: number } = { limit: 50, offset: 0 },
 ): { rows: ChatListRow[]; total: number } {
   const w = chatWhere(f, now);
-  const params = { ...w.params, conn: connectionId };
+  const params = { ...w.params, conns: idsJson(numbers) };
   const rows = db
     .prepare(`${CHAT_SELECT} ${w.sql} ORDER BY lm.wa_timestamp DESC, c.id DESC LIMIT @limit OFFSET @offset`)
     .all({ ...params, limit: page.limit, offset: page.offset }) as ChatListRow[];
@@ -125,26 +134,26 @@ export function listChats(
   return { rows, total };
 }
 
-export function listTagNames(db: DB, connectionId: string): string[] {
+export function listTagNames(db: DB, numbers: Numbers): string[] {
   return (
     db
       .prepare(
-        `SELECT t.name FROM tags t WHERE t.connection_id = ?
+        `SELECT DISTINCT t.name FROM tags t WHERE t.connection_id ${IN_IDS}
          AND EXISTS (SELECT 1 FROM contact_tags ct WHERE ct.tag_id = t.id) ORDER BY t.name`,
       )
-      .all(connectionId) as { name: string }[]
+      .all(idsJson(numbers)) as { name: string }[]
   ).map((r) => r.name);
 }
 
 /** Pasos en los que hay clientas ahora mismo (para el filtro "paso"). */
-export function listCurrentSteps(db: DB, connectionId: string): string[] {
+export function listCurrentSteps(db: DB, numbers: Numbers): string[] {
   return (
     db
       .prepare(
-        `SELECT DISTINCT current_step FROM flow_runs WHERE connection_id = ? AND current_step IS NOT NULL
+        `SELECT DISTINCT current_step FROM flow_runs WHERE connection_id ${IN_IDS} AND current_step IS NOT NULL
          AND status IN ${ACTIVE_IN} ORDER BY current_step`,
       )
-      .all(connectionId) as { current_step: string }[]
+      .all(idsJson(numbers)) as { current_step: string }[]
   ).map((r) => r.current_step);
 }
 
@@ -170,19 +179,20 @@ export type Summary = {
   pendingJobs: number;
 };
 
-export function connectionSummary(db: DB, connectionId: string, now: Date, dayStart: Date): Summary {
-  const n = (sql: string, ...p: unknown[]): number => (db.prepare(sql).get(connectionId, ...p) as { n: number }).n;
+export function connectionSummary(db: DB, numbers: Numbers, now: Date, dayStart: Date): Summary {
+  const ids = idsJson(numbers);
+  const n = (sql: string, ...p: unknown[]): number => (db.prepare(sql).get(ids, ...p) as { n: number }).n;
   const week = nowIso(new Date(now.getTime() - 7 * 86_400_000));
   return {
-    startedToday: n(`SELECT COUNT(*) n FROM flow_runs WHERE connection_id = ? AND started_at >= ?`, nowIso(dayStart)),
-    activeRuns: n(`SELECT COUNT(*) n FROM flow_runs WHERE connection_id = ? AND status IN ${ACTIVE_IN}`),
-    waitingPayment: n(`SELECT COUNT(*) n FROM flow_runs WHERE connection_id = ? AND status IN ('waiting_payment', 'asking_when')`),
-    paid7d: n(`SELECT COUNT(*) n FROM flow_runs WHERE connection_id = ? AND status = 'paid' AND ended_at >= ?`, week),
-    paused: n(`SELECT COUNT(*) n FROM chat_state WHERE connection_id = ? AND paused_until > ?`, nowIso(now)),
+    startedToday: n(`SELECT COUNT(*) n FROM flow_runs WHERE connection_id ${IN_IDS} AND started_at >= ?`, nowIso(dayStart)),
+    activeRuns: n(`SELECT COUNT(*) n FROM flow_runs WHERE connection_id ${IN_IDS} AND status IN ${ACTIVE_IN}`),
+    waitingPayment: n(`SELECT COUNT(*) n FROM flow_runs WHERE connection_id ${IN_IDS} AND status IN ('waiting_payment', 'asking_when')`),
+    paid7d: n(`SELECT COUNT(*) n FROM flow_runs WHERE connection_id ${IN_IDS} AND status = 'paid' AND ended_at >= ?`, week),
+    paused: n(`SELECT COUNT(*) n FROM chat_state WHERE connection_id ${IN_IDS} AND paused_until > ?`, nowIso(now)),
     review: n(
-      `SELECT COUNT(*) n FROM contact_tags ct JOIN tags t ON t.id = ct.tag_id WHERE ct.connection_id = ? AND t.name = 'revisar'`,
+      `SELECT COUNT(*) n FROM contact_tags ct JOIN tags t ON t.id = ct.tag_id WHERE ct.connection_id ${IN_IDS} AND t.name = 'revisar'`,
     ),
-    pendingJobs: n(`SELECT COUNT(*) n FROM scheduled_jobs WHERE connection_id = ? AND status = 'pending'`),
+    pendingJobs: n(`SELECT COUNT(*) n FROM scheduled_jobs WHERE connection_id ${IN_IDS} AND status = 'pending'`),
   };
 }
 
@@ -219,16 +229,16 @@ function boardSql(where: string): string {
       ELSE 'cerradas' END AS carril
   FROM (
     SELECT q.*,
-      (SELECT substr(e.event, 8) FROM flow_events e WHERE e.connection_id = @conn AND e.flow_run_id = q.run_id
+      (SELECT substr(e.event, 8) FROM flow_events e WHERE e.connection_id = q.connection_id AND e.flow_run_id = q.run_id
          AND e.event LIKE 'intent:%' ORDER BY e.id DESC LIMIT 1) AS last_intent,
       p.status AS pay_status, p.amount AS pay_amount, p.reason AS pay_reason,
-      (SELECT pv.amount FROM payments pv WHERE pv.connection_id = @conn AND pv.contact_id = q.id AND pv.status = 'valid'
+      (SELECT pv.amount FROM payments pv WHERE pv.connection_id = q.connection_id AND pv.contact_id = q.id AND pv.status = 'valid'
          ORDER BY pv.id DESC LIMIT 1) AS paid_amount,
       j.kind AS next_job_kind, j.run_at AS next_job_at
     FROM (${CHAT_SELECT} ${where}) q
-    LEFT JOIN payments p ON p.id = (SELECT y.id FROM payments y WHERE y.connection_id = @conn AND y.contact_id = q.id
+    LEFT JOIN payments p ON p.id = (SELECT y.id FROM payments y WHERE y.connection_id = q.connection_id AND y.contact_id = q.id
                                     ORDER BY y.id DESC LIMIT 1)
-    LEFT JOIN scheduled_jobs j ON j.id = (SELECT z.id FROM scheduled_jobs z WHERE z.connection_id = @conn
+    LEFT JOIN scheduled_jobs j ON j.id = (SELECT z.id FROM scheduled_jobs z WHERE z.connection_id = q.connection_id
                                           AND z.contact_id = q.id AND z.status = 'pending' ORDER BY z.run_at LIMIT 1)
   ) x`;
 }
@@ -239,13 +249,13 @@ function boardSql(where: string): string {
  */
 export function listBoard(
   db: DB,
-  connectionId: string,
+  numbers: Numbers,
   f: ChatFilters,
   now: Date,
   opts: { carril?: Carril; perLane: number; offset?: number },
 ): { rows: BoardRow[]; counts: Record<Carril, number> } {
   const w = chatWhere(f, now);
-  const params = { ...w.params, conn: connectionId };
+  const params = { ...w.params, conns: idsJson(numbers) };
   const base = boardSql(w.sql);
   const counts = { atencion: 0, flujo: 0, aporte: 0, cerradas: 0 } as Record<Carril, number>;
   for (const r of db.prepare(`SELECT carril, COUNT(*) n FROM (${base}) GROUP BY carril`).all(params) as { carril: Carril; n: number }[]) {
@@ -262,8 +272,8 @@ export function listBoard(
 }
 
 /** Definición (JSON sin validar) de una versión de flujo por id; para mostrar pasos e intenciones. */
-export function flowDefinitionById(db: DB, connectionId: string, flowId: number): unknown {
-  const row = db.prepare('SELECT definition_json FROM flows WHERE connection_id = ? AND id = ?').get(connectionId, flowId) as
+export function flowDefinitionById(db: DB, flowId: number): unknown {
+  const row = db.prepare('SELECT definition_json FROM flows WHERE id = ?').get(flowId) as
     | { definition_json: string }
     | undefined;
   if (!row) return null;
@@ -286,19 +296,19 @@ export type PeriodTotals = { chats: number; started: number; paid: number; amoun
  */
 export function activityByDay(
   db: DB,
-  connectionId: string,
+  numbers: Numbers,
   days: string[],
   from: Date,
   to: Date,
   dayOf: (iso: string) => string,
 ): { points: DayPoint[]; totals: PeriodTotals } {
-  const range = [connectionId, nowIso(from), nowIso(to)];
+  const range = [idsJson(numbers), nowIso(from), nowIso(to)];
   const byDay = new Map(days.map((d) => [d, { day: d, chats: 0, started: 0, paid: 0, amount: 0 }]));
   const seen = new Set<string>();
   for (const r of db
     .prepare(
       `SELECT DISTINCT contact_id, wa_timestamp AS at FROM messages
-       WHERE connection_id = ? AND direction = 'in' AND wa_timestamp >= ? AND wa_timestamp < ?`,
+       WHERE connection_id ${IN_IDS} AND direction = 'in' AND wa_timestamp >= ? AND wa_timestamp < ?`,
     )
     .all(...range) as { contact_id: number; at: string }[]) {
     const day = dayOf(r.at);
@@ -309,7 +319,7 @@ export function activityByDay(
     if (p) p.chats += 1;
   }
   for (const r of db
-    .prepare('SELECT started_at AS at FROM flow_runs WHERE connection_id = ? AND started_at >= ? AND started_at < ?')
+    .prepare(`SELECT started_at AS at FROM flow_runs WHERE connection_id ${IN_IDS} AND started_at >= ? AND started_at < ?`)
     .all(...range) as { at: string }[]) {
     const p = byDay.get(dayOf(r.at));
     if (p) p.started += 1;
@@ -317,7 +327,7 @@ export function activityByDay(
   for (const r of db
     .prepare(
       `SELECT created_at AS at, COALESCE(amount, 0) AS amount FROM payments
-       WHERE connection_id = ? AND status = 'valid' AND created_at >= ? AND created_at < ?`,
+       WHERE connection_id ${IN_IDS} AND status = 'valid' AND created_at >= ? AND created_at < ?`,
     )
     .all(...range) as { at: string; amount: number }[]) {
     const p = byDay.get(dayOf(r.at));
@@ -330,7 +340,7 @@ export function activityByDay(
     db
       .prepare(
         `SELECT COUNT(DISTINCT contact_id) n FROM messages
-         WHERE connection_id = ? AND direction = 'in' AND wa_timestamp >= ? AND wa_timestamp < ?`,
+         WHERE connection_id ${IN_IDS} AND direction = 'in' AND wa_timestamp >= ? AND wa_timestamp < ?`,
       )
       .get(...range) as { n: number }
   ).n;

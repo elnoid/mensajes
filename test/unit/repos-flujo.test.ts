@@ -4,6 +4,7 @@ import { getChatState, isPaused, setPause } from '../../src/db/repos/chat-state.
 import { createConnection } from '../../src/db/repos/connections.js';
 import { listRecentContacts, upsertContact } from '../../src/db/repos/contacts.js';
 import { upsertFlowVersion } from '../../src/db/repos/flows.js';
+import { createPanelUser } from '../../src/db/repos/panel-users.js';
 import { cancelRunJobs, claimJob, insertJob, listJobs } from '../../src/db/repos/jobs.js';
 import { insertMessage } from '../../src/db/repos/messages.js';
 import { createRun, getActiveRun, listRuns } from '../../src/db/repos/runs.js';
@@ -21,16 +22,17 @@ function base() {
 describe('repositorios del motor de flujo', () => {
   it('versiona un flujo solo cuando cambia su contenido', () => {
     const db = base();
-    const v1 = upsertFlowVersion(db, 'c1', 'costura', '{"a":1}', 'h1');
-    expect(upsertFlowVersion(db, 'c1', 'costura', '{"a":1}', 'h1').id).toBe(v1.id);
-    const v2 = upsertFlowVersion(db, 'c1', 'costura', '{"a":2}', 'h2');
+    const v1 = upsertFlowVersion(db, null, 'costura', '{"a":1}', 'h1');
+    expect(upsertFlowVersion(db, null, 'costura', '{"a":1}', 'h1').id).toBe(v1.id);
+    const v2 = upsertFlowVersion(db, null, 'costura', '{"a":2}', 'h2');
     expect(v2).toMatchObject({ version: 2, active: 1 });
-    expect(upsertFlowVersion(db, 'c2', 'costura', '{"a":1}', 'h1').version).toBe(1);
+    const ana = createPanelUser(db, { username: 'ana', name: 'Ana', passwordHash: 'x', status: 'active', at: T });
+    expect(upsertFlowVersion(db, ana.id, 'costura', '{"a":1}', 'h1').version).toBe(1);
   });
 
   it('permite una sola ejecución activa por contacto', () => {
     const db = base();
-    const flow = upsertFlowVersion(db, 'c1', 'costura', '{}', 'h');
+    const flow = upsertFlowVersion(db, null, 'costura', '{}', 'h');
     const c = upsertContact(db, 'c1', { lid: '1' });
     createRun(db, { connectionId: 'c1', contactId: c.id, flowId: flow.id, flowVersion: 1, sequence: 'inicio', at: T });
     expect(() =>
@@ -51,7 +53,7 @@ describe('repositorios del motor de flujo', () => {
 
   it('al fusionar contactos mueve pausa, etiquetas, ejecuciones y jobs', () => {
     const db = base();
-    const flow = upsertFlowVersion(db, 'c1', 'costura', '{}', 'h');
+    const flow = upsertFlowVersion(db, null, 'costura', '{}', 'h');
     const porTelefono = upsertContact(db, 'c1', { phone: '56911111111' });
     setPause(db, 'c1', porTelefono.id, new Date(T.getTime() + 3600_000), 'yo', T);
     addTag(db, 'c1', porTelefono.id, 'revisar', T);
@@ -70,7 +72,7 @@ describe('repositorios del motor de flujo', () => {
 
   it('si ambos contactos tenían ejecución activa, conserva la del LID', () => {
     const db = base();
-    const flow = upsertFlowVersion(db, 'c1', 'costura', '{}', 'h');
+    const flow = upsertFlowVersion(db, null, 'costura', '{}', 'h');
     const tel = upsertContact(db, 'c1', { phone: '56911111111' });
     const lid = upsertContact(db, 'c1', { lid: '111' });
     const mk = (contactId: number) =>

@@ -13,6 +13,7 @@ import { ConnectionManager } from '../connections/manager.js';
 import { openDatabase } from '../db/database.js';
 import { setPause } from '../db/repos/chat-state.js';
 import { createConnection } from '../db/repos/connections.js';
+import { flowOwnerOf } from '../db/repos/flows.js';
 import { findContactByPhone } from '../db/repos/contacts.js';
 import { createPanelUser, setConnectionOwner } from '../db/repos/panel-users.js';
 import { addTag } from '../db/repos/tags.js';
@@ -146,13 +147,30 @@ for (const f of mediaFiles(flowFile.flow.definition)) {
   const data = /\.(jpe?g|png|webp)$/i.test(f) ? demoPng(480, 320) : /\.(ogg|opus|mp3|m4a|aac)$/i.test(f) ? demoWav(1.6) : 'demo';
   writeFileSync(path.join(mediaDir, f), data);
 }
-const setup = loadConnectionSetup({ flowsDir: config.flowsDir, dataDir }, CONN);
 
 // ── Bot real sobre WhatsApp simulado ──
 const db = openDatabase(':memory:');
 createConnection(db, CONN, 'Costura (demo)');
+createConnection(db, 'respaldo', 'Respaldo (demo)');
 createConnection(db, 'prueba', 'Prueba (demo)');
 const realNow = new Date();
+
+// Cuentas: la tuya de demostración (administradora, dueña de Costura y Respaldo), una cuenta normal
+// con su número (para ver el panel como lo ve ella) y un número sin dueña por asignar
+const demoHash = await hashPassword(DEMO_PASSWORD);
+const demo = createPanelUser(db, { username: DEMO_USER, name: 'Demo', passwordHash: demoHash, status: 'active', admin: true, at: realNow });
+setConnectionOwner(db, CONN, demo.id);
+setConnectionOwner(db, 'respaldo', demo.id);
+const vale = createPanelUser(db, { username: NORMAL_USER, name: 'Vale', passwordHash: demoHash, status: 'active', at: realNow });
+setConnectionOwner(db, 'prueba', vale.id);
+createConnection(db, 'tienda', 'Tienda (demo)');
+const setup = loadConnectionSetup({ flowsDir: config.flowsDir, dataDir }, CONN, demo.id);
+// Los demás números (también los que se agregan en el panel) usan el banco y los archivos de su cuenta.
+const setups = new Map([[CONN, setup]]);
+const setupFor = (id: string) => {
+  if (!setups.has(id)) setups.set(id, loadConnectionSetup({ flowsDir: config.flowsDir, dataDir }, id, flowOwnerOf(db, id)));
+  return setups.get(id)!;
+};
 const clock = new DemoClock(localDayAt(realNow, -10, 10, 0, TZ));
 const log = createLogger('silent');
 const receipts = new FakeReceiptReader();
@@ -164,10 +182,7 @@ const manager = new ConnectionManager({
   ai: { intents: new KeywordIntentClassifier(), when: new SimpleWhenParser(), receipts, replies: new NoReplyWriter() },
   random: Math.random,
   schedulerIntervalMs: 0,
-  setup: (id) =>
-    id === CONN
-      ? setup
-      : { connectionId: id, flows: [], quiet: undefined, variables: {}, mediaDir: '', configured: false, ai: null },
+  setup: setupFor,
   // Costura ya está vinculada; cualquier otro número (también los que se agregan en el panel) pide QR.
   factory: (id) => {
     const n = adapters.size + 1;
@@ -177,6 +192,7 @@ const manager = new ConnectionManager({
   },
 });
 await manager.start(CONN);
+await manager.start('respaldo');
 await manager.start('prueba');
 const wa = adapters.get(CONN)!;
 
@@ -320,14 +336,7 @@ const qrTimer = setInterval(() => {
   for (const a of adapters.values()) if (a.status === 'qr') void a.simulateQr(a.nextQr());
 }, 20_000);
 
-// Cuentas: la tuya de demostración (administradora, dueña de Costura), una cuenta normal y una solicitud pendiente
-const demoHash = await hashPassword(DEMO_PASSWORD);
-const demo = createPanelUser(db, { username: DEMO_USER, name: 'Demo', passwordHash: demoHash, status: 'active', admin: true, at: clock.now() });
-setConnectionOwner(db, CONN, demo.id);
-// Una cuenta normal con su número (para ver el panel como lo ve ella) y un número sin dueña por asignar
-const vale = createPanelUser(db, { username: NORMAL_USER, name: 'Vale', passwordHash: demoHash, status: 'active', at: clock.now() });
-setConnectionOwner(db, 'prueba', vale.id);
-createConnection(db, 'tienda', 'Tienda (demo)');
+// Una solicitud pendiente, para ver «Cuentas»
 createPanelUser(db, {
   username: 'leo',
   name: 'Leo',
@@ -342,7 +351,9 @@ const app = await startPanel({
   log,
   clock,
   live: {
-    ...liveFromManager(manager, (id) => (id === CONN ? setup : undefined)),
+    ...liveFromManager(manager, (id) => setups.get(id), 1, (id) =>
+      loadConnectionSetup({ flowsDir: config.flowsDir, dataDir }, id, flowOwnerOf(db, id)),
+    ),
     simulateScan: async (id) => {
       const a = adapters.get(id);
       if (a?.status === 'qr') await a.simulateStatus('open');

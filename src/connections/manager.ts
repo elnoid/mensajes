@@ -99,6 +99,8 @@ export class ConnectionManager {
       quiet: undefined,
       variables: {},
       mediaDir: '',
+      accountDir: '',
+      receivedDir: '',
       configured: false,
       ai: null,
     };

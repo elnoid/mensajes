@@ -20,10 +20,10 @@ Plataforma personal de WhatsApp (Baileys + TypeScript + SQLite + Claude). Decisi
 
 ## Reglas
 - Responder y documentar en español.
-- Toda tabla, función y dato lleva `connection_id`.
+- Toda tabla, función y dato lleva `connection_id`. Excepción: los flujos son de la cuenta (`flows.owner_id`) y `flow_targets` dice en qué números funcionan; sus ejecuciones (`flow_runs`, `flow_events`) sí llevan `connection_id`. El motor corre en un número solo los flujos de su dueña marcados para él (`activeFlowsForConnection`); pasar un número a otra cuenta usa `transferNumber` (`src/connections/ownership.ts`).
 - WhatsApp solo a través de `src/whatsapp/adapter.ts`; tests con el adaptador falso, nunca con un número real.
 - Flujos como datos (`flows/*.json` validado con zod), nunca en el código. Textos exactos de `docs/flujo-costura.md`.
-- Datos bancarios solo en `data/conexiones/<id>/banco.txt`, nunca en git.
+- Datos bancarios solo en `data/cuentas/<cuenta>/banco.txt` (uno por cuenta; `sin-duena` para los números sin dueña), nunca en git. La media de los flujos va en `data/cuentas/<cuenta>/media/`; los comprobantes recibidos, en `data/media/<id>/recibidos/`. Lo que había en `data/conexiones/<id>/*.txt` y `data/media/<id>/` se copia solo a la cuenta al arrancar (sin borrar).
 - IA solo a través de `src/ai/` (interfaces en `types.ts`); tests con `FakeClaudeClient`, nunca contra la API real. Modelo: `claude-haiku-5-5`.
 - Estado y seguimientos en la base de datos, nunca solo en memoria.
 - Panel (`src/panel/`): HTML solo con la plantilla `html` (escapa todo); cada ruta `/c/:conn/...` revisa el acceso del usuario; todo POST lleva `_csrf`; sin estilos ni scripts en línea (CSP). Tests de rutas con `fastify.inject` (`test/panel/`).

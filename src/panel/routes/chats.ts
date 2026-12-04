@@ -21,6 +21,7 @@ import { CARRILES, type Carril, type ChatFilters, ESTADOS, type Estado, listBoar
 import { errorPage } from '../server.js';
 import { requireConnection } from './connections.js';
 import { exportChats } from './export.js';
+import { scopeFor, scopeSelector } from '../scope.js';
 
 const PAGE = 50;
 /** Tarjetas por carril en el tablero; el resto con "Ver las N". */
@@ -68,10 +69,15 @@ export function chatRoutes(app: FastifyInstance, ctx: PanelContext): void {
     const carrilParam = query(req, 'carril');
     const carril = carrilParam in CARRILES ? (carrilParam as Carril) : undefined;
     const offset = carril ? Math.max(0, Math.min(Number(query(req, 'desde')) || 0, 100_000)) : 0;
-    const { rows, counts } = listBoard(db, conn, f, now, { carril, perLane: carril ? PAGE : PER_LANE, offset });
+    const scope = scopeFor(ctx, req, conn);
+    const names = new Map(scope.numbers.map((c) => [c.id, c.name]));
+    /** Filtros + la vista de números (para que «Ver más», exportar y volver la conserven). */
+    const fq = (extra: Record<string, string> = {}) => filterQuery(f, scope.all ? { ...extra, numeros: 'todos' } : extra);
+    const card = (c: Card) => chatCard(c, now, scope.all ? names.get(c.row.connection_id) : undefined);
+    const { rows, counts } = listBoard(db, scope.ids, f, now, { carril, perLane: carril ? PAGE : PER_LANE, offset });
     const total = Object.values(counts).reduce((a, b) => a + b, 0);
-    const tags = listTagNames(db, conn);
-    const steps = listCurrentSteps(db, conn);
+    const tags = listTagNames(db, scope.ids);
+    const steps = listCurrentSteps(db, scope.ids);
     if (f.paso && !steps.includes(f.paso)) steps.push(f.paso);
     const describer = new BoardDescriber(db, conn, now, getConnection(db, conn)!.timezone);
     const cards = rows.map((r) => describer.describe(r));
@@ -82,8 +88,8 @@ export function chatRoutes(app: FastifyInstance, ctx: PanelContext): void {
           <p>${CARRILES[k].hint}</p></header>
         ${items.length === 0
           ? html`<p class="vacio">${k === 'atencion' && !filtered ? 'Nada pendiente por ahora' : 'Sin chats aquí'}</p>`
-          : html`<ul class="chats">${items.map((c) => html`<li>${chatCard(conn, c, now)}</li>`)}</ul>`}
-        ${n > items.length ? html`<a class="ver-mas" href="/c/${conn}/chats${filterQuery(f, { carril: k })}">Ver las ${n}</a>` : ''}
+          : html`<ul class="chats">${items.map((c) => html`<li>${card(c)}</li>`)}</ul>`}
+        ${n > items.length ? html`<a class="ver-mas" href="/c/${conn}/chats${fq({ carril: k })}">Ver las ${n}</a>` : ''}
       </section>`;
 
     const shown = carril ? counts[carril] : total;
@@ -94,9 +100,9 @@ export function chatRoutes(app: FastifyInstance, ctx: PanelContext): void {
       ${carril
         ? html`<section class="lista-carril"><h2>${CARRILES[carril].label}</h2>
             ${cards.length === 0 ? html`<p class="tarjeta vacio">No hay chats con estos filtros.</p>`
-              : html`<ul class="chats">${cards.map((c) => html`<li>${chatCard(conn, c, now)}</li>`)}</ul>`}
+              : html`<ul class="chats">${cards.map((c) => html`<li>${card(c)}</li>`)}</ul>`}
             ${offset + PAGE < shown
-              ? html`<p><a class="boton" href="/c/${conn}/chats${filterQuery(f, { carril, desde: String(offset + PAGE) })}">Ver más</a></p>`
+              ? html`<p><a class="boton" href="/c/${conn}/chats${fq({ carril, desde: String(offset + PAGE) })}">Ver más</a></p>`
               : ''}</section>`
         : html`<div class="tablero">${(Object.keys(CARRILES) as Carril[]).map((k) =>
             lane(k, cards.filter((c) => c.row.carril === k), counts[k]),
@@ -107,16 +113,18 @@ export function chatRoutes(app: FastifyInstance, ctx: PanelContext): void {
       title: 'Chats',
       current: { id: conn, section: 'chats' },
       body: html`<div class="encabezado">
-          ${carril ? html`<a class="boton" href="/c/${conn}/chats${filterQuery(f)}">${icon('volver')} Tablero</a>` : ''}
+          ${carril ? html`<a class="boton" href="/c/${conn}/chats${fq()}">${icon('volver')} Tablero</a>` : ''}
           <h1>Chats</h1>
           <div class="acciones"><span class="sutil">${icon('descargar')} Exportar</span>
-            <a class="boton" href="/c/${conn}/exportar${filterQuery(f, { formato: 'csv' })}" hx-boost="false">CSV (Excel)</a>
-            <a class="boton" href="/c/${conn}/exportar${filterQuery(f, { formato: 'json' })}" hx-boost="false">JSON</a></div>
+            <a class="boton" href="/c/${conn}/exportar${fq({ formato: 'csv' })}" hx-boost="false">CSV (Excel)</a>
+            <a class="boton" href="/c/${conn}/exportar${fq({ formato: 'json' })}" hx-boost="false">JSON</a></div>
         </div>
+        ${scopeSelector(ctx, req, scope, '/chats', filterQuery(f, carril ? { carril } : {}).slice(1))}
         <form class="filtros" method="get" action="/c/${conn}/chats" hx-get="/c/${conn}/chats"
           hx-target="#lista" hx-select="#lista" hx-swap="outerHTML" hx-push-url="true"
           hx-trigger="input changed delay:400ms from:input[name=q], change">
           ${carril ? html`<input type="hidden" name="carril" value="${carril}">` : ''}
+          ${scope.all ? html`<input type="hidden" name="numeros" value="todos">` : ''}
           <label class="buscador">${icon('buscar')}<span class="oculto">Buscar</span>
             <input type="search" name="q" value="${f.q}" placeholder="Buscar nombre o teléfono"></label>
           <label>Estado <select name="estado">
@@ -307,7 +315,7 @@ export function chatRoutes(app: FastifyInstance, ctx: PanelContext): void {
   app.get('/c/:conn/exportar', (req, reply) => {
     const conn = requireConnection(ctx, req, reply);
     if (!conn) return reply;
-    return exportChats(ctx, req, reply, conn, readFilters(req));
+    return exportChats(ctx, req, reply, scopeFor(ctx, req, conn), readFilters(req));
   });
 
 }

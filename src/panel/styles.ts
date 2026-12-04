@@ -225,6 +225,10 @@ input[type=checkbox] { width: auto; accent-color: var(--acento); }
   -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .ficha.urgente .ficha-motivo { color: var(--alerta); font-weight: 600; }
 .ficha-pie { display: flex; gap: .3rem; flex-wrap: wrap; align-items: center; }
+.ficha-numero { display: inline-flex; align-items: center; gap: .25rem; font-size: .78rem; font-weight: 600; color: var(--acento);
+  border: 1px solid var(--acento); border-radius: 999px; padding: 0 .5rem; }
+.alcance { display: flex; width: max-content; max-width: 100%; overflow-x: auto; scrollbar-width: none; margin: 0 0 1rem; }
+.alcance a { white-space: nowrap; flex: none; }
 .avance { display: flex; flex-direction: column; gap: .2rem; font-size: .74rem; color: var(--sutil); }
 .avance-barra { height: 5px; border-radius: 999px; background: var(--gris-suave); overflow: hidden; display: flex; }
 .avance-barra i { display: block; height: 100%; background: var(--acento); border-radius: 999px; }
@@ -413,6 +417,17 @@ a.flujo-tarjeta { display: flex; flex-direction: column; gap: .55rem; }
 .flujo-tarjeta .sutil { font-size: .85rem; }
 .frases { display: flex; flex-wrap: wrap; gap: .35rem; }
 .frase { background: var(--gris-suave); border-radius: 999px; padding: .1rem .6rem; font-size: .85rem; }
+.flujos-intro { margin: -.4rem 0 1rem; }
+.donde-lista { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; font-size: .85rem; }
+.donde-lista > .icono { color: var(--sutil); width: 1rem; height: 1rem; }
+.donde-numero { border: 1px solid var(--borde); border-radius: 999px; padding: .05rem .55rem; }
+.donde-numero.donde-actual { border-color: var(--acento); color: var(--acento); font-weight: 600; }
+.donde-casillas { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; }
+.formulario label.casilla { flex-direction: row; display: flex; align-items: flex-start; gap: .55rem; font-weight: 500; cursor: pointer; }
+.casilla input { margin-top: .2rem; width: 1.05rem; height: 1.05rem; flex: none; }
+.casilla small { display: block; color: var(--sutil); font-size: .8rem; }
+.formulario label.casilla:has(input:disabled) { cursor: default; }
+.donde .formulario { gap: .75rem; margin-top: .7rem; }
 .crear-flujo h2 { margin-bottom: .2rem; }
 .crear-flujo-form { flex-direction: row; flex-wrap: wrap; align-items: flex-end; margin-top: .8rem; }
 .crear-flujo-form label { flex: 1 1 220px; }
@@ -639,6 +654,10 @@ a.agregar-tarjeta:hover { border-color: var(--acento); background: var(--acento-
 .numero-acciones a { font-weight: 600; text-decoration: none; }
 .numero-acciones a:hover { text-decoration: underline; }
 .numero-acciones small { font-size: .8rem; }
+.numeros-estado ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .55rem; }
+.numeros-estado li { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.numeros-estado a { display: inline-flex; align-items: center; gap: .5rem; font-weight: 600; text-decoration: none; color: var(--texto); min-width: 0; }
+.numeros-estado a:hover span { text-decoration: underline; }
 a.peligro-enlace { color: var(--alerta); }
 .confirmar { max-width: 560px; }
 .confirmar .persona { margin: 0 0 1rem; }

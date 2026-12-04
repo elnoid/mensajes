@@ -4,26 +4,32 @@ import multipart, { type Multipart, type MultipartFile } from '@fastify/multipar
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   activateFlowVersion,
+  addFlowTarget,
+  type FlowOwner,
+  flowOwnerOf,
   type FlowRow,
   getActiveFlow,
   getFlowVersion,
   listFlowNames,
+  listFlowTargets,
   listFlowVersions,
   savePanelFlowVersion,
+  setFlowTargets,
 } from '../../db/repos/flows.js';
 import { logPanelAction } from '../../db/repos/panel-auth.js';
 import { getPanelUser } from '../../db/repos/panel-users.js';
 import {
+  accountDir,
+  accountMediaDir,
   checkFlowResources,
-  connectionConfigDir,
-  mediaDirFor,
   parseFlowDefinition,
   PLACEHOLDER,
   readVariable,
   saveVariable,
 } from '../../flows/loader.js';
 import { type FlowDefinition, isWaitStep, type Step, textVariables } from '../../flows/schema.js';
-import { field, type PanelContext, query } from '../context.js';
+import { field, fields, type PanelContext, query } from '../context.js';
+import { flowNumbers, triggerConflicts } from '../flow-places.js';
 import {
   applyAction,
   applyFields,
@@ -108,39 +114,60 @@ function fileInput(id: string, current: string, options: string[], label: string
 
 export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
   const { db } = ctx;
-  const mediaDirOf = (conn: string): string => ctx.opts.live.setup(conn)?.mediaDir || mediaDirFor(ctx.opts.dataDir ?? 'data', conn);
+  const dataDir = ctx.opts.dataDir ?? 'data';
+  /** Media de la cuenta dueña del número (la comparten todos sus flujos y números). */
+  const mediaDirOf = (conn: string): string => accountMediaDir(dataDir, flowOwnerOf(db, conn));
 
-  const flowFor = (req: FastifyRequest, reply: FastifyReply): { conn: string; name: string; active: FlowRow } | null => {
-    const conn = requireConnection(ctx, req, reply);
-    if (!conn) return null;
-    const name = (req.params as { name: string }).name;
-    const active = /^[a-z0-9_]+$/.test(name) ? getActiveFlow(db, conn, name) : undefined;
-    if (!active) {
-      void errorPage(ctx, req, reply, 404, 'Este flujo no existe en esta conexión.');
-      return null;
-    }
-    return { conn, name, active };
+  /** Números de la cuenta cuyo config.json lista el flujo: ahí funciona siempre (lo decide el servidor). */
+  const lockedTargets = (owner: FlowOwner, name: string): string[] =>
+    flowNumbers(db, owner)
+      .filter((c) => ctx.opts.live.setup(c.id)?.flows.some((f) => f.definition.name === name))
+      .map((c) => c.id);
+
+  /** Tras un cambio en los flujos de la cuenta, cada número que corre recarga los suyos. */
+  const reloadOwner = (owner: FlowOwner) => {
+    for (const c of flowNumbers(db, owner)) ctx.opts.live.reloadFlows(c.id);
   };
 
-  /** Valida igual que al arrancar: esquema, nombre, archivos de media y variables de la conexión. */
-  const validate = (conn: string, name: string, raw: unknown, base: FlowDefinition): Validation => {
+  const flowFor = (
+    req: FastifyRequest,
+    reply: FastifyReply,
+  ): { conn: string; owner: FlowOwner; name: string; active: FlowRow } | null => {
+    const conn = requireConnection(ctx, req, reply);
+    if (!conn) return null;
+    const owner = flowOwnerOf(db, conn);
+    const name = (req.params as { name: string }).name;
+    const active = /^[a-z0-9_]+$/.test(name) ? getActiveFlow(db, owner, name) : undefined;
+    if (!active) {
+      void errorPage(ctx, req, reply, 404, 'Este flujo no existe en esta cuenta.');
+      return null;
+    }
+    return { conn, owner, name, active };
+  };
+
+  /**
+   * Valida igual que al arrancar (esquema, nombre, archivos de media y variables de la cuenta) y que
+   * sus frases no choquen con otro flujo encendido en los números donde funciona.
+   */
+  const validate = (conn: string, owner: FlowOwner, name: string, raw: unknown, base: FlowDefinition): Validation => {
     const { flow, issues } = parseFlowDefinition(raw);
     if (!flow) return { problems: issues.map((i) => (i.path ? `${i.path}: ${i.message}` : i.message)), warnings: [] };
     const problems: string[] = [];
     const warnings = flowWarnings(base, flow.definition);
     if (flow.definition.name !== name) problems.push(`el "name" debe seguir siendo "${name}"`);
     const setup = ctx.opts.live.setup(conn);
-    if (setup?.configured) {
+    if (setup) {
       problems.push(
         ...checkFlowResources(flow.definition, {
           variables: setup.variables,
-          mediaDir: setup.mediaDir,
-          configDir: connectionConfigDir(ctx.opts.dataDir ?? 'data', conn),
+          mediaDir: accountMediaDir(dataDir, owner),
+          configDir: accountDir(dataDir, owner),
         }),
       );
     } else {
-      warnings.push('Esta conexión no está corriendo: no se pudo revisar que existan los archivos y variables.');
+      warnings.push('Este número no está corriendo: no se pudo revisar que existan los archivos y variables.');
     }
+    problems.push(...triggerConflicts(db, owner, name, flow.definition, listFlowTargets(db, owner, name)));
     return { problems, warnings, definition: flow.definition, json: flow.json, hash: flow.hash };
   };
 
@@ -155,28 +182,38 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
   // ───────────────────────────── lista y creación ─────────────────────────────
 
   const listPage = (req: FastifyRequest, reply: FastifyReply, conn: string, o: { problems?: string[]; body?: unknown } = {}) => {
-    const names = listFlowNames(db, conn);
+    const owner = flowOwnerOf(db, conn);
+    const names = listFlowNames(db, owner);
+    const numbers = new Map(flowNumbers(db, owner).map((c) => [c.id, c.name]));
     const csrf = req.session!.csrf_token;
     return ctx.render(req, reply, {
       title: 'Flujos',
       current: { id: conn, section: 'flujos' },
       body: html`<div class="encabezado"><h1>Flujos</h1></div>
         ${names.length === 0
-          ? html`<p class="tarjeta vacio">Esta conexión todavía no tiene flujos. Crea el primero abajo.</p>`
-          : html`<ul class="flujos-lista">${names.map((n) => {
-              const a = getActiveFlow(db, conn, n);
+          ? html`<p class="tarjeta vacio">Tu cuenta todavía no tiene flujos. Crea el primero abajo.</p>`
+          : html`<p class="sutil flujos-intro">Los flujos son de tu cuenta: cada uno elige en qué números funciona.</p>
+            <ul class="flujos-lista">${names.map((n) => {
+              const a = getActiveFlow(db, owner, n);
+              const targets = listFlowTargets(db, owner, n).filter((t) => numbers.has(t));
+              const here = targets.includes(conn);
               const def = a ? (JSON.parse(a.definition_json) as FlowDefinition) : null;
               const count = def ? Object.values(def.sequences).reduce((s, q) => s + q.steps.filter((x) => !isWaitStep(x)).length, 0) : 0;
               return html`<li><a class="tarjeta flujo-tarjeta" href="/c/${conn}/flujos/${n}">
                 <span class="flujo-tarjeta-cabeza"><strong>${flowTitle(n, def)}</strong>${stateBadge(def)}</span>
                 <span class="frases">${def?.triggers.map((t) => html`<span class="frase">«${t}»</span>`) ?? ''}</span>
+                <span class="donde-lista">${icon('telefono')}${targets.length === 0
+                  ? html`<span class="sutil">No funciona en ningún número</span>`
+                  : targets.map((t) => html`<span class="donde-numero ${t === conn ? 'donde-actual' : ''}">${numbers.get(t)}</span>`)}
+                  ${here || targets.length === 0 ? '' : html`<span class="sutil">· no en este número</span>`}</span>
                 <span class="sutil">${count} ${count === 1 ? 'mensaje' : 'mensajes'} · versión ${a?.version ?? '?'} ·
                   ${a ? `${authorName(a)}, ${fmtDateTime(a.created_at)}` : ''}</span>
               </a></li>`;
             })}</ul>`}
         <section class="tarjeta crear-flujo">
           <h2>Crear un flujo</h2>
-          <p class="ayuda">Parte con un saludo y apagado: no responde a nadie hasta que lo enciendas en el editor.</p>
+          <p class="ayuda">Parte con un saludo y apagado: no responde a nadie hasta que lo enciendas en el editor. Queda marcado
+            para funcionar en este número; en el editor puedes sumar otros.</p>
           ${o.problems?.length
             ? html`<div class="aviso aviso-error" role="alert"><ul>${o.problems.map((p) => html`<li>${p}</li>`)}</ul></div>`
             : ''}
@@ -199,19 +236,23 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
   app.post('/c/:conn/flujos/nuevo', (req, reply) => {
     const conn = requireConnection(ctx, req, reply);
     if (!conn) return reply;
+    const owner = flowOwnerOf(db, conn);
     const title = field(req.body, 'nombre').trim();
     const trigger = field(req.body, 'frase').trim().toLowerCase();
     const slug = flowSlug(title);
     const problems: string[] = [];
     if (!slug) problems.push('Escribe un nombre con letras o números.');
-    else if (listFlowNames(db, conn).includes(slug)) problems.push('Ya existe un flujo con ese nombre.');
+    else if (listFlowNames(db, owner).includes(slug)) problems.push('Ya existe un flujo con ese nombre en tu cuenta.');
     if (!trigger) problems.push('Escribe la frase que inicia el flujo.');
     const parsed = problems.length ? null : parseFlowDefinition(newFlow(slug, title, trigger)).flow;
     if (!parsed) {
       reply.code(422);
       return listPage(req, reply, conn, { problems: problems.length ? problems : ['No se pudo crear el flujo.'], body: req.body });
     }
-    savePanelFlowVersion(db, conn, slug, parsed.json, parsed.hash, req.user!.id);
+    db.transaction(() => {
+      savePanelFlowVersion(db, owner, slug, parsed.json, parsed.hash, req.user!.id);
+      addFlowTarget(db, owner, slug, conn);
+    })();
     ctx.opts.live.reloadFlows(conn);
     logPanelAction(db, { userId: req.user!.id, connectionId: conn, action: 'crear_flujo', detail: { flujo: slug }, at: ctx.now() });
     return reply.redirect(`/c/${conn}/flujos/${slug}?aviso=flujo_creado`, 303);
@@ -221,6 +262,7 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
 
   type EditorOpts = {
     conn: string;
+    owner: FlowOwner;
     name: string;
     base: FlowRow;
     advanced: boolean;
@@ -406,11 +448,14 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
     const csrf = req.session!.csrf_token;
     const saved = JSON.parse(o.base.definition_json) as FlowDefinition;
     const draft = o.draft ?? saved;
-    const versions = listFlowVersions(db, o.conn, o.name);
+    const versions = listFlowVersions(db, o.owner, o.name);
     const media = listMedia(mediaDirOf(o.conn));
     const variables = textVariables(draft);
     const [latest, ...older] = versions;
-    const bank = readVariable(ctx.opts.live.setup(o.conn), connectionConfigDir(ctx.opts.dataDir ?? 'data', o.conn), 'banco');
+    const bank = readVariable(accountDir(dataDir, o.owner), 'banco');
+    const numbers = flowNumbers(db, o.owner);
+    const targets = new Set(listFlowTargets(db, o.owner, o.name));
+    const locked = new Set(lockedTargets(o.owner, o.name));
     const form: Html = o.advanced
       ? html`<form method="post" action="/c/${o.conn}/flujos/${o.name}/revisar" class="formulario editor tarjeta">
           ${csrfField(csrf)}<input type="hidden" name="base" value="${o.base.version}"><input type="hidden" name="modo" value="avanzado">
@@ -437,6 +482,22 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
         <div class="columnas columnas-editor">
           <div class="editor-principal">${form}</div>
           <aside class="lateral">
+            <section class="tarjeta donde" id="donde">
+              <h2>Dónde funciona</h2>
+              <p class="ayuda">Marca los números de tu cuenta donde este flujo responde. Todos usan la misma versión.</p>
+              <form method="post" action="/c/${o.conn}/flujos/${o.name}/donde" class="formulario">
+                ${csrfField(csrf)}
+                <ul class="donde-casillas">${numbers.map(
+                  (c) => html`<li><label class="casilla">
+                    <input type="checkbox" name="numero" value="${c.id}" ${targets.has(c.id) || locked.has(c.id) ? 'checked' : ''}
+                      ${locked.has(c.id) ? 'disabled' : ''}>
+                    <span>${c.name}${c.id === o.conn ? html` <span class="sutil">(este número)</span>` : ''}
+                      ${locked.has(c.id) ? html`<small>Siempre: lo pide la configuración del servidor de este número.</small>` : ''}</span>
+                  </label></li>`,
+                )}</ul>
+                <button>Guardar dónde funciona</button>
+              </form>
+            </section>
             <section class="tarjeta versiones">
               <h2>Versiones</h2>
               ${latest
@@ -468,7 +529,7 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
             <section class="tarjeta banco" id="banco">
               <h2>Datos de banco</h2>
               <p class="ayuda">Van donde un mensaje dice <code>{{banco}}</code> y sirven para revisar los comprobantes. Son los mismos para
-                todos los flujos de esta conexión.</p>
+                todos los flujos y números de tu cuenta.</p>
               <form method="post" action="/c/${o.conn}/flujos/${o.name}/banco" class="formulario">
                 ${csrfField(csrf)}
                 <label>Datos de transferencia
@@ -498,15 +559,21 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
   app.get('/c/:conn/flujos/:name', (req, reply) => {
     const found = flowFor(req, reply);
     if (!found) return reply;
-    return editor(req, reply, { conn: found.conn, name: found.name, base: found.active, advanced: query(req, 'modo') === 'avanzado' });
+    return editor(req, reply, {
+      conn: found.conn,
+      owner: found.owner,
+      name: found.name,
+      base: found.active,
+      advanced: query(req, 'modo') === 'avanzado',
+    });
   });
 
   const review = async (req: FastifyRequest, reply: FastifyReply) => {
     const found = flowFor(req, reply);
     if (!found) return reply;
-    const { conn, name, active } = found;
+    const { conn, owner, name, active } = found;
     const advanced = field(req.body, 'modo') === 'avanzado';
-    const baseRow = getFlowVersion(db, conn, name, Number(field(req.body, 'base'))) ?? active;
+    const baseRow = getFlowVersion(db, owner, name, Number(field(req.body, 'base'))) ?? active;
     const base = JSON.parse(baseRow.definition_json) as FlowDefinition;
 
     let raw: unknown;
@@ -530,16 +597,17 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
           const r = applyAction(draft, accion, listMedia(mediaDirOf(conn)));
           if (r.problem) pre.push(r.problem);
         }
-        return editor(req, reply, { conn, name, base: baseRow, advanced: false, draft, problems: pre });
+        return editor(req, reply, { conn, owner, name, base: baseRow, advanced: false, draft, problems: pre });
       }
       pre.push(...friendlyProblems(draft));
       raw = draft;
     }
-    const v = pre.length ? { problems: pre, warnings: [] } : validate(conn, name, raw, base);
+    const v = pre.length ? { problems: pre, warnings: [] } : validate(conn, owner, name, raw, base);
     if (v.problems.length > 0 || !v.definition) {
       reply.code(422);
       return editor(req, reply, {
         conn,
+        owner,
         name,
         base: baseRow,
         advanced,
@@ -574,7 +642,7 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
               <input type="hidden" name="base" value="${baseRow.version}">
               <input type="hidden" name="json" value="${v.json!}">
               <button class="primario" ${diff.length === 0 || stale ? 'disabled' : ''}>
-                Guardar como versión ${listFlowVersions(db, conn, name)[0]!.version + 1}</button>
+                Guardar como versión ${listFlowVersions(db, owner, name)[0]!.version + 1}</button>
             </form>
             ${advanced
               ? html`<a href="/c/${conn}/flujos/${name}?modo=avanzado">Cancelar</a>`
@@ -627,17 +695,22 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
   app.post('/c/:conn/flujos/:name/banco', (req, reply) => {
     const found = flowFor(req, reply);
     if (!found) return reply;
-    const { conn, name } = found;
+    const { conn, owner, name } = found;
     const value = cleanText(field(req.body, 'banco'));
     if (!value || value.includes(PLACEHOLDER) || value.length > 600) {
       return errorPage(ctx, req, reply, 422, 'Escribe los datos de banco (una línea por dato, hasta 600 letras).');
     }
-    saveVariable(ctx.opts.live.setup(conn), connectionConfigDir(ctx.opts.dataDir ?? 'data', conn), 'banco', value);
+    saveVariable(
+      flowNumbers(db, owner).map((c) => ctx.opts.live.setup(c.id)),
+      accountDir(dataDir, owner),
+      'banco',
+      value,
+    );
     logPanelAction(db, { userId: req.user!.id, connectionId: conn, action: 'editar_banco', at: ctx.now() });
     return reply.redirect(`/c/${conn}/flujos/${name}?aviso=banco_guardado`, 303);
   });
 
-  /** Archivos de media de la conexión, para la vista previa del editor (solo quien tiene acceso a la conexión). */
+  /** Archivos de media de la cuenta, para la vista previa del editor (solo quien tiene acceso al número). */
   app.get('/c/:conn/media/:file', (req, reply) => {
     const conn = requireConnection(ctx, req, reply);
     if (!conn) return reply;
@@ -654,7 +727,7 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
   app.post('/c/:conn/flujos/:name/guardar', (req, reply) => {
     const found = flowFor(req, reply);
     if (!found) return reply;
-    const { conn, name, active } = found;
+    const { conn, owner, name, active } = found;
     if (Number(field(req.body, 'base')) !== active.version) {
       return errorPage(ctx, req, reply, 409, 'Mientras editabas se activó otra versión del flujo. Vuelve a abrir el editor.');
     }
@@ -665,13 +738,13 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
       return errorPage(ctx, req, reply, 400, 'El flujo enviado no es válido.');
     }
     const base = JSON.parse(active.definition_json) as FlowDefinition;
-    const v = validate(conn, name, raw, base);
+    const v = validate(conn, owner, name, raw, base);
     if (v.problems.length > 0 || !v.json || !v.hash) {
       return errorPage(ctx, req, reply, 422, `No se guardó: ${v.problems.join('; ')}`);
     }
-    const row = savePanelFlowVersion(db, conn, name, v.json, v.hash, req.user!.id);
+    const row = savePanelFlowVersion(db, owner, name, v.json, v.hash, req.user!.id);
     if (!row) return reply.redirect(`/c/${conn}/flujos/${name}?aviso=sin_cambios`, 303);
-    ctx.opts.live.reloadFlows(conn);
+    reloadOwner(owner);
     logPanelAction(db, {
       userId: req.user!.id,
       connectionId: conn,
@@ -685,16 +758,16 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
   app.post('/c/:conn/flujos/:name/versiones/:version/activar', (req, reply) => {
     const found = flowFor(req, reply);
     if (!found) return reply;
-    const { conn, name, active } = found;
-    const target = getFlowVersion(db, conn, name, Number((req.params as { version: string }).version));
+    const { conn, owner, name, active } = found;
+    const target = getFlowVersion(db, owner, name, Number((req.params as { version: string }).version));
     if (!target) return errorPage(ctx, req, reply, 404, 'Esa versión no existe.');
     const def = JSON.parse(target.definition_json) as FlowDefinition;
-    const v = validate(conn, name, def, JSON.parse(active.definition_json) as FlowDefinition);
+    const v = validate(conn, owner, name, def, JSON.parse(active.definition_json) as FlowDefinition);
     if (v.problems.length > 0) {
       return errorPage(ctx, req, reply, 422, `No se puede activar v${target.version}: ${v.problems.join('; ')}`);
     }
-    activateFlowVersion(db, conn, name, target.version);
-    ctx.opts.live.reloadFlows(conn);
+    activateFlowVersion(db, owner, name, target.version);
+    reloadOwner(owner);
     logPanelAction(db, {
       userId: req.user!.id,
       connectionId: conn,
@@ -705,11 +778,32 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
     return reply.redirect(`/c/${conn}/flujos/${name}?aviso=flujo_activado`, 303);
   });
 
+  /** «Dónde funciona»: solo números vigentes de la cuenta; los que pide config.json quedan siempre. */
+  app.post('/c/:conn/flujos/:name/donde', (req, reply) => {
+    const found = flowFor(req, reply);
+    if (!found) return reply;
+    const { conn, owner, name, active } = found;
+    const sent = fields(req.body, 'numero');
+    const allowed = new Set(flowNumbers(db, owner).map((c) => c.id));
+    const chosen = [...new Set([...sent.filter((id) => allowed.has(id)), ...lockedTargets(owner, name)])];
+    const problems = triggerConflicts(db, owner, name, JSON.parse(active.definition_json) as FlowDefinition, chosen);
+    if (problems.length > 0) {
+      reply.code(422);
+      return editor(req, reply, { conn, owner, name, base: active, advanced: false, problems });
+    }
+    // Se conservan los números eliminados que ya estaban marcados (no se ven, pero guardan el historial).
+    const archived = listFlowTargets(db, owner, name).filter((id) => !allowed.has(id));
+    setFlowTargets(db, owner, name, [...chosen, ...archived]);
+    reloadOwner(owner);
+    logPanelAction(db, { userId: req.user!.id, connectionId: conn, action: 'donde_flujo', detail: { flujo: name, numeros: chosen }, at: ctx.now() });
+    return reply.redirect(`/c/${conn}/flujos/${name}?aviso=donde_guardado#donde`, 303);
+  });
+
   app.get('/c/:conn/flujos/:name/versiones/:version/json', (req, reply) => {
     const found = flowFor(req, reply);
     if (!found) return reply;
-    const { conn, name } = found;
-    const row = getFlowVersion(db, conn, name, Number((req.params as { version: string }).version));
+    const { owner, name } = found;
+    const row = getFlowVersion(db, owner, name, Number((req.params as { version: string }).version));
     if (!row) return errorPage(ctx, req, reply, 404, 'Esa versión no existe.');
     return reply
       .type('application/json; charset=utf-8')

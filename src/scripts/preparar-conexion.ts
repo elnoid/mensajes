@@ -3,19 +3,23 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { ConnectionIdSchema, loadConfig } from '../core/config.js';
 import {
+  accountDir,
+  accountMediaDir,
+  adoptLegacyFiles,
   connectionConfigDir,
   FlowConfigError,
   loadConnectionSetup,
-  mediaDirFor,
   parseFlowFile,
   PLACEHOLDER,
 } from '../flows/loader.js';
+import { ownerFromDataDir } from './owner.js';
 import { mediaFiles } from '../flows/schema.js';
 
 /**
  * Prepara la configuración local de una conexión (nunca sobrescribe lo que ya existe):
  *   npm run conexion:preparar -- --connection prueba [--flujo costura] [--ia]
- * Crea data/conexiones/<id>/config.json, banco.txt (plantilla) y data/media/<id>/, y dice qué falta.
+ * Crea data/conexiones/<id>/config.json (del número) y, en la carpeta de la cuenta dueña
+ * (data/cuentas/<cuenta>/), banco.txt (plantilla) y media/, y dice qué falta.
  */
 const out = (line = ''): void => void process.stdout.write(`${line}\n`);
 const { values } = parseArgs({
@@ -28,9 +32,12 @@ const { values } = parseArgs({
 });
 const config = loadConfig();
 const id = ConnectionIdSchema.parse(values.connection);
+const owner = ownerFromDataDir(config.dataDir, id);
 const confDir = connectionConfigDir(config.dataDir, id);
-const mediaDir = mediaDirFor(config.dataDir, id);
+const varsDir = accountDir(config.dataDir, owner);
+const mediaDir = accountMediaDir(config.dataDir, owner);
 mkdirSync(confDir, { recursive: true });
+adoptLegacyFiles(config.dataDir, id, owner);
 mkdirSync(mediaDir, { recursive: true });
 
 const configFile = path.join(confDir, 'config.json');
@@ -48,7 +55,7 @@ if (values.ia) {
   }
   if (!config.anthropicApiKey) out('✘ falta ANTHROPIC_API_KEY en el archivo .env (la IA no arrancará sin ella)');
 }
-const bancoFile = path.join(confDir, 'banco.txt');
+const bancoFile = path.join(varsDir, 'banco.txt');
 if (!existsSync(bancoFile)) {
   writeFileSync(bancoFile, `${PLACEHOLDER}: banco y tipo de cuenta\n${PLACEHOLDER}: titular\n${PLACEHOLDER}: RUT\n`);
   out(`✔ creado ${bancoFile} (ábrelo y escribe los datos reales, 3 líneas)`);
@@ -62,7 +69,7 @@ for (const f of flow ? mediaFiles(flow.definition) : []) {
 }
 out();
 try {
-  loadConnectionSetup(config, id);
+  loadConnectionSetup(config, id, owner);
   out(`✅ La conexión "${id}" está lista. Arranca con: npm run dev -- --connection ${id}`);
 } catch (err) {
   if (!(err instanceof FlowConfigError)) throw err;
