@@ -20,6 +20,8 @@ export type ConnectionRow = {
   owner_id: number | null;
   /** Eliminado desde el panel (null = vigente). Sus datos quedan para el historial. */
   archived_at: string | null;
+  /** La IA funciona en este número (si además la cuenta la tiene encendida). */
+  ai_enabled: number;
 };
 
 export function createConnection(db: DB, id: string, name: string): ConnectionRow {

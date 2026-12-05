@@ -100,7 +100,7 @@ small { display: block; font-size: .82rem; }
   .cabecera { gap: .5rem; }
   .selector-nombre { max-width: 52vw; }
   body.con-secciones main { padding-bottom: calc(5rem + env(safe-area-inset-bottom)); }
-  .secciones { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: grid; grid-template-columns: repeat(4, 1fr);
+  .secciones { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: grid; grid-template-columns: repeat(5, 1fr);
     background: var(--tarjeta); border-top: 1px solid var(--borde); padding: .25rem .25rem max(.35rem, env(safe-area-inset-bottom)); }
   .secciones a { flex-direction: column; gap: .1rem; font-size: .72rem; padding: .35rem 0; border-radius: 10px; }
   .secciones a.activa { background: none; }
@@ -290,6 +290,14 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-sp
 .diferencias td { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 12rem; }
 .diferencias .antes { background: var(--alerta-suave); }
 .diferencias .despues { background: var(--ok-suave); }
+.diff-lineas { list-style: none; margin: 0 0 1rem; padding: .4rem 0; border: 1px solid var(--borde); border-radius: var(--radio-chico);
+  font-size: .9rem; max-height: 32rem; overflow: auto; }
+.diff-lineas li { white-space: pre-wrap; overflow-wrap: anywhere; padding: .05rem .7rem .05rem 1.6rem; position: relative; }
+.diff-lineas li > span[aria-hidden] { position: absolute; left: .55rem; font-weight: 700; }
+.diff-igual { color: var(--sutil); }
+.diff-mas { background: var(--ok-suave); }
+.diff-menos { background: var(--alerta-suave); text-decoration: line-through; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 details summary { cursor: pointer; color: var(--acento); }
 details[open] { padding-top: .4rem; }
 .selector[open] { padding-top: 0; }

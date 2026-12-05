@@ -40,6 +40,8 @@ export type PanelOptions = {
   https?: boolean;
   /** Carpeta de datos (para mostrar rutas de config.json y variables en los avisos del editor). */
   dataDir?: string;
+  /** Hay clave de la API de la IA (false: la página «IA» avisa que no responde en ningún número). */
+  aiAvailable?: boolean;
   /** Muestra un aviso de "datos de demostración" en todas las páginas. */
   demo?: boolean;
 };

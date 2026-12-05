@@ -101,6 +101,7 @@ async function main(): Promise<void> {
             loadConnectionSetup(config, id, flowOwnerOf(db, id)),
           ),
           https: config.panel.https,
+          aiAvailable: Boolean(config.anthropicApiKey),
           dataDir: config.dataDir,
           host: config.panel.host,
           port: config.panel.port,

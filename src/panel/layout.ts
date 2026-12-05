@@ -11,7 +11,7 @@ export type PageOptions = {
   user?: PanelUserRow | null;
   csrf?: string;
   connections?: NavConnection[];
-  current?: { id: string; section: 'resumen' | 'chats' | 'embudo' | 'flujos' };
+  current?: { id: string; section: 'resumen' | 'chats' | 'embudo' | 'flujos' | 'ia' };
   pendingRequests?: number;
   notice?: { kind: 'ok' | 'error' | 'info'; text: string } | null;
   demo?: boolean;
@@ -22,6 +22,7 @@ const SECTIONS: { id: NonNullable<PageOptions['current']>['section']; label: str
   { id: 'chats', label: 'Chats', path: '/chats', icon: 'chats' },
   { id: 'embudo', label: 'Embudo', path: '/embudo', icon: 'embudo' },
   { id: 'flujos', label: 'Flujos', path: '/flujos', icon: 'flujos' },
+  { id: 'ia', label: 'IA', path: '/ia', icon: 'ia' },
 ];
 
 /** Cuadrado con las iniciales y el color propio de la conexión. */

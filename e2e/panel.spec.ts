@@ -251,3 +251,34 @@ test('agregar un número: QR, escaneo simulado, desvincular y eliminar', async (
   await expect(page.locator('a.tarjeta.conexion')).toHaveCount(1);
   expect((await page.goto('/c/clases-de-tejido'))?.status()).toBe(404);
 });
+
+test('IA de la cuenta: encendido, números, contexto general y versiones', async ({ page }) => {
+  await login(page);
+  await page.goto('/c/costura');
+  await page.getByRole('navigation', { name: 'Secciones' }).getByRole('link', { name: 'IA' }).click();
+  await expect(page.getByRole('heading', { name: 'IA', exact: true })).toBeVisible();
+  const ajustes = page.locator('#ajustes');
+  await expect(ajustes.getByLabel('IA encendida en mi cuenta')).toBeChecked();
+  await expect(ajustes.getByLabel(/Respaldo \(demo\)/)).toBeChecked();
+  await ajustes.getByLabel(/Respaldo \(demo\)/).uncheck();
+  await ajustes.getByLabel(/Respuestas máximas/).fill('15');
+  await ajustes.getByRole('button', { name: 'Guardar' }).click();
+  await expect(page.getByRole('status')).toContainText('la IA usa estos ajustes');
+  await expect(page.locator('#ajustes').getByLabel(/Respaldo \(demo\)/)).not.toBeChecked();
+  await expect(page.locator('#ajustes').getByLabel(/Respuestas máximas/)).toHaveValue('15');
+
+  const contexto = page.locator('#contexto');
+  await expect(contexto.getByLabel('Contexto')).toHaveValue(/18 Proyectos de Costura/);
+  await contexto.getByLabel('Contexto').fill('Vendemos guías de costura.\nPago: {{banco}}');
+  await contexto.getByRole('button', { name: 'Revisar cambios' }).click();
+  await expect(page.getByRole('heading', { name: 'Revisar cambios' })).toBeVisible();
+  await expect(page.locator('.diff-mas').first()).toContainText('Vendemos guías de costura.');
+  await page.getByRole('button', { name: 'Guardar como versión 2' }).click();
+  await expect(page.getByRole('status')).toContainText('Contexto guardado');
+  await expect(page.locator('#contexto').getByLabel('Contexto')).toHaveValue('Vendemos guías de costura.\nPago: {{banco}}');
+
+  page.once('dialog', (d) => void d.accept());
+  await page.locator('.versiones').getByRole('button', { name: 'activar' }).click();
+  await expect(page.getByRole('status')).toContainText('Versión activada');
+  await expect(page.locator('#contexto').getByLabel('Contexto')).toHaveValue(/18 Proyectos de Costura/);
+});

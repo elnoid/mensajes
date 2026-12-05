@@ -1,5 +1,5 @@
 import { deflateSync } from 'node:zlib';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
@@ -11,6 +11,7 @@ import { createLogger } from '../core/logger.js';
 import { localDayAt } from '../core/time.js';
 import { ConnectionManager } from '../connections/manager.js';
 import { openDatabase } from '../db/database.js';
+import { syncAiContextFromFile } from '../db/repos/ai-contexts.js';
 import { setPause } from '../db/repos/chat-state.js';
 import { createConnection } from '../db/repos/connections.js';
 import { flowOwnerOf } from '../db/repos/flows.js';
@@ -163,6 +164,8 @@ setConnectionOwner(db, CONN, demo.id);
 setConnectionOwner(db, 'respaldo', demo.id);
 const vale = createPanelUser(db, { username: NORMAL_USER, name: 'Vale', passwordHash: demoHash, status: 'active', at: realNow });
 setConnectionOwner(db, 'prueba', vale.id);
+// Contexto general de la IA de la cuenta demo (el de costura); Vale todavía no escribe el suyo.
+syncAiContextFromFile(db, demo.id, null, readFileSync(path.resolve('prompts', 'costura.md'), 'utf8').replace(/\r\n?/g, '\n').trimEnd());
 createConnection(db, 'tienda', 'Tienda (demo)');
 const setup = loadConnectionSetup({ flowsDir: config.flowsDir, dataDir }, CONN, demo.id);
 // Los demás números (también los que se agregan en el panel) usan el banco y los archivos de su cuenta.
@@ -360,6 +363,7 @@ const app = await startPanel({
     },
   },
   dataDir,
+  aiAvailable: true,
   demo: true,
   host: config.panel.host,
   port,

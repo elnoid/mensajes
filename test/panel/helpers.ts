@@ -128,7 +128,7 @@ export class Browser {
 /**
  * Bot completo (conexiones con WhatsApp falso y flujo de costura) + panel sobre la misma base.
  */
-export async function panelWithBot(ids: string[] = ['ventas', 'otra'], opts: { demo?: boolean } = {}) {
+export async function panelWithBot(ids: string[] = ['ventas', 'otra'], opts: { demo?: boolean; aiAvailable?: boolean } = {}) {
   const { dataDir, cleanup } = makeDataDir(ids);
   const bot = setupBot({ dataDir });
   for (const id of ids) createConnection(bot.db, id, id === 'ventas' ? 'Ventas costura' : id);
@@ -155,6 +155,7 @@ export async function panelWithBot(ids: string[] = ['ventas', 'otra'], opts: { d
     live,
     dataDir,
     demo: opts.demo ?? false,
+    ...(opts.aiAvailable !== undefined ? { aiAvailable: opts.aiAvailable } : {}),
   });
   return {
     ...bot,

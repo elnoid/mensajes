@@ -110,7 +110,7 @@ flujo, la IA usa el contexto de ese flujo; si no va en ninguno, usa el contexto 
   con un aviso claro en el registro y en el panel («Falta ANTHROPIC_API_KEY en .env»).
 - `npm run simular` y `npm run ai:eval` siguen leyendo `prompts/costura.md`.
 
-### Paso 3 — Página «IA» de la cuenta en el panel
+### Paso 3 — Página «IA» de la cuenta en el panel ✅ (2026-12-05)
 - Nueva entrada «IA» en el menú: `/c/:conn/ia` (revisa acceso; es de la dueña del número, como los flujos).
 - Arriba: interruptor «IA encendida», casillas «Dónde funciona» con los números de la cuenta, campo
   «Respuestas máximas por clienta cada 24 h», y gasto de los últimos 30 días (total y por número).
@@ -122,6 +122,11 @@ flujo, la IA usa el contexto de ese flujo; si no va en ninguno, usa el contexto 
 - Lista de los flujos de la cuenta con «Usa su propio contexto» / «Usa el general» y enlace al editor.
 - Casilla «Responder a clientas que no van en ningún flujo» (momento «Sin flujo»).
 - Encender, apagar, cambiar límite y guardar contexto quedan en la auditoría del panel. Todo POST con `_csrf`.
+- Hecho así: `src/panel/routes/ai.ts` (rutas) y `src/panel/ai-context.ts` (revisión, diferencias por línea y
+  costo aproximado); «IA» es la quinta sección del menú. Sin el botón «insertar `{{banco}}`» (pediría un
+  script; la ayuda explica dónde escribirlo) y el contador de caracteres se muestra al abrir y al revisar
+  (no mientras se escribe, por la misma razón). `panel:demo` trae el contexto de costura en la cuenta demo.
+  Tests en `test/panel/ia.test.ts` y e2e «IA de la cuenta».
 
 ### Paso 4 — Contexto del flujo en el editor de flujos
 - Nueva sección «Contexto para la IA» en el editor (bajo «Dónde funciona»): opción «Usar el contexto
