@@ -147,10 +147,18 @@ flujo, la IA usa el contexto de ese flujo; si no va en ninguno, usa el contexto 
   `adoptGeneralAiContext` (`src/db/repos/ai-contexts.ts`). Tests en `test/panel/ia-flujo.test.ts`,
   `test/unit/flujos-cuenta.test.ts` y e2e «IA de un flujo».
 
-### Paso 5 — Administradora
+### Paso 5 — Administradora ✅ (2026-12-05)
 - «Cuentas»: casilla «Puede usar IA» por cuenta y gasto de IA de los últimos 30 días.
 - `panel:usuario` acepta `--sin-ia`. `panel:demo` muestra una cuenta con IA y contexto por flujo, y otra
   sin contexto, con la IA simulada (`FakeReplyWriter`).
+- Hecho así: cada cuenta muestra «IA: US$ x en 30 días» (o «Sin IA») junto a sus números, y en «Cambiar»
+  la sección «IA» con «Puede usar IA», el número de usos y el gasto (`POST /cuentas/:id/ia`, auditoría
+  `ia_permiso`). El gasto suma `ai_calls` de los números que hoy son de la cuenta, también los eliminados
+  (`aiCostForOwnerSince`): si un número cambió de cuenta, su gasto anterior pasa con él. Al aprobar una
+  solicitud, «Puede usar IA» viene marcada. `panel:usuario`: `--sin-ia` al crear o en una cuenta que ya
+  existe, y `--con-ia` para devolver el permiso. `panel:demo`: la cuenta demo tiene contexto general,
+  contexto propio en el flujo de costura, el momento «Terminado» apagado y gasto inventado; Vale no tiene
+  contexto. Tests en `test/panel/cuentas-ia.test.ts` y e2e «Cuentas: gasto de IA y permiso para usarla».
 
 ### Paso 6 — Sacar los textos de costura del código (lo decides tú)
 - Cambiar «Anto y Leo» y «libros de regalo» de `REPLY_RULES`, la descripción del negocio en las

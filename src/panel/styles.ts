@@ -617,6 +617,10 @@ button.agregar-boton:hover { background: var(--acento-suave); }
 .uso { display: inline-flex; align-items: center; padding: .15rem .6rem; border-radius: 999px; font-size: .8rem; font-weight: 700;
   border: 1px solid var(--borde); color: var(--sutil); white-space: nowrap; text-decoration: none; }
 .uso-lleno { border-color: var(--alerta); color: var(--alerta); }
+.cuenta-ia { display: inline-flex; align-items: center; gap: .3rem; font-size: .8rem; color: var(--sutil); white-space: nowrap; }
+.cuenta-ia svg { width: 14px; height: 14px; }
+.cuenta-ia-no { color: var(--alerta); }
+.ajuste label.casilla, .solicitud label.casilla { display: flex; align-items: flex-start; gap: .55rem; font-weight: 500; cursor: pointer; }
 .contador-suave { background: var(--gris-suave); color: var(--texto); }
 .cuenta-ajustes { display: grid; gap: .9rem 1.5rem; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); margin-top: .6rem;
   padding: .9rem 1rem; border: 1px solid var(--borde); border-radius: var(--radio-chico); background: var(--fondo); }

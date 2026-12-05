@@ -287,11 +287,14 @@ test('IA de un flujo: contexto propio y momentos en que responde', async ({ page
   await login(page);
   await page.goto('/c/costura/flujos/costura');
   const card = page.locator('#ia');
-  await expect(card).toContainText('Usa el contexto general de la cuenta.');
+  await expect(card).toContainText('Usa su propio contexto (versión 1).');
+  await expect(card).toContainText('Responde en 6 de 7 momentos.');
   await card.getByRole('link', { name: /Contexto y momentos de la IA/ }).click();
   await expect(page.getByRole('heading', { name: 'IA de este flujo' })).toBeVisible();
+  await expect(page.locator('#usa')).toContainText('su propio contexto');
 
   const momentos = page.locator('#momentos');
+  await expect(momentos.getByRole('checkbox', { name: /^Terminado/ })).not.toBeChecked();
   await momentos.getByRole('checkbox', { name: /^Pagado/ }).uncheck();
   await momentos.getByRole('button', { name: 'Guardar momentos' }).click();
   await expect(page.getByRole('status')).toContainText('responde en los momentos marcados');
@@ -299,18 +302,39 @@ test('IA de un flujo: contexto propio y momentos en que responde', async ({ page
   await expect(page.locator('#momentos').getByRole('checkbox', { name: /^Esperando aporte/ })).toBeChecked();
 
   const contexto = page.locator('#contexto');
-  await expect(contexto.getByLabel('Contexto')).toHaveValue(/18 Proyectos de Costura/);
+  await expect(contexto.getByLabel('Contexto')).toHaveValue(/Taller de costura online/);
   await contexto.getByLabel('Contexto').fill('Contexto solo para el flujo de costura.\nPago: {{banco}}');
   await contexto.getByRole('button', { name: 'Revisar cambios' }).click();
-  await expect(page.getByText('respecto al contexto general que usa hoy')).toBeVisible();
-  await page.getByRole('button', { name: 'Guardar como versión 1' }).click();
+  await expect(page.locator('.diff-mas').first()).toContainText('Contexto solo para el flujo de costura.');
+  await page.getByRole('button', { name: 'Guardar como versión 2' }).click();
   await expect(page.getByRole('status')).toContainText('Contexto guardado');
-  await expect(page.locator('#usa')).toContainText('su propio contexto');
+  await expect(page.locator('#usa')).toContainText('versión 2');
 
   page.once('dialog', (d) => void d.accept());
   await page.getByRole('button', { name: 'Usar el contexto general' }).click();
   await expect(page.getByRole('status')).toContainText('usa ahora el contexto general');
   await page.goto('/c/costura/flujos/costura');
   await expect(page.locator('#ia')).toContainText('Usa el contexto general de la cuenta.');
-  await expect(page.locator('#ia')).toContainText('Responde en 6 de 7 momentos.');
+  await expect(page.locator('#ia')).toContainText('Responde en 5 de 7 momentos.');
+});
+
+test('Cuentas: gasto de IA y permiso para usarla', async ({ page }) => {
+  await login(page);
+  await page.goto('/cuentas');
+  const demo = page.locator('li.cuenta', { hasText: '@demo' });
+  await expect(demo.locator('.cuenta-ia')).toContainText(/IA: US\$ 0,\d\d en 30 días/);
+  await expect(page.locator('.solicitud').getByLabel('Puede usar IA')).toBeChecked();
+
+  const vale = page.locator('li.cuenta', { hasText: '@vale' });
+  await vale.locator('summary', { hasText: 'Cambiar' }).click();
+  await vale.getByLabel('Puede usar IA').uncheck();
+  await vale.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('la IA ya no responde');
+  await expect(page.locator('li.cuenta', { hasText: '@vale' }).locator('.cuenta-ia')).toHaveText(/Sin IA/);
+
+  const vale2 = page.locator('li.cuenta', { hasText: '@vale' });
+  await vale2.locator('summary', { hasText: 'Cambiar' }).click();
+  await vale2.getByLabel('Puede usar IA').check();
+  await vale2.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('puede usar la IA');
 });

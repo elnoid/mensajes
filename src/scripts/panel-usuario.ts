@@ -10,6 +10,7 @@ import {
   setPanelUserAdmin,
   setPanelUserStatus,
 } from '../db/repos/panel-users.js';
+import { setPanelUserAiAllowed } from '../db/repos/ai-settings.js';
 import { transferNumber } from '../connections/ownership.js';
 import { DisplayNameSchema, hashPassword, PasswordSchema, UsernameSchema } from '../panel/passwords.js';
 
@@ -22,6 +23,8 @@ import { DisplayNameSchema, hashPassword, PasswordSchema, UsernameSchema } from 
  *   npm run panel:usuario -- --usuario anto --clave-nueva
  * --admin: administradora (ve todas las cuentas y números y aprueba solicitudes).
  * --numeros: la cuenta queda como dueña de esos números (respeta su tope, 5 por defecto).
+ * --sin-ia: la cuenta no puede usar la IA (por defecto sí; se cambia en el panel, en "Cuentas").
+ *   Con una cuenta que ya existe: --sin-ia le quita el permiso y --con-ia se lo devuelve.
  * La clave se pide en la consola (no se ve al escribir). Sin consola interactiva se lee de la entrada estándar.
  */
 const out = (line = ''): void => void process.stdout.write(`${line}\n`);
@@ -108,10 +111,12 @@ async function main(): Promise<void> {
       'clave-nueva': { type: 'boolean', default: false },
       desactivar: { type: 'boolean', default: false },
       activar: { type: 'boolean', default: false },
+      'sin-ia': { type: 'boolean', default: false },
+      'con-ia': { type: 'boolean', default: false },
     },
   });
   if (!values.usuario) {
-    out('Uso: npm run panel:usuario -- --usuario <usuario> --nombre "<Nombre>" [--admin] [--numeros a,b]');
+    out('Uso: npm run panel:usuario -- --usuario <usuario> --nombre "<Nombre>" [--admin] [--numeros a,b] [--sin-ia]');
     out('     npm run panel:usuario -- --usuario <usuario> --numeros a,b');
     out('     npm run panel:usuario -- --usuario <usuario> --clave-nueva');
     process.exit(1);
@@ -135,6 +140,9 @@ async function main(): Promise<void> {
     return;
   }
 
+  if (values['sin-ia'] && values['con-ia']) throw new Error('usa --sin-ia o --con-ia, no los dos');
+  const aiChange = values['sin-ia'] ? false : values['con-ia'] ? true : undefined;
+
   const connectionIds = (values.numeros ?? '')
     .split(',')
     .map((s) => s.trim())
@@ -157,14 +165,20 @@ async function main(): Promise<void> {
   };
 
   if (existing) {
-    if (connectionIds.length === 0 && !values.admin) {
+    if (connectionIds.length === 0 && !values.admin && aiChange === undefined) {
       throw new Error(`El usuario "${username}" ya existe (usa --clave-nueva para cambiar su clave o --numeros para asignarle números)`);
     }
     db.transaction(() => {
       assign(existing.id);
       if (values.admin) setPanelUserAdmin(db, existing.id, true);
+      if (aiChange !== undefined) setPanelUserAiAllowed(db, existing.id, aiChange);
     })();
-    out(`✅ "${username}" actualizado${values.admin ? ': ahora es administradora' : ''}${connectionIds.length ? `${values.admin ? ' y' : ':'} dueña de ${connectionIds.join(', ')}` : ''}.`);
+    const changes = [
+      ...(values.admin ? ['ahora es administradora'] : []),
+      ...(connectionIds.length ? [`dueña de ${connectionIds.join(', ')}`] : []),
+      ...(aiChange === undefined ? [] : [aiChange ? 'puede usar IA' : 'sin IA']),
+    ];
+    out(`✅ "${username}" actualizado: ${changes.join(', ')}.`);
     return;
   }
 
@@ -173,9 +187,11 @@ async function main(): Promise<void> {
   db.transaction(() => {
     const user = createPanelUser(db, { username, name, passwordHash, status: 'active', admin: values.admin, at: new Date() });
     assign(user.id);
+    if (aiChange === false) setPanelUserAiAllowed(db, user.id, false);
   })();
   const parts = [values.admin ? 'administradora' : 'cuenta normal'];
   if (connectionIds.length) parts.push(`dueña de ${connectionIds.join(', ')}`);
+  if (aiChange === false) parts.push('sin IA');
   out(`✅ Usuario "${username}" creado (${parts.join(', ')}).`);
   if (!values.admin && connectionIds.length === 0) out('   Todavía no tiene números: asígnaselos en el panel, en "Cuentas".');
   db.close();

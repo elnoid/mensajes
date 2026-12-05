@@ -1,6 +1,8 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { ConnectionIdSchema } from '../../core/config.js';
 import { type ConnectionRow, getConnection, listActiveConnections } from '../../db/repos/connections.js';
+import { aiCostForOwnerSince } from '../../db/repos/ai-calls.js';
+import { setPanelUserAiAllowed } from '../../db/repos/ai-settings.js';
 import { logPanelAction } from '../../db/repos/panel-auth.js';
 import {
   approvePanelUser,
@@ -16,6 +18,7 @@ import {
   setPanelUserStatus,
 } from '../../db/repos/panel-users.js';
 import { transferNumber } from '../../connections/ownership.js';
+import { fmtUsd } from '../ai-context.js';
 import { field, type PanelContext } from '../context.js';
 import { avatar } from '../cards.js';
 import { fmtShort, html } from '../html.js';
@@ -54,12 +57,15 @@ export function accountRoutes(app: FastifyInstance, ctx: PanelContext): void {
     const ownedBy = (id: number) => conns.filter((c) => c.owner_id === id);
     const unowned = conns.filter((c) => c.owner_id === null);
     const assignable = others.filter((u) => u.status === 'active');
+    const since30 = new Date(now.getTime() - 30 * 24 * 3600 * 1000);
 
     const accountItem = (u: PanelUserRow) => {
       const self = u.id === req.user!.id;
       const off = u.status === 'disabled';
       const mine = ownedBy(u.id);
       const full = mine.length >= u.max_connections;
+      const aiOk = u.ai_allowed === 1;
+      const spend = aiCostForOwnerSince(db, u.id, since30);
       return html`<li class="cuenta${off ? ' cuenta-apagada' : ''}" id="cuenta-${u.id}">
         <div class="cuenta-fila">
           <header class="persona">
@@ -72,6 +78,11 @@ export function accountRoutes(app: FastifyInstance, ctx: PanelContext): void {
           <div class="cuenta-acceso">
             <span class="uso${full ? ' uso-lleno' : ''}">${usageText(mine.length, u.max_connections)}</span>
             ${mine.length === 0 ? html`<span class="sutil">Sin números</span>` : mine.map(numberChip)}
+            <span class="cuenta-ia${aiOk ? '' : ' cuenta-ia-no'}">${icon('ia')} ${aiOk
+              ? `IA: ${fmtUsd(spend.costUsd, 2)} en 30 días`
+              : spend.calls > 0
+                ? `Sin IA (gastó ${fmtUsd(spend.costUsd, 2)} en 30 días)`
+                : 'Sin IA'}</span>
           </div>
         </div>
         <details class="cuenta-cambiar"><summary>Cambiar</summary>
@@ -103,6 +114,17 @@ export function accountRoutes(app: FastifyInstance, ctx: PanelContext): void {
                 <input id="tope-${u.id}" class="numero-tope" name="tope" type="number" inputmode="numeric" min="${mine.length}"
                   max="${MAX_CONNECTIONS_LIMIT}" value="${u.max_connections}" required>
                 <button>Guardar tope</button></form>
+            </section>
+            <section class="ajuste">
+              <h3>IA</h3>
+              <form method="post" action="/cuentas/${u.id}/ia">${csrfField(csrf)}
+                <label class="casilla"><input type="checkbox" name="permitir" value="1"${aiOk ? ' checked' : ''}>
+                  Puede usar IA</label>
+                <p class="ayuda">${spend.calls === 0
+                  ? 'Sin gasto de IA en los últimos 30 días.'
+                  : `${spend.calls} ${spend.calls === 1 ? 'uso' : 'usos'} de IA en los últimos 30 días: ${fmtUsd(spend.costUsd)}.`}
+                  Sin permiso, la IA no funciona en sus números.</p>
+                <button>Guardar</button></form>
             </section>
             ${self
               ? ''
@@ -144,6 +166,7 @@ export function accountRoutes(app: FastifyInstance, ctx: PanelContext): void {
                           <span><strong>${u.name}</strong><small>@${u.username} · pidió acceso ${fmtShort(u.created_at, now)}</small></span>
                         </header>
                         ${u.request_note ? html`<blockquote>${u.request_note}</blockquote>` : ''}
+                        <label class="casilla"><input type="checkbox" name="ia" value="1" checked> Puede usar IA</label>
                         <div class="solicitud-acciones">
                           <button class="peligro" formaction="/cuentas/${u.id}/rechazar">Rechazar</button>
                           <button class="primario">${icon('check')} Aprobar</button>
@@ -235,8 +258,12 @@ export function accountRoutes(app: FastifyInstance, ctx: PanelContext): void {
     if (!adminOnly(req, reply)) return reply;
     const u = target(req);
     if (!u || u.status !== 'pending') return reply.redirect('/cuentas', 303);
-    approvePanelUser(db, u.id, req.user!.id, ctx.now());
-    logPanelAction(db, { userId: req.user!.id, action: 'aprobar_cuenta', detail: { usuario: u.username }, at: ctx.now() });
+    const ai = field(req.body, 'ia') === '1';
+    db.transaction(() => {
+      approvePanelUser(db, u.id, req.user!.id, ctx.now());
+      setPanelUserAiAllowed(db, u.id, ai);
+    })();
+    logPanelAction(db, { userId: req.user!.id, action: 'aprobar_cuenta', detail: { usuario: u.username, ia: ai }, at: ctx.now() });
     return reply.redirect(`/cuentas?aviso=aprobada#cuenta-${u.id}`, 303);
   });
 
@@ -295,6 +322,16 @@ export function accountRoutes(app: FastifyInstance, ctx: PanelContext): void {
     }
     logPanelAction(db, { userId: req.user!.id, action: 'cambiar_tope', detail: { usuario: u.username, tope: max }, at: ctx.now() });
     return reply.redirect(`/cuentas?aviso=tope#cuenta-${u.id}`, 303);
+  });
+
+  app.post('/cuentas/:id/ia', (req, reply) => {
+    if (!adminOnly(req, reply)) return reply;
+    const u = target(req);
+    if (!u || u.status === 'pending') return reply.redirect('/cuentas', 303);
+    const allowed = field(req.body, 'permitir') === '1';
+    setPanelUserAiAllowed(db, u.id, allowed);
+    logPanelAction(db, { userId: req.user!.id, action: 'ia_permiso', detail: { usuario: u.username, permitir: allowed }, at: ctx.now() });
+    return reply.redirect(`/cuentas?aviso=${allowed ? 'ia_permitida' : 'ia_sin_permiso'}#cuenta-${u.id}`, 303);
   });
 
   for (const [action, admin] of [['hacer-admin', true], ['quitar-admin', false]] as const) {

@@ -33,6 +33,8 @@ export const NOTICES: Record<string, { kind: 'ok' | 'error' | 'info'; text: stri
   numero_asignado: { kind: 'ok', text: 'Número asignado: la cuenta ya puede manejarlo.' },
   numero_quitado: { kind: 'ok', text: 'Número quitado: queda sin dueña (solo lo ve la administradora).' },
   tope: { kind: 'ok', text: 'Tope de números actualizado.' },
+  ia_permitida: { kind: 'ok', text: 'Listo: esa cuenta puede usar la IA.' },
+  ia_sin_permiso: { kind: 'ok', text: 'Listo: la IA ya no responde en los números de esa cuenta.' },
   admin: { kind: 'ok', text: 'Ahora es administradora: ve todas las cuentas y números.' },
   no_admin: { kind: 'ok', text: 'Ya no es administradora: ve solo sus números.' },
   desactivada: { kind: 'ok', text: 'La cuenta ya no puede entrar.' },

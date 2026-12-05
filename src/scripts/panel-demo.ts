@@ -3,15 +3,17 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { FakeReceiptReader } from '../ai/fakes.js';
-import { KeywordIntentClassifier, NoReplyWriter, SimpleWhenParser } from '../ai/simple.js';
+import { FakeReceiptReader, FakeReplyWriter } from '../ai/fakes.js';
+import { KeywordIntentClassifier, SimpleWhenParser } from '../ai/simple.js';
 import type { Clock } from '../core/clock.js';
 import { loadConfig } from '../core/config.js';
 import { createLogger } from '../core/logger.js';
 import { localDayAt } from '../core/time.js';
 import { ConnectionManager } from '../connections/manager.js';
 import { openDatabase } from '../db/database.js';
-import { syncAiContextFromFile } from '../db/repos/ai-contexts.js';
+import { insertAiCall } from '../db/repos/ai-calls.js';
+import { savePanelAiContext, syncAiContextFromFile } from '../db/repos/ai-contexts.js';
+import { setAiStage } from '../db/repos/ai-settings.js';
 import { setPause } from '../db/repos/chat-state.js';
 import { createConnection } from '../db/repos/connections.js';
 import { flowOwnerOf } from '../db/repos/flows.js';
@@ -26,7 +28,7 @@ import type { ContactRef } from '../whatsapp/adapter.js';
 import { FakeAdapter } from '../whatsapp/fake/fake-adapter.js';
 
 /**
- * Panel con datos de demostración: corre el bot real (flujo de costura, sin IA) sobre un WhatsApp
+ * Panel con datos de demostración: corre el bot real (flujo de costura, IA simulada que nunca llama a la API) sobre un WhatsApp
  * simulado, con clientas inventadas de los últimos 10 días. Base en memoria y carpeta temporal:
  * no toca data/app.db, no conecta teléfonos y nada se envía a WhatsApp.
  *   npm run panel:demo                  → http://127.0.0.1:3000 (usuario demo = administradora; vale = cuenta normal)
@@ -182,7 +184,8 @@ const manager = new ConnectionManager({
   db,
   log,
   clock,
-  ai: { intents: new KeywordIntentClassifier(), when: new SimpleWhenParser(), receipts, replies: new NoReplyWriter() },
+  // IA simulada: nunca llama a la API (la que responde preguntas libres decide no responder).
+  ai: { intents: new KeywordIntentClassifier(), when: new SimpleWhenParser(), receipts, replies: new FakeReplyWriter() },
   random: Math.random,
   schedulerIntervalMs: 0,
   setup: setupFor,
@@ -332,6 +335,32 @@ setPause(db, CONN, contact(gabi).id, new Date(realNow.getTime() + 20 * H), 'pane
 clock.goLive();
 manager.heartbeat(CONN);
 manager.engine(CONN)!.scheduler.start(1000);
+
+// IA: la cuenta demo tiene, además del general, un contexto propio para el flujo de costura y apagado
+// el momento «Terminado»; Vale no tiene contexto. Gasto de IA inventado de los últimos días.
+savePanelAiContext(
+  db,
+  demo.id,
+  'costura',
+  'Taller de costura online (demostración).\n\nEn este flujo la clienta ya recibió el valor y los datos para transferir:\n{{banco}}\n\nResponde dudas sobre el pago y el acceso al curso. Si pregunta por otra cosa, dile que la ayudará una persona.',
+  demo.id,
+);
+setAiStage(db, demo.id, 'costura', 'completed', false);
+for (let i = 0; i < 36; i++) {
+  insertAiCall(db, {
+    connectionId: i % 6 === 0 ? 'respaldo' : CONN,
+    contactId: null,
+    kind: i % 4 === 0 ? 'receipt' : i % 3 === 0 ? 'intent' : 'reply',
+    model: 'claude-haiku-5-5',
+    inputTokens: 1800,
+    outputTokens: 140,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+    costUsd: i % 4 === 0 ? 0.0041 : 0.0024,
+    outcome: 'ok',
+    at: new Date(realNow.getTime() - (i * 7 + 3) * H),
+  });
+}
 
 // Los números sin vincular muestran un QR de mentira que se renueva cada 20 s, como en WhatsApp
 for (const a of adapters.values()) if (a.status === 'qr') await a.simulateQr(a.nextQr());

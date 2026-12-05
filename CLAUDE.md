@@ -10,8 +10,8 @@ Plataforma personal de WhatsApp (Baileys + TypeScript + SQLite + Claude). Decisi
 - `npm run conexion:preparar -- --connection <id> [--ia]` — crea la configuración local (`data/conexiones/<id>/`), lista los archivos de media que faltan y, con `--ia`, escribe `"ia"` en `config.json` (al arrancar se importa a la base una sola vez; después la IA se maneja en el panel)
 - `npm run ai:eval` — evalúa la IA contra la API real (requiere `ANTHROPIC_API_KEY`; gasta centavos)
 - `npm run simular [-- --caso c] [-- --sin-ia]` — corre el bot real sobre un WhatsApp simulado con tiempo acelerado e imprime las conversaciones (no conecta teléfonos ni toca `data/app.db`)
-- `npm run panel:usuario -- --usuario <u> --nombre "<N>" [--admin] [--numeros a,b]` — crea una cuenta del panel ya aprobada (`--admin`: administradora; `--numeros`: queda dueña de esos números; con un usuario existente, `--numeros` le asigna números y `--clave-nueva` cambia la clave)
-- `npm run panel:demo [-- --puerto 3001]` — panel con datos simulados (WhatsApp falso, base en memoria; `demo` = administradora y `vale` = cuenta normal, ambas con clave `demo-panel-2026`)
+- `npm run panel:usuario -- --usuario <u> --nombre "<N>" [--admin] [--numeros a,b] [--sin-ia]` — crea una cuenta del panel ya aprobada (`--admin`: administradora; `--numeros`: queda dueña de esos números; `--sin-ia`: sin permiso para usar la IA; con un usuario existente, `--numeros` le asigna números, `--sin-ia`/`--con-ia` cambian el permiso de IA y `--clave-nueva` cambia la clave)
+- `npm run panel:demo [-- --puerto 3001]` — panel con datos simulados (WhatsApp falso, base en memoria; `demo` = administradora con IA simulada y contexto por flujo, `vale` = cuenta normal sin contexto de IA, ambas con clave `demo-panel-2026`)
 - `npm run e2e` — e2e del panel con Playwright sobre `panel:demo`
 - En Windows/PowerShell usar `npm.cmd` en vez de `npm`
 - `npm run check` — lint + typecheck + tests (debe pasar antes de cada commit)

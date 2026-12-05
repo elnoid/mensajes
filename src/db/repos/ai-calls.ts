@@ -81,3 +81,18 @@ export function listAiCalls(db: DB, connectionId: string): (NewAiCall & { id: nu
     at: new Date(r.created_at as string),
   }));
 }
+
+/**
+ * Gasto de IA de los números de una cuenta (también los eliminados) desde `since`. Se cuenta por el
+ * dueño actual del número: si un número cambió de cuenta, su gasto anterior pasa con él.
+ */
+export function aiCostForOwnerSince(db: DB, ownerId: number, since: Date): AiCostSummary {
+  const r = db
+    .prepare(
+      `SELECT COUNT(*) calls, COALESCE(SUM(a.cost_usd), 0) cost, COALESCE(SUM(a.input_tokens), 0) inp,
+       COALESCE(SUM(a.output_tokens), 0) outp FROM ai_calls a JOIN connections c ON c.id = a.connection_id
+       WHERE c.owner_id = ? AND a.created_at >= ?`,
+    )
+    .get(ownerId, nowIso(since)) as { calls: number; cost: number; inp: number; outp: number };
+  return { calls: r.calls, costUsd: r.cost, inputTokens: r.inp, outputTokens: r.outp };
+}
