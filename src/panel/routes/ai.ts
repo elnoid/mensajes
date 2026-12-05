@@ -50,7 +50,7 @@ Quiénes somos y qué ofrecemos, en dos o tres frases.
 
 /** Explicación de cada momento del flujo en la página de la IA del flujo. */
 const STAGE_HELP: Record<(typeof AI_FLOW_STAGES)[number], string> = {
-  waiting_reply: 'El flujo le hizo una pregunta (p. ej. «¿Te lo mando?») y espera que conteste.',
+  waiting_reply: 'El flujo le hizo una pregunta y espera que conteste.',
   waiting_payment: 'Ya recibió todo y el flujo espera su aporte o pago.',
   asking_when: 'Dijo que pagará después y el flujo le preguntó cuándo recordárselo.',
   paid: 'Su comprobante fue validado.',

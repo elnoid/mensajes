@@ -53,6 +53,7 @@ import {
   updateRun,
 } from '../db/repos/runs.js';
 import { addTag, listContactTags } from '../db/repos/tags.js';
+import { describeSituation } from './situation.js';
 import { describeContact } from '../pipeline/format.js';
 import type { ConnectionRuntime } from '../pipeline/runtime.js';
 import { sendMediaToContact, sendToContact } from '../pipeline/sender.js';
@@ -672,7 +673,7 @@ export class FlowEngine {
     const run = getActiveRun(db, connectionId, contact.id);
     if (run?.status === 'running') {
       // La secuencia se está enviando (dura segundos): se responde al terminar (advance la adelanta).
-      // Durante la espera de "¿Te lo mando?" (hasta 7 días) no se pospone: responde la IA.
+      // Durante la espera de la respuesta a la pregunta del flujo (p. ej. hasta 7 días) no se pospone: responde la IA.
       rescheduleJob(db, connectionId, job.id, new Date(now.getTime() + SEQUENCE_RECHECK_MS), now);
       return;
     }
@@ -754,28 +755,14 @@ export class FlowEngine {
     }
   }
 
-  /** En qué parte del flujo está la clienta, para la IA. */
+  /** En qué parte del flujo está la clienta, para la IA (ver describeSituation). */
   private situation(contact: ContactRow, run: FlowRunRow | undefined): string {
-    const tags = listContactTags(this.rt.db, this.rt.connectionId, contact.id);
-    const parts: string[] = [];
-    if (!run) parts.push('Todavía no inicia el flujo (no ha escrito "Quiero coser"); puede ser su primer mensaje.');
-    else {
-      const what: Record<string, string> = {
-        running: 'Está recibiendo los mensajes y el material automático.',
-        waiting_reply: 'Se le preguntó "¿Te lo mando?" y se espera su respuesta.',
-        waiting_payment:
-          'Ya recibió todo el material y los datos de transferencia; aún no hay un comprobante válido de su aporte.',
-        asking_when: 'Dijo que aportará más adelante; se le preguntó cuándo recordárselo.',
-        paid: 'Ya aportó (comprobante validado) y recibió los libros de regalo.',
-        lost: 'Dijo que no le interesa aportar.',
-        completed: 'Terminó el flujo.',
-        cancelled: 'El flujo anterior quedó detenido.',
-      };
-      parts.push(what[run.status] ?? `Estado del flujo: ${run.status}.`);
-    }
-    if (tags.includes('revisar')) parts.push('Envió un comprobante que el equipo está revisando a mano.');
-    if (tags.includes('dice que pagó') && !tags.includes('pagado')) parts.push('Dijo que ya pagó; se le pidió el comprobante.');
-    return parts.join(' ');
+    return describeSituation({
+      run: run ? { ...run, definition: this.definition(run.flow_id) } : undefined,
+      startFlows: this.activeFlows.map((f) => this.definition(f.id)),
+      tags: listContactTags(this.rt.db, this.rt.connectionId, contact.id),
+      render: (def, key) => this.text(def, key),
+    });
   }
 
   private contactEvent(contactId: number, runId: number | null, event: string, detail?: unknown): void {

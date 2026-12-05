@@ -4,14 +4,14 @@ import { ClaudeService } from './claude.js';
 import { KeywordIntentClassifier, SimpleWhenParser } from './simple.js';
 import type { ChatLine, Intent, IntentClassifier, IntentInput, WhenInput, WhenParser, WhenResult } from './types.js';
 
-export const INTENT_SYSTEM = `Clasificas el ÚLTIMO mensaje de una clienta en un chat de WhatsApp de "Comparte con Anto & Leo", un emprendimiento chileno que entrega guías de costura y pide un aporte voluntario por transferencia.
+export const INTENT_SYSTEM = `Clasificas el ÚLTIMO mensaje de una clienta en un chat de WhatsApp de un emprendimiento chileno que le entrega material o productos y le pide un pago o aporte por transferencia.
 En este punto la clienta ya recibió el material y los datos para transferir.
 
 Intenciones posibles:
 - ya_pague: dice que ya transfirió, aportó o pagó, o que lo acaba de hacer, aunque no mande el comprobante. Ej.: "listo, ya te transferí", "hecho!", "ya hice el aporte de 5 lucas", "te deposité recién".
 - pago_mas_tarde: quiere aportar pero más adelante, pide plazo o dice cuándo. Ej.: "a fin de mes", "cuando me paguen", "mañana te transfiero", "ahora no puedo pero después sí", "el viernes".
 - no_me_interesa: no va a aportar, no le interesa o pide que no le escriban más. Ej.: "no gracias", "no voy a aportar", "no me escriban más".
-- otro: cualquier otra cosa: preguntas, agradecimientos, comentarios, saludos, dudas sobre el material o sobre cómo transferir. Ej.: "gracias!! qué lindo", "¿los moldes vienen en tamaño real?", "¿a qué cuenta era?".
+- otro: cualquier otra cosa: preguntas, agradecimientos, comentarios, saludos, dudas sobre el material o sobre cómo transferir. Ej.: "gracias!! qué lindo", "¿el material viene en PDF?", "¿a qué cuenta era?".
 
 Usa los mensajes anteriores solo para entender el último. Si dudas entre una intención y "otro", elige "otro".`;
 

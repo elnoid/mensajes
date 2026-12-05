@@ -160,12 +160,27 @@ flujo, la IA usa el contexto de ese flujo; si no va en ninguno, usa el contexto 
   contexto propio en el flujo de costura, el momento «Terminado» apagado y gasto inventado; Vale no tiene
   contexto. Tests en `test/panel/cuentas-ia.test.ts` y e2e «Cuentas: gasto de IA y permiso para usarla».
 
-### Paso 6 — Sacar los textos de costura del código (lo decides tú)
+### Paso 6 — Sacar los textos de costura del código ✅ (2026-12-05, pendiente `ai:eval`)
 - Cambiar «Anto y Leo» y «libros de regalo» de `REPLY_RULES`, la descripción del negocio en las
   intenciones y las frases «Quiero coser» / «¿Te lo mando?» de la «situación» por textos que salgan de
   la cuenta y del flujo (su nombre, su frase de inicio y su pregunta). Para costura el resultado sería
   casi igual, pero cambia lo que lee la IA: requiere que corras `npm run ai:eval` (gasta centavos) antes
   de usarlo en ventas. Mientras no se haga, otras cuentas verán estas menciones a costura en las instrucciones.
+- Hecho así:
+  - `REPLY_RULES`: «los libros de regalo» → «lo que se entrega al pagar (regalos, material o productos)»;
+    «Anto y Leo leen los mensajes» → «las personas del negocio leen los mensajes»; «"sí" a "¿Te lo
+    mando?"» → «"sí" a la pregunta del flujo». Los nombres del negocio quedan solo en su contexto (el de
+    costura ya dice «Somos Anto y Leo»).
+  - Intenciones: «un emprendimiento chileno que le entrega material o productos y le pide un pago o
+    aporte por transferencia»; el ejemplo de los moldes pasa a «¿el material viene en PDF?».
+  - «Situación» (`src/flows/situation.ts`, `describeSituation`): sin flujo cita la primera frase de
+    inicio de cada flujo del número (para costura queda igual: «no ha escrito "Quiero coser"»);
+    esperando respuesta cita la última línea del último texto que envió el flujo antes de la espera
+    (para costura: «¿Te lo mando? 👇»); «pagado», «más adelante» y «no le interesa» quedan en palabras
+    generales. Tests en `test/unit/situacion-ia.test.ts` (también revisa que las instrucciones fijas no
+    nombren a ningún negocio).
+  - Falta: correr `npm run ai:eval` con la API real antes de usarlo en el número de ventas. Los casos de
+    `eval/casos.json` no cambian: sus «situaciones» son las mismas que arma el motor para costura.
 
 ## Fuera de este plan
 - Tope de gasto mensual por cuenta (se puede agregar después con lo que ya guarda `ai_calls`).
