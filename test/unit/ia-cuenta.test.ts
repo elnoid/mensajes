@@ -18,13 +18,17 @@ import {
   aiConfigImported,
   aiStatusFor,
   getAiSettings,
+  AI_STAGES,
+  aiStageOn,
   listAiConnectionIds,
+  listAiStagesOff,
   markAiConfigImported,
+  setAiStage,
   setAiSettings,
   setConnectionAiEnabled,
   setPanelUserAiAllowed,
 } from '../../src/db/repos/ai-settings.js';
-import { archiveConnection, createConnection, setConnectionAi } from '../../src/db/repos/connections.js';
+import { archiveConnection, createConnection, setConnectionAiPrompt } from '../../src/db/repos/connections.js';
 import { createPanelUser, getPanelUser, setConnectionOwner } from '../../src/db/repos/panel-users.js';
 
 const T = new Date('2026-12-05T12:00:00Z');
@@ -136,15 +140,37 @@ describe('contextos de la IA', () => {
 });
 
 describe('encendido y límite de la IA', () => {
-  it('por defecto la cuenta la tiene apagada con límite 20', () => {
+  it('por defecto viene encendida: la cuenta, los números nuevos (límite 20) y todos los momentos', () => {
     const { db, ana } = base();
-    expect(getAiSettings(db, ana)).toEqual({ enabled: false, dailyLimit: 20, saved: false });
-    expect(aiStatusFor(db, 'a1')).toEqual({ active: false, owner: ana, reason: 'apagada' });
+    expect(getAiSettings(db, ana)).toEqual({ enabled: true, dailyLimit: 20, saved: false });
+    expect(aiStatusFor(db, 'a1')).toEqual({ active: true, owner: ana, dailyLimit: 20 });
+    expect(listAiConnectionIds(db, ana)).toEqual(['a1', 'a2']);
+    for (const stage of AI_STAGES) expect(aiStageOn(db, ana, 'costura', stage)).toBe(true);
+  });
+
+  it('la cuenta elige en qué momentos responde, por flujo (y aparte, sin flujo)', () => {
+    const { db, ana, bea } = base();
+    setAiStage(db, ana, 'costura', 'waiting_payment', false);
+    setAiStage(db, ana, 'costura', 'paid', false);
+    setAiStage(db, ana, null, 'sin_flujo', false);
+    expect(aiStageOn(db, ana, 'costura', 'waiting_payment')).toBe(false);
+    expect(aiStageOn(db, ana, 'costura', 'waiting_reply')).toBe(true);
+    expect(aiStageOn(db, ana, 'otro', 'waiting_payment')).toBe(true);
+    expect(aiStageOn(db, ana, null, 'sin_flujo')).toBe(false);
+    expect(aiStageOn(db, bea, 'costura', 'waiting_payment')).toBe(true);
+    expect(listAiStagesOff(db, ana, 'costura')).toEqual(['waiting_payment', 'paid']);
+    expect(listAiStagesOff(db, ana, null)).toEqual(['sin_flujo']);
+    setAiStage(db, ana, 'costura', 'paid', true);
+    setAiStage(db, ana, 'costura', 'paid', true);
+    expect(listAiStagesOff(db, ana, 'costura')).toEqual(['waiting_payment']);
+    expect(() => setAiStage(db, ana, null, 'paid', false)).toThrow(RangeError);
   });
 
   it('responde solo con la cuenta encendida, el número marcado y permiso de la administradora', () => {
     const { db, ana, bea } = base();
-    setAiSettings(db, ana, { enabled: true }, ana, T);
+    setConnectionAiEnabled(db, 'a1', false, T);
+    setConnectionAiEnabled(db, 'a2', false, T);
+    setAiSettings(db, bea, { enabled: false }, bea, T);
     expect(aiStatusFor(db, 'a1')).toMatchObject({ active: false, reason: 'no_marcado' });
     setConnectionAiEnabled(db, 'a1', true, T);
     expect(aiStatusFor(db, 'a1')).toEqual({ active: true, owner: ana, dailyLimit: 20 });
@@ -169,12 +195,9 @@ describe('encendido y límite de la IA', () => {
 
   it('los números sin dueña no necesitan permiso; los eliminados nunca responden', () => {
     const { db, ana } = base();
-    setAiSettings(db, null, { enabled: true }, null, T);
-    setConnectionAiEnabled(db, 'libre', true, T);
     expect(aiStatusFor(db, 'libre')).toEqual({ active: true, owner: null, dailyLimit: 20 });
 
-    setAiSettings(db, ana, { enabled: true }, ana, T);
-    setConnectionAiEnabled(db, 'a1', true, T);
+    setConnectionAiEnabled(db, 'a2', false, T);
     archiveConnection(db, 'a1', T);
     expect(aiStatusFor(db, 'a1')).toMatchObject({ active: false, reason: 'archivado' });
     expect(listAiConnectionIds(db, ana)).toEqual([]);
@@ -190,7 +213,7 @@ describe('encendido y límite de la IA', () => {
 
   it('anota que el "ia" de config.json ya se importó (sin tocar ai_enabled)', () => {
     const { db } = base();
-    setConnectionAi(db, 'a1', 'costura');
+    setConnectionAiPrompt(db, 'a1', 'costura');
     expect(aiConfigImported(db, 'a1')).toBe(false);
     markAiConfigImported(db, 'a1', T);
     expect(aiConfigImported(db, 'a1')).toBe(true);

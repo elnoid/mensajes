@@ -5,7 +5,8 @@ import type { FlowOwner } from './flows.js';
  * Encendido y límite de la IA de cada cuenta (`ai_settings`, una fila por cuenta; owner null = números
  * sin dueña). En qué números funciona lo dice `connections.ai_enabled`. La administradora decide si
  * cada cuenta puede usarla (`panel_users.ai_allowed`). La IA responde en un número solo si las tres
- * cosas están en sí.
+ * cosas están en sí. Por defecto viene encendida: la cuenta encendida, los números nuevos marcados y
+ * todos los momentos del flujo activos (`ai_stages_off` guarda solo los que la cuenta apaga).
  */
 export const DEFAULT_AI_DAILY_LIMIT = 20;
 export const MAX_AI_DAILY_LIMIT = 500;
@@ -14,7 +15,7 @@ export type AiSettings = {
   enabled: boolean;
   /** Respuestas máximas por clienta cada 24 h (en cada número). */
   dailyLimit: number;
-  /** false: la cuenta nunca guardó su configuración (valores por defecto). */
+  /** false: la cuenta nunca guardó su configuración (valores por defecto: encendida, límite 20). */
   saved: boolean;
 };
 
@@ -22,7 +23,7 @@ type AiSettingsRow = { enabled: number; daily_limit: number };
 
 export function getAiSettings(db: DB, owner: FlowOwner): AiSettings {
   const row = db.prepare('SELECT enabled, daily_limit FROM ai_settings WHERE owner_id IS ?').get(owner) as AiSettingsRow | undefined;
-  if (!row) return { enabled: false, dailyLimit: DEFAULT_AI_DAILY_LIMIT, saved: false };
+  if (!row) return { enabled: true, dailyLimit: DEFAULT_AI_DAILY_LIMIT, saved: false };
   return { enabled: row.enabled === 1, dailyLimit: row.daily_limit, saved: true };
 }
 
@@ -119,4 +120,43 @@ export function aiConfigImported(db: DB, connectionId: string): boolean {
 
 export function markAiConfigImported(db: DB, connectionId: string, at: Date): void {
   db.prepare('UPDATE connections SET ai_config_imported_at = ? WHERE id = ?').run(nowIso(at), connectionId);
+}
+
+/**
+ * Momentos de la conversación en que la IA puede responder preguntas libres. `sin_flujo`: la clienta
+ * no va en ningún flujo; el resto son los estados de su ejecución (la activa o, si terminó, la última).
+ * Mientras se envía la secuencia la respuesta espera a que termine, así que no es un momento aparte.
+ */
+export const AI_STAGES = ['sin_flujo', 'waiting_reply', 'waiting_payment', 'asking_when', 'paid', 'lost', 'completed', 'cancelled'] as const;
+export type AiStage = (typeof AI_STAGES)[number];
+/** Momentos que se eligen en cada flujo (sin_flujo se elige en la configuración general). */
+export const AI_FLOW_STAGES = AI_STAGES.filter((s): s is Exclude<AiStage, 'sin_flujo'> => s !== 'sin_flujo');
+
+export function isAiStage(value: string): value is AiStage {
+  return (AI_STAGES as readonly string[]).includes(value);
+}
+
+/** ¿Responde la IA en este momento? (flowName null = sin flujo). Por defecto, sí. */
+export function aiStageOn(db: DB, owner: FlowOwner, flowName: string | null, stage: AiStage): boolean {
+  return !db
+    .prepare('SELECT 1 FROM ai_stages_off WHERE owner_id IS ? AND flow_name IS ? AND stage = ?')
+    .get(owner, stage === 'sin_flujo' ? null : flowName, stage);
+}
+
+/** Momentos apagados de un flujo (o, con flowName null, si está apagado `sin_flujo`). */
+export function listAiStagesOff(db: DB, owner: FlowOwner, flowName: string | null): AiStage[] {
+  return (
+    db.prepare('SELECT stage FROM ai_stages_off WHERE owner_id IS ? AND flow_name IS ?').all(owner, flowName) as { stage: string }[]
+  )
+    .map((r) => r.stage)
+    .filter(isAiStage)
+    .sort((a, b) => AI_STAGES.indexOf(a) - AI_STAGES.indexOf(b));
+}
+
+/** Enciende o apaga la IA en un momento (de un flujo, o `sin_flujo` con flowName null). */
+export function setAiStage(db: DB, owner: FlowOwner, flowName: string | null, stage: AiStage, on: boolean): void {
+  const name = stage === 'sin_flujo' ? null : flowName;
+  if (stage !== 'sin_flujo' && !name) throw new RangeError(`el momento "${stage}" es de un flujo`);
+  db.prepare('DELETE FROM ai_stages_off WHERE owner_id IS ? AND flow_name IS ? AND stage = ?').run(owner, name, stage);
+  if (!on) db.prepare('INSERT INTO ai_stages_off (owner_id, flow_name, stage) VALUES (?, ?, ?)').run(owner, name, stage);
 }

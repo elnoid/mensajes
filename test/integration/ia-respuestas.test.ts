@@ -1,4 +1,13 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { replySystem } from '../../src/ai/claude-replies.js';
+import { renderText } from '../../src/flows/schema.js';
+import { getActiveAiContext, listAiContextVersions, savePanelAiContext } from '../../src/db/repos/ai-contexts.js';
+import { getAiSettings, setAiSettings, setAiStage, setConnectionAiEnabled } from '../../src/db/repos/ai-settings.js';
+import { listFlowEvents } from '../../src/db/repos/events.js';
+import { createPanelUser } from '../../src/db/repos/panel-users.js';
+import type { DB } from '../../src/db/database.js';
 import { FakeClaudeClient } from '../../src/ai/fakes.js';
 import { listAiCalls } from '../../src/db/repos/ai-calls.js';
 import { createConnection, getConnection } from '../../src/db/repos/connections.js';
@@ -16,6 +25,9 @@ const MIN = 60 * S;
 const RESPUESTA = { respond: true, reply: '¡Hola! Escríbenos "Quiero coser" y te mandamos todo 🧵', needsHuman: false, humanReason: null };
 
 const cleanups: (() => void)[] = [];
+
+/** Cuenta del panel que guarda un contexto (para created_by). */
+const usuaria = (db: DB) => createPanelUser(db, { username: 'ana', name: 'Ana', passwordHash: 'x', status: 'active', at: new Date() }).id;
 afterEach(() => cleanups.splice(0).forEach((c) => c()));
 
 async function iniciar(
@@ -47,6 +59,7 @@ describe('respuestas de la IA', () => {
   it('responde a alguien sin flujo, con el prompt de la conexión y la conversación', async () => {
     const t = await iniciar();
     expect(getConnection(t.db, 'ventas')).toMatchObject({ ai_enabled: 1, ai_prompt: 'costura' });
+    expect(getActiveAiContext(t.db, null, null)).toMatchObject({ flow_name: null, version: 1, source: 'archivo' });
     t.ai.replies.next.push(RESPUESTA);
     await t.clienta('hola, ¿de qué se trata?');
     await t.advance(7 * S);
@@ -167,16 +180,26 @@ describe('respuestas de la IA', () => {
     expect(listJobs(t.db, 'ventas').find((j) => j.kind === 'ai_reply')?.status).toBe('discarded');
   });
 
-  it('sin "ia" en config.json no responde nada', async () => {
+  it('sin "ia" en config.json la IA viene encendida, pero sin contexto no responde', async () => {
     const t = await iniciar({ ia: null });
+    t.ai.intents.rules['ya pagué'] = 'ya_pague';
     await t.clienta('hola');
     await t.advance(MIN);
     expect(t.ai.replies.calls).toHaveLength(0);
-    expect(getConnection(t.db, 'ventas')).toMatchObject({ ai_enabled: 0 });
+    expect(getConnection(t.db, 'ventas')).toMatchObject({ ai_enabled: 1 });
+    expect(listFlowEvents(t.db, 'ventas').map((e) => e.event)).toContain('ai_reply_no_context');
+
+    // Con un contexto general guardado (desde el panel), responde con ese texto.
+    savePanelAiContext(t.db, null, null, 'Vendemos velas. Cuenta: {{banco}}', usuaria(t.db));
+    t.ai.replies.next.push(RESPUESTA);
+    await t.clienta('¿qué venden?');
+    await t.advance(MIN);
+    expect(t.ai.replies.calls[0]!.prompt).toBe(`Vendemos velas. Cuenta: ${BANCO_PRUEBA}`);
   });
 
-  it('aislamiento: la IA de una conexión no responde en otra', async () => {
+  it('aislamiento: la IA apagada en un número no responde ahí', async () => {
     const t = await iniciar({ conexiones: [{ id: 'ventas', ia: true }, { id: 'otra', ia: false }] });
+    setConnectionAiEnabled(t.db, 'otra', false, t.clock.now());
     t.ai.replies.next.push(RESPUESTA);
     await t.clienta('hola', CLIENTA2, 'otra');
     await t.clienta('hola', CLIENTA2, 'ventas');
@@ -184,6 +207,84 @@ describe('respuestas de la IA', () => {
     expect(t.ai.replies.calls.map((c) => c.connectionId)).toEqual(['ventas']);
     expect(t.adapter('otra').sent).toHaveLength(0);
     expect(t.aClienta(CLIENTA2, 'ventas')).toHaveLength(1);
+  });
+
+  it('importa el "ia" de config.json una sola vez: después manda lo guardado en la base', async () => {
+    const t = await iniciar({ ia: { limite_diario: 7 } });
+    const general = getActiveAiContext(t.db, null, null)!;
+    expect(general).toMatchObject({ version: 1, source: 'archivo', flow_name: null });
+    expect(general.text).toBe(readFileSync(path.resolve('prompts', 'costura.md'), 'utf8').replace(/\r\n?/g, '\n').trimEnd());
+    expect(getAiSettings(t.db, null)).toEqual({ enabled: true, dailyLimit: 7, saved: true });
+
+    // Se apaga en la base (como hará el panel) y se reinicia el número: sigue apagada.
+    setConnectionAiEnabled(t.db, 'ventas', false, t.clock.now());
+    await t.manager.stop('ventas');
+    await t.manager.start('ventas');
+    expect(getConnection(t.db, 'ventas')).toMatchObject({ ai_enabled: 0 });
+    expect(listAiContextVersions(t.db, null, null)).toHaveLength(1);
+    await t.clienta('hola');
+    await t.advance(MIN);
+    expect(t.ai.replies.calls).toHaveLength(0);
+  });
+
+  it('usa el contexto del flujo en que va la clienta; sin flujo, el general', async () => {
+    const t = await iniciar();
+    savePanelAiContext(t.db, null, 'costura', 'Contexto propio de costura', usuaria(t.db));
+    await t.clienta('hola');
+    await t.advance(MIN);
+    expect(t.ai.replies.calls.at(-1)!.prompt).toContain('18 Proyectos de Costura para tu Hogar'); // general
+    await t.clienta('Quiero coser');
+    await t.advance(20 * S);
+    await t.clienta('sí');
+    await t.advance(2 * MIN);
+    expect(t.ai.replies.calls.at(-1)!.prompt).toBe('Contexto propio de costura');
+    const ev = listFlowEvents(t.db, 'ventas').filter((e) => e.event === 'ai_reply').at(-1)!;
+    expect(JSON.parse(ev.detail_json!)).toMatchObject({ contexto: { de: 'flujo', flujo: 'costura', version: 1 } });
+  });
+
+  it('no responde en los momentos que la cuenta apagó', async () => {
+    const t = await iniciar();
+    setAiStage(t.db, null, null, 'sin_flujo', false);
+    setAiStage(t.db, null, 'costura', 'waiting_payment', false);
+    t.ai.intents.rules['ya pagué'] = 'ya_pague';
+    await t.clienta('hola');
+    await t.advance(MIN);
+    expect(t.ai.replies.calls).toHaveLength(0);
+    await t.clienta('Quiero coser');
+    await t.advance(20 * S);
+    await t.clienta('sí'); // se revisa al terminar la secuencia: ya está esperando el aporte (apagado)
+    await t.advance(2 * MIN);
+    await t.clienta('me encantó');
+    await t.advance(MIN);
+    expect(t.ai.replies.calls).toHaveLength(0);
+    expect(listFlowEvents(t.db, 'ventas').filter((e) => e.event === 'ai_reply_stage_off').map((e) => JSON.parse(e.detail_json!))).toEqual([
+      { flujo: null, momento: 'sin_flujo' },
+      { flujo: 'costura', momento: 'waiting_payment' },
+      { flujo: 'costura', momento: 'waiting_payment' },
+    ]);
+    setAiStage(t.db, null, 'costura', 'waiting_payment', true);
+    await t.clienta('¿los moldes vienen en tamaño real?');
+    await t.advance(MIN);
+    expect(t.ai.replies.calls).toHaveLength(1);
+    // Las intenciones y comprobantes siguen con IA: "ya pagué" lo maneja el flujo.
+    await t.clienta('ya pagué');
+    await t.advance(20 * S);
+    expect(listContactTags(t.db, 'ventas', t.contacto().id)).toContain('dice que pagó');
+  });
+
+  it('con la IA apagada en la cuenta usa el respaldo sin IA (comprobantes dudosos)', async () => {
+    const t = await iniciar();
+    setAiSettings(t.db, null, { enabled: false }, null, t.clock.now());
+    t.ai.receipts.next.push({ status: 'valid', amount: 10000 });
+    await t.clienta('Quiero coser');
+    await t.advance(20 * S);
+    await t.clienta('sí');
+    await t.advance(2 * MIN);
+    await t.a.simulateMessage({ contact: CLIENTA, type: 'image', mimetype: 'image/jpeg', media: Buffer.from('jpg') });
+    await t.advance(MIN);
+    expect(t.ai.receipts.calls).toHaveLength(0);
+    expect(t.ai.replies.calls).toHaveLength(0);
+    expect(listContactTags(t.db, 'ventas', t.contacto().id)).toContain('revisar');
   });
 });
 
@@ -220,6 +321,11 @@ describe('con el cliente de Claude simulado', () => {
     const calls = listAiCalls(t.db, 'ventas');
     expect(calls.map((c) => c.kind)).toEqual(['reply', 'intent', 'reply', 'intent', 'receipt']); // el primero: el "sí"
     expect(calls.every((c) => c.outcome === 'ok' && c.contactId === t.contacto().id && c.costUsd > 0)).toBe(true);
+
+    // Costura recibe exactamente las mismas instrucciones que antes de pasar el prompt a la base.
+    const costura = readFileSync(path.resolve('prompts', 'costura.md'), 'utf8').replace(/\r\n?/g, '\n').trimEnd();
+    const reply = claude.requests.find((r) => r.kind === 'reply')!;
+    expect(reply.system).toBe(replySystem(renderText(costura, { banco: BANCO_PRUEBA })));
   });
 
   it('límite diario de respuestas: avisa una sola vez', async () => {

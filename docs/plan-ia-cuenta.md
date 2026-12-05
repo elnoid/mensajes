@@ -47,9 +47,18 @@ flujo, la IA usa el contexto de ese flujo; si no va en ninguno, usa el contexto 
   no tiene, el de su última ejecución (igual que hoy la «situación»). Si ese flujo tiene contexto
   propio activo, ese; si no, el general. Si no hay ninguno, **la IA no responde** (no gasta) y el panel
   avisa «Falta el contexto general».
-- **Encendido**: interruptor de la cuenta + casillas «Dónde funciona la IA» con sus números (como en los
-  flujos). Encendida en un número = Claude para intenciones, fechas, comprobantes y respuestas, igual
-  que hoy con `"ia"`. Se aplica al momento, sin reiniciar el bot.
+- **Encendido** (cambio pedido por la dueña el 2026-12-05: **viene activa por defecto** y la cuenta
+  decide si la usa y en qué momentos): interruptor de la cuenta (encendido si nunca lo tocó) + casillas
+  «Dónde funciona la IA» con sus números (los números nuevos vienen marcados). Encendida en un número =
+  Claude para intenciones, fechas, comprobantes y respuestas, igual que hoy con `"ia"`. Se aplica al
+  momento, sin reiniciar el bot. Los números que ya existían conservan lo que tenían (con `"ia"` en su
+  `config.json`, encendida; sin él, apagada hasta marcarla en el panel).
+- **Momentos en que responde** (por flujo, todos activos por defecto): «Esperando su respuesta»,
+  «Esperando aporte», «Preguntando cuándo paga», «Pagado», «No le interesa», «Terminado» y «Cerrado»;
+  aparte, para la cuenta, «Sin flujo» (clienta que no va en ningún flujo). Mientras se envía la
+  secuencia la respuesta espera a que termine, y se revisa el momento en que queda la clienta.
+  Apagar un momento solo apaga las respuestas libres: intenciones y comprobantes siguen con IA para que
+  el flujo funcione.
 - **Límite**: «Respuestas máximas por clienta cada 24 h», uno por cuenta (1 a 500, por defecto 20),
   con el mismo funcionamiento de hoy (cuenta por número y clienta).
 - **Administradora**: en «Cuentas» decide si cada cuenta *puede* usar la IA (es su clave y su dinero) y
@@ -74,24 +83,29 @@ flujo, la IA usa el contexto de ese flujo; si no va en ninguno, usa el contexto 
   sigue funcionando igual hasta el paso 2.
 - Actualizar en `CLAUDE.md` la excepción a `connection_id` (los contextos son de la cuenta, como los flujos).
 
-### Paso 2 — Importar lo de hoy y que el motor lea la base
+### Paso 2 — Importar lo de hoy y que el motor lea la base ✅ (2026-12-05)
 - Al arrancar, si un número tiene `"ia"` en `config.json` y aún no se importó:
   - el texto de `prompts/<prompt>.md` entra **tal cual** como *contexto general* de la dueña del número
     (versión 1, `source = archivo`). Así todo se comporta igual que hoy: costura sigue usando
     exactamente ese texto, porque el flujo `costura` no tiene contexto propio y cae al general.
   - se enciende la IA en ese número y `limite_diario` pasa a ser el límite de la cuenta (si la cuenta no
     tenía uno), y se anota la marca de importado.
-- Test: el texto guardado es idéntico byte a byte a `prompts/costura.md`, y la respuesta de costura
-  recibe el mismo `system` que antes (comparando con `FakeClaudeClient`).
+- Test: el texto guardado es el mismo que la IA recibía antes (el de `prompts/costura.md`, que ya se
+  leía sin saltos de línea de Windows ni líneas vacías al final), y la respuesta de costura recibe
+  exactamente el mismo `system` que antes (comparando con `FakeClaudeClient`).
 - Si `prompts/costura.md` cambia en git, entra como versión nueva del general y se avisa en el registro
   (igual que `flows/*.json`). Si se edita en el panel, manda el panel hasta que el archivo cambie.
 - Después de importar, el `"ia"` de `config.json` ya no manda: se maneja en el panel. Si sigue escrito
   no molesta (el registro dice «ia en config.json ya se importó; se maneja en el panel»).
-  `conexion:preparar --ia` pasa a solo encender la IA en la base.
+  `conexion:preparar --ia` sigue escribiendo `"ia"` (sirve para importar el prompt la primera vez).
 - Motor (`src/flows/engine.ts`): en cada mensaje lee de la base si la IA está encendida en el número
   (cuenta encendida + número marcado + cuenta con permiso) y elige Claude o el respaldo sin IA; al
   responder elige el contexto (flujo → general), rellena `{{banco}}` con el banco de la cuenta y anota en
-  el evento `ai_reply` qué contexto y versión usó.
+  el evento `ai_reply` qué contexto y versión usó. Si el momento está apagado no responde (evento
+  `ai_reply_stage_off`); si no hay contexto, tampoco (evento `ai_reply_no_context`).
+- Migración 9: `ai_stages_off (owner_id, flow_name, stage)`, solo los momentos apagados (sin filas = todos
+  activos). Repositorio en `src/db/repos/ai-settings.ts` (`aiStageOn`, `setAiStage`, `listAiStagesOff`).
+- Por defecto: `getAiSettings` sin fila = encendida; `createConnection`/`createOwnedConnection` marcan la IA.
 - `src/index.ts`: ya no deja de arrancar por falta de clave; la IA queda apagada en todos los números
   con un aviso claro en el registro y en el panel («Falta ANTHROPIC_API_KEY en .env»).
 - `npm run simular` y `npm run ai:eval` siguen leyendo `prompts/costura.md`.
@@ -106,15 +120,19 @@ flujo, la IA usa el contexto de ese flujo; si no va en ninguno, usa el contexto 
   «Revisar» muestra la diferencia con la versión activa y avisos (p. ej. dejó de usar `{{banco}}`, o
   `banco.txt` dice «COMPLETAR»); «Guardar» crea versión nueva. Lista de versiones con «Activar» y «Descargar .md».
 - Lista de los flujos de la cuenta con «Usa su propio contexto» / «Usa el general» y enlace al editor.
+- Casilla «Responder a clientas que no van en ningún flujo» (momento «Sin flujo»).
 - Encender, apagar, cambiar límite y guardar contexto quedan en la auditoría del panel. Todo POST con `_csrf`.
 
 ### Paso 4 — Contexto del flujo en el editor de flujos
 - Nueva sección «Contexto para la IA» en el editor (bajo «Dónde funciona»): opción «Usar el contexto
   general de la cuenta» (por defecto) o «Escribir uno para este flujo», con el mismo cuadro, revisión,
   versiones y avisos del paso 3. No crea versión nueva del flujo (se versiona aparte).
+- En la misma sección, casillas «La IA responde cuando la clienta está…» con los momentos del flujo
+  (todas marcadas por defecto).
 - Si la IA está apagada en los números del flujo, la sección lo dice con enlace a la página «IA».
 - Al pasar un número a otra cuenta (`transferNumber`), los contextos acompañan a los flujos que se mueven
-  o copian, y la cuenta nueva recibe copia del contexto general si no tiene uno (como el banco).
+  o copian (con sus momentos apagados), y la cuenta nueva recibe copia del contexto general si no tiene
+  uno (como el banco).
 
 ### Paso 5 — Administradora
 - «Cuentas»: casilla «Puede usar IA» por cuenta y gasto de IA de los últimos 30 días.

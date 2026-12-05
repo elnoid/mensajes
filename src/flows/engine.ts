@@ -4,7 +4,18 @@ import type { AiServices, ChatLine, Intent } from '../ai/types.js';
 import { localDayAt } from '../core/time.js';
 import { SHORT_PAUSE_MS, scaleDelay } from '../core/time-scale.js';
 import { getChatState, isPaused } from '../db/repos/chat-state.js';
-import { getConnection, setConnectionAi, setQuietHours } from '../db/repos/connections.js';
+import { getConnection, setConnectionAiPrompt, setQuietHours } from '../db/repos/connections.js';
+import { effectiveAiContext, syncAiContextFromFile } from '../db/repos/ai-contexts.js';
+import {
+  type AiStage,
+  aiConfigImported,
+  aiStageOn,
+  aiStatusFor,
+  getAiSettings,
+  markAiConfigImported,
+  setAiSettings,
+  setConnectionAiEnabled,
+} from '../db/repos/ai-settings.js';
 import { type ContactRow, getContact, toRef } from '../db/repos/contacts.js';
 import { lastEventSince, logFlowEvent } from '../db/repos/events.js';
 import { countAiCalls } from '../db/repos/ai-calls.js';
@@ -57,7 +68,10 @@ import { type FlowDefinition, type IntentActionDef, isWaitStep, renderText, type
 export type EngineOptions = {
   rt: ConnectionRuntime;
   setup: ConnectionSetup;
-  ai: AiServices;
+  /** Servicios con IA (Claude). null: no hay clave de la API y la IA queda apagada en todos los números. */
+  ai: AiServices | null;
+  /** Servicios sin IA (palabras clave, comprobantes dudosos, sin respuestas libres). */
+  basicAi: AiServices;
   /** Azar inyectable (0..1) para las pausas humanizadas. */
   random?: () => number;
   /**
@@ -136,7 +150,8 @@ export class FlowEngine {
     const { db, connectionId } = this.rt;
     const { setup } = this.opts;
     if (setup.quiet !== undefined) setQuietHours(db, connectionId, setup.quiet?.start ?? null, setup.quiet?.end ?? null);
-    if (setup.configured) setConnectionAi(db, connectionId, setup.ai?.promptName ?? null);
+    if (setup.configured) setConnectionAiPrompt(db, connectionId, setup.ai?.promptName ?? null);
+    this.importConfigAi();
     // Flujos de archivo que lista config.json: se importan a la cuenta dueña del número y quedan marcados en él.
     const owner = flowOwnerOf(db, connectionId);
     for (const f of setup.flows) {
@@ -154,6 +169,38 @@ export class FlowEngine {
    * Vuelve a leer qué flujos corren en este número: los de su dueña marcados para él, cada uno en su
    * versión activa (tras editar, cambiar de versión o cambiar "Dónde funciona" en el panel).
    */
+  /**
+   * Compatibilidad con el "ia" de config.json. La primera vez: el texto de prompts/<nombre>.md pasa a
+   * ser el contexto general de la cuenta (tal cual), la IA queda encendida en el número y el límite
+   * pasa a la cuenta si no tenía uno. Después solo se revisa si el archivo cambió (versión nueva, como
+   * flows/*.json); encender, apagar y el límite se manejan en el panel.
+   */
+  private importConfigAi(): void {
+    const { db, connectionId, log } = this.rt;
+    const ai = this.opts.setup.ai;
+    if (!ai) return;
+    const owner = flowOwnerOf(db, connectionId);
+    const now = this.rt.now();
+    db.transaction(() => {
+      const { row, replacedPanel } = syncAiContextFromFile(db, owner, null, ai.template);
+      if (replacedPanel) log.warn({ prompt: ai.promptName, version: row.version }, 'prompts/<nombre>.md cambió: reemplaza el contexto editado en el panel');
+      if (aiConfigImported(db, connectionId)) {
+        log.info('"ia" de config.json ya se importó: la IA se maneja en el panel');
+        return;
+      }
+      setConnectionAiEnabled(db, connectionId, true, now);
+      const settings = getAiSettings(db, owner);
+      if (!settings.saved) setAiSettings(db, owner, { enabled: true, dailyLimit: ai.dailyLimit }, null, now);
+      markAiConfigImported(db, connectionId, now);
+      log.info({ prompt: ai.promptName }, '"ia" de config.json importado: contexto general de la cuenta y IA encendida en el número');
+    })();
+  }
+
+  /** Servicios para este momento: con IA si el número la tiene encendida (y hay clave), si no, sin IA. */
+  private services(): AiServices {
+    return this.opts.ai && aiStatusFor(this.rt.db, this.rt.connectionId).active ? this.opts.ai : this.opts.basicAi;
+  }
+
   reloadFlows(): void {
     this.activeFlows = activeFlowsForConnection(this.rt.db, this.rt.connectionId);
   }
@@ -166,7 +213,7 @@ export class FlowEngine {
 
   async onMessage(contact: ContactRow, msg: IncomingMessage): Promise<MessageOutcome> {
     const outcome = await this.route(contact, msg);
-    if (this.opts.setup.ai && REPLYABLE.has(outcome)) this.scheduleAiReply(contact);
+    if (REPLYABLE.has(outcome) && this.opts.ai && aiStatusFor(this.rt.db, this.rt.connectionId).active) this.scheduleAiReply(contact);
     return outcome;
   }
 
@@ -187,7 +234,7 @@ export class FlowEngine {
       case 'asking_when': {
         if (isReceiptCandidate(msg)) return this.handleReceipt(run, def, contact, msg);
         if (!msg.text) return 'stored';
-        const intent = await this.opts.ai.intents.classify({
+        const intent = await this.services().intents.classify({
           connectionId: this.rt.connectionId,
           contactId: contact.id,
           text: msg.text,
@@ -285,7 +332,7 @@ export class FlowEngine {
     const now = this.rt.now();
     const quiet = this.quietHours();
     const timeZone = quiet?.timeZone ?? this.timeZone();
-    const parsed = await this.opts.ai.when.parse({
+    const parsed = await this.services().when.parse({
       connectionId,
       contactId: contact.id,
       text,
@@ -344,7 +391,7 @@ export class FlowEngine {
     if (!def.receipt) return 'stored';
     const { db, connectionId } = this.rt;
     const media = await this.saveIncomingMedia(contact, msg);
-    let verdict = await this.opts.ai.receipts.read({
+    let verdict = await this.services().receipts.read({
       connectionId,
       contactId: contact.id,
       messageId: msg.id,
@@ -603,9 +650,11 @@ export class FlowEngine {
   private async runAiReply(job: JobRow): Promise<void> {
     const { db, connectionId } = this.rt;
     const now = this.rt.now();
-    const ai = this.opts.setup.ai;
+    const services = this.opts.ai;
+    const status = aiStatusFor(db, connectionId);
     const contact = getContact(db, connectionId, job.contact_id);
-    if (!ai || !contact) {
+    // La IA se apagó (en la cuenta o en el número) entre el mensaje y la respuesta.
+    if (!services || !status.active || !contact) {
       finishJob(db, connectionId, job.id, 'cancelled', now);
       return;
     }
@@ -628,25 +677,48 @@ export class FlowEngine {
       return;
     }
 
+    // Flujo y momento en que va la clienta (la ejecución activa o, si terminó, la última).
+    const flowRun = run ?? lastRun(db, connectionId, contact.id);
+    const flowName = flowRun ? (getFlowById(db, flowRun.flow_id)?.name ?? null) : null;
+    const stage: AiStage = flowRun ? (flowRun.status as AiStage) : 'sin_flujo';
+    if (!aiStageOn(db, status.owner, flowName, stage)) {
+      finishJob(db, connectionId, job.id, 'cancelled', now);
+      this.contactEvent(contact.id, run?.id ?? null, 'ai_reply_stage_off', { flujo: flowName, momento: stage });
+      return;
+    }
+    // Contexto: el del flujo si tiene uno propio; si no, el general de la cuenta.
+    const context = effectiveAiContext(db, status.owner, flowName);
+    let prompt: string | null = null;
+    try {
+      prompt = context ? renderText(context.row.text, this.opts.setup.variables) : null;
+    } catch (err) {
+      this.rt.log.warn({ err: (err as Error).message }, 'el contexto de la IA usa una variable que falta');
+    }
+    if (!context || prompt === null) {
+      finishJob(db, connectionId, job.id, 'cancelled', now);
+      this.contactEvent(contact.id, run?.id ?? null, 'ai_reply_no_context', { flujo: flowName });
+      return;
+    }
+
     const since = new Date(now.getTime() - 24 * 3600_000);
-    if (countAiCalls(db, connectionId, contact.id, 'reply', since) >= ai.dailyLimit) {
+    if (countAiCalls(db, connectionId, contact.id, 'reply', since) >= status.dailyLimit) {
       finishJob(db, connectionId, job.id, 'cancelled', now);
       if (!lastEventSince(db, connectionId, 'ai_limit_reached', since, contact.id)) {
         this.contactEvent(contact.id, run?.id ?? null, 'ai_limit_reached');
         await this.notifySelf(
-          `🔇 ${describeContact(contact)} superó ${ai.dailyLimit} respuestas automáticas en 24 h. La IA no le responde hasta mañana; revisa el chat.`,
+          `🔇 ${describeContact(contact)} superó ${status.dailyLimit} respuestas automáticas en 24 h. La IA no le responde hasta mañana; revisa el chat.`,
         );
       }
       return;
     }
 
     const history = this.history(contact, HISTORY_LINES);
-    const result = await this.opts.ai.replies.write({
+    const result = await services.replies.write({
       connectionId,
       contactId: contact.id,
-      prompt: ai.prompt,
+      prompt,
       contactName: contact.name,
-      situation: this.situation(contact, run ?? lastRun(db, connectionId, contact.id)),
+      situation: this.situation(contact, flowRun),
       history,
       now,
       timeZone: this.timeZone(),
@@ -668,7 +740,11 @@ export class FlowEngine {
       await sendToContact(this.rt, contact, result.reply, 'ai');
     }
     finishJob(db, connectionId, job.id, 'done', this.rt.now());
-    this.contactEvent(contact.id, run?.id ?? null, 'ai_reply', { respond: result.respond, needsHuman: result.needsHuman });
+    this.contactEvent(contact.id, run?.id ?? null, 'ai_reply', {
+      respond: result.respond,
+      needsHuman: result.needsHuman,
+      contexto: { de: context.from, flujo: context.row.flow_name, version: context.row.version },
+    });
     if (result.needsHuman) {
       const last = [...history].reverse().find((l) => l.from === 'clienta');
       const lines = [`🙋 ${describeContact(contact)} necesita respuesta tuya.`];

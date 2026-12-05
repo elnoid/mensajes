@@ -23,7 +23,8 @@ export type ConnectionRow = {
 };
 
 export function createConnection(db: DB, id: string, name: string): ConnectionRow {
-  db.prepare('INSERT INTO connections (id, name) VALUES (?, ?)').run(id, name);
+  // La IA viene marcada en los números nuevos (la cuenta decide si la usa).
+  db.prepare('INSERT INTO connections (id, name, ai_enabled) VALUES (?, ?, 1)').run(id, name);
   return getConnection(db, id)!;
 }
 
@@ -80,14 +81,12 @@ export function setQuietHours(db: DB, id: string, start: string | null, end: str
   );
 }
 
-/** Registra si la conexión usa IA y con qué prompt (el texto vive en prompts/<nombre>.md). */
-export function setConnectionAi(db: DB, id: string, promptName: string | null): void {
-  db.prepare('UPDATE connections SET ai_enabled = ?, ai_prompt = ?, updated_at = ? WHERE id = ?').run(
-    promptName ? 1 : 0,
-    promptName,
-    nowIso(),
-    id,
-  );
+/**
+ * Anota qué prompts/<nombre>.md pide el config.json del número (solo informativo: si la IA funciona
+ * en el número lo dice ai_enabled, que se maneja en el panel).
+ */
+export function setConnectionAiPrompt(db: DB, id: string, promptName: string | null): void {
+  db.prepare('UPDATE connections SET ai_prompt = ?, updated_at = ? WHERE id = ?').run(promptName, nowIso(), id);
 }
 
 export function listConnections(db: DB): ConnectionRow[] {
@@ -125,7 +124,7 @@ export function connectionIdFromName(db: DB, name: string): string {
 
 /** Crea un número con su dueña. */
 export function createOwnedConnection(db: DB, id: string, name: string, ownerId: number): ConnectionRow {
-  db.prepare('INSERT INTO connections (id, name, owner_id) VALUES (?, ?, ?)').run(id, name, ownerId);
+  db.prepare('INSERT INTO connections (id, name, owner_id, ai_enabled) VALUES (?, ?, ?, 1)').run(id, name, ownerId);
   return getConnection(db, id)!;
 }
 

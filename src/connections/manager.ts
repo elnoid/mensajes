@@ -26,9 +26,13 @@ export type ManagerOptions = {
   factory: AdapterFactory;
   /** Flujos y configuración local validados de cada conexión. Sin esto, ninguna corre flujos. */
   setup?: (connectionId: string) => ConnectionSetup;
+  /**
+   * Servicios con IA (Claude; falsos en tests). Se usan en los números donde la IA está encendida
+   * (ver aiStatusFor). Sin esto (no hay clave de la API) la IA queda apagada en todos.
+   */
   ai?: AiServices;
-  /** IA por conexión (p. ej. Claude solo donde config.json tiene "ia"). Si no, se usa `ai`. */
-  aiFor?: (connectionId: string, setup: ConnectionSetup) => AiServices;
+  /** Servicios sin IA (por defecto, defaultAi()). */
+  basicAi?: AiServices;
   clock?: Clock;
   /** Azar para las pausas humanizadas (inyectable en tests). */
   random?: () => number;
@@ -63,11 +67,11 @@ export function defaultAi(): AiServices {
 export class ConnectionManager {
   private readonly running = new Map<string, Running>();
   private readonly clock: Clock;
-  private readonly ai: AiServices;
+  private readonly basicAi: AiServices;
 
   constructor(private readonly opts: ManagerOptions) {
     this.clock = opts.clock ?? systemClock;
-    this.ai = opts.ai ?? defaultAi();
+    this.basicAi = opts.basicAi ?? defaultAi();
   }
 
   runtime(connectionId: string): ConnectionRuntime | undefined {
@@ -108,7 +112,8 @@ export class ConnectionManager {
     const engine = new FlowEngine({
       rt,
       setup,
-      ai: this.opts.aiFor?.(connectionId, setup) ?? this.ai,
+      ai: this.opts.ai ?? null,
+      basicAi: this.basicAi,
       timeScale,
       ...(this.opts.random ? { random: this.opts.random } : {}),
       canRun: () => this.running.get(connectionId)?.status === 'open',

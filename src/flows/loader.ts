@@ -35,13 +35,16 @@ const LocalConfigSchema = z.strictObject({
     .optional(),
 });
 
-/** IA activa en una conexión. */
+/**
+ * "ia" del config.json del número (formato anterior al panel). Al arrancar se importa a la base: el
+ * texto de prompts/<nombre>.md pasa a ser el contexto general de la cuenta y la IA queda encendida en
+ * el número. Desde ahí se maneja en el panel (ver FlowEngine.importConfigAi).
+ */
 export type ConnectionAi = {
   promptName: string;
-  prompt: string;
+  /** Texto de prompts/<nombre>.md tal cual (con sus {{variables}} sin reemplazar). */
+  template: string;
   dailyLimit: number;
-  /** Prompt sin reemplazar las variables, para volver a armarlo si cambia una (p. ej. el banco desde el panel). */
-  template?: string;
 };
 
 export type LoadedFlow = {
@@ -66,7 +69,7 @@ export type ConnectionSetup = {
   receivedDir: string;
   /** Hay config.json para esta conexión. */
   configured: boolean;
-  /** null: la conexión no usa IA (intenciones por palabras clave y sin respuestas). */
+  /** "ia" de config.json (para importarlo); null si no lo tiene. Si la IA funciona lo dice la base. */
   ai: ConnectionAi | null;
 };
 
@@ -228,16 +231,9 @@ export function saveVariable(setups: (ConnectionSetup | undefined)[], dir: strin
   for (const setup of setups) if (setup) applyVariable(setup, name, value);
 }
 
-/** Aplica en memoria una variable recién guardada (mensajes, comprobantes y prompt de la IA). */
+/** Aplica en memoria una variable recién guardada (mensajes, comprobantes y contexto de la IA). */
 function applyVariable(setup: ConnectionSetup, name: string, value: string): void {
   setup.variables[name] = value;
-  if (setup.ai?.template) {
-    try {
-      setup.ai.prompt = renderText(setup.ai.template, setup.variables);
-    } catch {
-      // Falta otra variable del prompt: se queda el anterior.
-    }
-  }
 }
 
 /** Valor actual de una variable de la cuenta (su archivo). */
@@ -293,7 +289,7 @@ export function loadConnectionSetup(paths: LoaderPaths, connectionId: string, ow
         .filter((v) => !variables[v] || variables[v]!.includes(PLACEHOLDER));
       for (const v of new Set(missing)) problems.push(`el prompt usa {{${v}}}: completa ${path.join(varsDir, `${v}.txt`)}`);
       if (missing.length === 0) {
-        ai = { promptName: config.ia.prompt, prompt: renderText(raw, variables), dailyLimit: config.ia.limite_diario, template: raw };
+        ai = { promptName: config.ia.prompt, template: raw, dailyLimit: config.ia.limite_diario };
       }
     }
   }

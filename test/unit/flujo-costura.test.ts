@@ -156,13 +156,15 @@ describe('cargador de configuración local', () => {
     expect(() => loadConnectionSetup(paths(d.dataDir), 'prueba')).toThrow(/COMPLETAR/);
   });
 
-  it('con "ia" carga el prompt con {{banco}} resuelto; sin el archivo de prompt no arranca', () => {
+  it('con "ia" carga el texto del prompt tal cual (para importarlo); sin el archivo de prompt no arranca', () => {
     const d = makeDataDir(['prueba'], { ia: { limite_diario: 30 } });
     dirs.push(d.cleanup);
     const setup = loadConnectionSetup(paths(d.dataDir), 'prueba');
     expect(setup.ai).toMatchObject({ promptName: 'costura', dailyLimit: 30 });
-    expect(setup.ai!.prompt).toContain(BANCO_PRUEBA);
-    expect(setup.ai!.prompt).not.toContain('{{');
+    // El mismo texto que la IA recibía antes: sin BOM, saltos de línea de Windows ni líneas vacías al final.
+    const file = readFileSync(path.resolve('prompts', 'costura.md'), 'utf8');
+    expect(setup.ai!.template).toBe(file.replace(/\r\n?/g, '\n').trimEnd());
+    expect(setup.ai!.template).toContain('{{banco}}');
 
     const e = makeDataDir(['prueba'], { ia: { prompt: 'no-existe' } });
     dirs.push(e.cleanup);

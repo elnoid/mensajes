@@ -374,4 +374,14 @@ export const migrations: string[] = [
   ALTER TABLE connections ADD COLUMN ai_config_imported_at TEXT;
   ALTER TABLE panel_users ADD COLUMN ai_allowed INTEGER NOT NULL DEFAULT 1;
   `,
+  // 9: en qué momentos del flujo responde la IA. Por defecto responde en todos: cada fila es un momento
+  // apagado por la cuenta (flow_name null + stage 'sin_flujo' = clientas que no van en ningún flujo).
+  `
+  CREATE TABLE ai_stages_off (
+    owner_id  INTEGER REFERENCES panel_users(id),
+    flow_name TEXT,
+    stage     TEXT NOT NULL
+  );
+  CREATE UNIQUE INDEX ai_stages_off_unique ON ai_stages_off(COALESCE(owner_id, 0), COALESCE(flow_name, ''), stage);
+  `,
 ];

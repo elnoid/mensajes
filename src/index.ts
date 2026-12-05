@@ -56,19 +56,14 @@ async function main(): Promise<void> {
     log.warn('⚠️  DEV_COMPROBANTE=valido: toda imagen cuenta como comprobante válido (solo pruebas)');
   }
 
-  // Sin IA (conexiones sin "ia" en config.json): palabras clave y comprobantes siempre dudosos.
+  // Sin IA (números con la IA apagada, o sin clave): palabras clave y comprobantes siempre dudosos.
   const simpleAi = defaultAi();
   simpleAi.receipts = new FixedReceiptReader(config.devReceipt === 'valido' ? 'valid' : 'doubtful');
 
-  // Con IA: Claude Haiku 5.5. La clave va en .env (ANTHROPIC_API_KEY), nunca en git.
-  let claudeAi: AiServices | null = null;
-  const withAi = [...setups.values()].filter((s) => s.ai).map((s) => s.connectionId);
-  if (withAi.length > 0) {
-    if (!config.anthropicApiKey) {
-      throw new FlowConfigError(withAi.join(', '), [
-        'la IA está activa ("ia" en config.json) pero falta ANTHROPIC_API_KEY en el archivo .env',
-      ]);
-    }
+  // Con IA: Claude Haiku 5.5. La clave va en .env (ANTHROPIC_API_KEY), nunca en git. Dónde funciona
+  // la IA se decide en el panel (cuenta encendida, números marcados, momentos del flujo).
+  let claudeAi: AiServices | undefined;
+  if (config.anthropicApiKey) {
     const service = new ClaudeService({ db, client: new AnthropicClaudeClient(), clock: systemClock, log });
     claudeAi = {
       intents: new ClaudeIntentClassifier(service),
@@ -76,14 +71,16 @@ async function main(): Promise<void> {
       receipts: config.devReceipt === 'valido' ? simpleAi.receipts : new ClaudeReceiptReader(service),
       replies: new ClaudeReplyWriter(service),
     };
-    log.info({ conexiones: withAi }, 'IA activa (Claude Haiku 5.5)');
+    log.info('IA disponible (Claude Haiku 5.5)');
+  } else {
+    log.warn('falta ANTHROPIC_API_KEY en el archivo .env: la IA queda apagada en todos los números');
   }
 
   const manager = new ConnectionManager({
     db,
     log,
-    ai: simpleAi,
-    aiFor: (_id, setup) => (setup.ai && claudeAi ? claudeAi : simpleAi),
+    ...(claudeAi ? { ai: claudeAi } : {}),
+    basicAi: simpleAi,
     timeScale: config.devTimeScale,
     setup: setupFor,
     factory: (connectionId) =>

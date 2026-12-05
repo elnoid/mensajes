@@ -61,7 +61,7 @@ let setup: ConnectionSetup = { ...loaded, mediaDir: tempMedia };
 const conIa = !values['sin-ia'];
 if (conIa && !setup.ai) {
   const raw = readFileSync(path.resolve('prompts', 'costura.md'), 'utf8');
-  setup = { ...setup, ai: { promptName: 'costura', prompt: renderText(raw, setup.variables), dailyLimit: 20 } };
+  setup = { ...setup, ai: { promptName: 'costura', template: raw, dailyLimit: 20 } };
 }
 if (!conIa) setup = { ...setup, ai: null };
 if (conIa && !config.anthropicApiKey) {

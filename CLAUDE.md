@@ -7,7 +7,7 @@ Plataforma personal de WhatsApp (Baileys + TypeScript + SQLite + Claude). Decisi
 - `npm run dev` — arranca todas las conexiones habilitadas (crea `prueba` si no hay ninguna)
 - `npm run dev -- --connection <id>` — arranca solo esa conexión (la crea si no existe)
 - `npm run db:resumen` — estado, contactos, flujos y últimos mensajes por conexión
-- `npm run conexion:preparar -- --connection <id> [--ia]` — crea la configuración local (`data/conexiones/<id>/`), lista los archivos de media que faltan y, con `--ia`, activa la IA
+- `npm run conexion:preparar -- --connection <id> [--ia]` — crea la configuración local (`data/conexiones/<id>/`), lista los archivos de media que faltan y, con `--ia`, escribe `"ia"` en `config.json` (al arrancar se importa a la base una sola vez; después la IA se maneja en el panel)
 - `npm run ai:eval` — evalúa la IA contra la API real (requiere `ANTHROPIC_API_KEY`; gasta centavos)
 - `npm run simular [-- --caso c] [-- --sin-ia]` — corre el bot real sobre un WhatsApp simulado con tiempo acelerado e imprime las conversaciones (no conecta teléfonos ni toca `data/app.db`)
 - `npm run panel:usuario -- --usuario <u> --nombre "<N>" [--admin] [--numeros a,b]` — crea una cuenta del panel ya aprobada (`--admin`: administradora; `--numeros`: queda dueña de esos números; con un usuario existente, `--numeros` le asigna números y `--clave-nueva` cambia la clave)
@@ -20,7 +20,7 @@ Plataforma personal de WhatsApp (Baileys + TypeScript + SQLite + Claude). Decisi
 
 ## Reglas
 - Responder y documentar en español.
-- Toda tabla, función y dato lleva `connection_id`. Excepción: los flujos son de la cuenta (`flows.owner_id`) y `flow_targets` dice en qué números funcionan; sus ejecuciones (`flow_runs`, `flow_events`) sí llevan `connection_id`. Igual los contextos de la IA (`ai_contexts`, de la cuenta; `flow_name` null = general) y su encendido/límite (`ai_settings`, por cuenta); en qué números funciona la IA lo dice `connections.ai_enabled` (`aiStatusFor`, `src/db/repos/ai-settings.ts`). El motor corre en un número solo los flujos de su dueña marcados para él (`activeFlowsForConnection`); pasar un número a otra cuenta usa `transferNumber` (`src/connections/ownership.ts`).
+- Toda tabla, función y dato lleva `connection_id`. Excepción: los flujos son de la cuenta (`flows.owner_id`) y `flow_targets` dice en qué números funcionan; sus ejecuciones (`flow_runs`, `flow_events`) sí llevan `connection_id`. Igual los contextos de la IA (`ai_contexts`, de la cuenta; `flow_name` null = general) y su encendido/límite (`ai_settings`, por cuenta); en qué números funciona la IA lo dice `connections.ai_enabled` y en qué momentos `ai_stages_off` (`aiStatusFor`/`aiStageOn`, `src/db/repos/ai-settings.ts`); viene activa por defecto. El motor corre en un número solo los flujos de su dueña marcados para él (`activeFlowsForConnection`); pasar un número a otra cuenta usa `transferNumber` (`src/connections/ownership.ts`).
 - WhatsApp solo a través de `src/whatsapp/adapter.ts`; tests con el adaptador falso, nunca con un número real.
 - Flujos como datos (`flows/*.json` validado con zod), nunca en el código. Textos exactos de `docs/flujo-costura.md`.
 - Datos bancarios solo en `data/cuentas/<cuenta>/banco.txt` (uno por cuenta; `sin-duena` para los números sin dueña), nunca en git. La media de los flujos va en `data/cuentas/<cuenta>/media/`; los comprobantes recibidos, en `data/media/<id>/recibidos/`. Lo que había en `data/conexiones/<id>/*.txt` y `data/media/<id>/` se copia solo a la cuenta al arrancar (sin borrar).
