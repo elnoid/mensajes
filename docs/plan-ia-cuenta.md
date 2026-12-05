@@ -1,6 +1,6 @@
 # Plan: IA de la cuenta, con contexto por flujo (iteración 5e)
 
-Propuesta del 2026-12-05, **pendiente de aprobación**. Objetivo: que la IA siga la misma idea que los
+Plan aprobado por la dueña el 2026-12-05. Objetivo: que la IA siga la misma idea que los
 flujos. Cada cuenta la enciende y escribe su contexto desde el panel. Cuando una clienta va en un
 flujo, la IA usa el contexto de ese flujo; si no va en ninguno, usa el contexto general de la cuenta.
 
@@ -59,7 +59,7 @@ flujo, la IA usa el contexto de ese flujo; si no va en ninguno, usa el contexto 
 
 ## Pasos (cada uno con tests usando `FakeClaudeClient`, `npm run check`, `npm run e2e` y revisión en `panel:demo`)
 
-### Paso 1 — Base de datos (sin cambiar el comportamiento)
+### Paso 1 — Base de datos (sin cambiar el comportamiento) ✅ (2026-12-05)
 - Migración 8, al final de `src/db/migrations.ts`:
   - `ai_contexts`: `id, owner_id, flow_name` (null = general), `version, text, hash, active, source`
     (`archivo`/`panel`), `created_by, created_at`. Único por (cuenta, flujo, versión), como `flows`.
@@ -68,7 +68,10 @@ flujo, la IA usa el contexto de ese flujo; si no va en ninguno, usa el contexto 
   - `connections.ai_enabled` (ya existe) pasa a ser el «dónde funciona» de la IA.
   - `connections.ai_config_imported_at` (marca que el `"ia"` de su `config.json` ya se importó).
   - `panel_users.ai_allowed INTEGER NOT NULL DEFAULT 1`.
-- Repositorio `src/db/repos/ai-contexts.ts` (versiones, activar, contexto efectivo de un flujo) con tests.
+- Repositorios `src/db/repos/ai-contexts.ts` (versiones, importar de archivo, activar, «usar el general»,
+  contexto efectivo de un flujo) y `src/db/repos/ai-settings.ts` (encendido, límite, números marcados,
+  permiso, `aiStatusFor`), con tests en `test/unit/ia-cuenta.test.ts`. Todavía nadie los usa: el bot
+  sigue funcionando igual hasta el paso 2.
 - Actualizar en `CLAUDE.md` la excepción a `connection_id` (los contextos son de la cuenta, como los flujos).
 
 ### Paso 2 — Importar lo de hoy y que el motor lea la base

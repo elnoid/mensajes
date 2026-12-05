@@ -139,8 +139,8 @@ Mixtas: algunas de la dueña, otras de personas de confianza que entran al panel
 
 | Tabla | Campos clave |
 |---|---|
-| `connections` | id, name, owner_id (cuenta dueña o null), archived_at (eliminado desde el panel), enabled, status, self_lid, self_phone, last_online_at, ai_prompt, ai_enabled, pause_default_min, quiet_start, quiet_end, late_grace_min, receipt_account_json, call_reject_message |
-| `panel_users` | id, username, name, password_hash, status (`pending`/`active`/`disabled`), is_admin, max_connections, request_note, approved_by, approved_at, last_login_at |
+| `connections` | id, name, owner_id (cuenta dueña o null), archived_at (eliminado desde el panel), enabled, status, self_lid, self_phone, last_online_at, ai_prompt, ai_enabled (la IA funciona en este número), ai_config_imported_at, pause_default_min, quiet_start, quiet_end, late_grace_min, receipt_account_json, call_reject_message |
+| `panel_users` | id, username, name, password_hash, status (`pending`/`active`/`disabled`), is_admin, max_connections, ai_allowed (la administradora le permite usar la IA), request_note, approved_by, approved_at, last_login_at |
 | `panel_sessions` | token_hash (sha256 del token de la cookie), user_id, csrf_token, expires_at |
 | `auth_attempts` | kind (`login_failed`/`signup`), username, ip, created_at |
 | `panel_audit` | user_id, connection_id, action, detail_json, created_at |
@@ -152,6 +152,8 @@ Mixtas: algunas de la dueña, otras de personas de confianza que entran al panel
 | `chat_state` | connection_id, contact_id, paused_until, paused_by |
 | `flows` | id, owner_id (cuenta; null = sin dueña), name, version, definition_json, hash, active, source (`archivo`/`panel`), created_by — único (owner, name, version) |
 | `flow_targets` | owner_id, flow_name, connection_id — en qué números funciona cada flujo |
+| `ai_contexts` | id, owner_id (cuenta; null = sin dueña), flow_name (null = contexto general), version, text (con `{{variables}}` sin reemplazar), hash, active, source (`archivo`/`panel`), created_by — único (owner, flujo, versión) |
+| `ai_settings` | owner_id (una fila por cuenta), enabled, daily_limit (1–500, por defecto 20), updated_at, updated_by |
 | `flow_runs` | id, connection_id, contact_id, flow_id, flow_version, current_sequence, current_step, status, end_reason, started_at, ended_at — una sola activa por contacto |
 | `scheduled_jobs` | id, connection_id, contact_id, flow_run_id, kind, step_id, run_at, quiet_policy, payload_json, status, attempts, last_error, dedupe_key — índice (status, run_at) |
 | `flow_events` | connection_id, flow_run_id, step_id, event, created_at |
@@ -160,7 +162,7 @@ Mixtas: algunas de la dueña, otras de personas de confianza que entran al panel
 
 ## Iteraciones
 
-Estado: 1, 2 y 3 cerradas y probadas en Windows con el número de prueba (iteración 3: secuencia completa con audio, imagen y PDF, seguimiento, comprobante, `#pausa`/`#bot` y `db:resumen`, el 2026-12-01). Iteración 4: tests en verde, `npm run ai:eval` aprobado con la API real (intenciones 39/39, fechas 15/15, comprobantes 3/3, respuestas 10/11) y `npm run simular` revisado caso a caso (2026-12-03). Pendiente: descargar un comprobante real desde WhatsApp con un número de prueba (se hará en la prueba local, iteración 5b). Iteración 5 (panel) cerrada: tests de rutas y `npm run e2e` en verde, y prueba manual con `npm run panel:demo` en Windows aprobada (2026-12-03). Iteración 5d, paso 1 (cuentas dueñas de sus números + administradora): tests, `npm run e2e` y revisión en `panel:demo` (escritorio, celular, modo oscuro) en verde (2026-12-03). Paso 2 (agregar, conectar, desvincular y eliminar números desde el panel): tests, `npm run e2e` y revisión en `panel:demo` en verde (2026-12-03). Paso 3 (flujos de la cuenta con «Dónde funciona», banco y media por cuenta, selector «Todos mis números»): tests, `npm run e2e` y revisión en `panel:demo` en verde, y prueba manual con `npm run panel:demo` en Windows aprobada (2026-12-04). Iteración 5d completa.
+Estado: 1, 2 y 3 cerradas y probadas en Windows con el número de prueba (iteración 3: secuencia completa con audio, imagen y PDF, seguimiento, comprobante, `#pausa`/`#bot` y `db:resumen`, el 2026-12-01). Iteración 4: tests en verde, `npm run ai:eval` aprobado con la API real (intenciones 39/39, fechas 15/15, comprobantes 3/3, respuestas 10/11) y `npm run simular` revisado caso a caso (2026-12-03). Pendiente: descargar un comprobante real desde WhatsApp con un número de prueba (se hará en la prueba local, iteración 5b). Iteración 5 (panel) cerrada: tests de rutas y `npm run e2e` en verde, y prueba manual con `npm run panel:demo` en Windows aprobada (2026-12-03). Iteración 5d, paso 1 (cuentas dueñas de sus números + administradora): tests, `npm run e2e` y revisión en `panel:demo` (escritorio, celular, modo oscuro) en verde (2026-12-03). Paso 2 (agregar, conectar, desvincular y eliminar números desde el panel): tests, `npm run e2e` y revisión en `panel:demo` en verde (2026-12-03). Paso 3 (flujos de la cuenta con «Dónde funciona», banco y media por cuenta, selector «Todos mis números»): tests, `npm run e2e` y revisión en `panel:demo` en verde, y prueba manual con `npm run panel:demo` en Windows aprobada (2026-12-04). Iteración 5d completa. Iteración 5e (IA de la cuenta, plan en `docs/plan-ia-cuenta.md`), paso 1 (migración 8 y repositorios `ai-contexts`/`ai-settings`, sin cambiar el comportamiento): tests en verde (2026-12-05).
 
 | # | Entrega | Criterio de término |
 |---|---|---|

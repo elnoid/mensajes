@@ -342,4 +342,36 @@ export const migrations: string[] = [
   CREATE INDEX flow_targets_connection ON flow_targets(connection_id);
   DROP TABLE flow_names_v7;
   `,
+  // 8: IA de la cuenta. Contextos versionados como los flujos (flow_name null = contexto general de la
+  // cuenta; owner_id null = números sin dueña), encendido y límite por cuenta (ai_settings), en qué
+  // números funciona (connections.ai_enabled, que ya existía), marca de que el "ia" de config.json ya se
+  // importó, y permiso de la administradora para que cada cuenta use la IA.
+  `
+  CREATE TABLE ai_contexts (
+    id         INTEGER PRIMARY KEY,
+    owner_id   INTEGER REFERENCES panel_users(id),
+    flow_name  TEXT,
+    version    INTEGER NOT NULL,
+    text       TEXT NOT NULL,
+    hash       TEXT NOT NULL,
+    active     INTEGER NOT NULL DEFAULT 1,
+    source     TEXT NOT NULL CHECK (source IN ('archivo', 'panel')),
+    created_by INTEGER REFERENCES panel_users(id),
+    created_at TEXT NOT NULL DEFAULT ${NOW}
+  );
+  CREATE UNIQUE INDEX ai_contexts_owner_flow_version ON ai_contexts(COALESCE(owner_id, 0), COALESCE(flow_name, ''), version);
+
+  CREATE TABLE ai_settings (
+    id          INTEGER PRIMARY KEY,
+    owner_id    INTEGER REFERENCES panel_users(id),
+    enabled     INTEGER NOT NULL DEFAULT 0,
+    daily_limit INTEGER NOT NULL DEFAULT 20 CHECK (daily_limit BETWEEN 1 AND 500),
+    updated_at  TEXT NOT NULL DEFAULT ${NOW},
+    updated_by  INTEGER REFERENCES panel_users(id)
+  );
+  CREATE UNIQUE INDEX ai_settings_owner ON ai_settings(COALESCE(owner_id, 0));
+
+  ALTER TABLE connections ADD COLUMN ai_config_imported_at TEXT;
+  ALTER TABLE panel_users ADD COLUMN ai_allowed INTEGER NOT NULL DEFAULT 1;
+  `,
 ];

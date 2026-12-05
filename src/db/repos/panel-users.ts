@@ -17,6 +17,8 @@ export type PanelUserRow = {
   status: PanelUserStatus;
   is_admin: number;
   max_connections: number;
+  /** La administradora le permite usar la IA (1 por defecto). */
+  ai_allowed: number;
   request_note: string | null;
   approved_by: number | null;
   approved_at: string | null;
