@@ -502,6 +502,24 @@ export function applyAction(def: FlowDefinition, action: string, media: MediaFil
     return { focus: id };
   }
 
+  if (verb === 'texto_imagen' || verb === 'sin_texto_imagen') {
+    const loc = locate(def, a);
+    const step = loc?.kind === 'step' ? loc.list[loc.index] : undefined;
+    if (!step || isWaitStep(step) || step.send !== 'image') return { problem: 'Esa imagen ya no está en el borrador.' };
+    if (verb === 'texto_imagen') {
+      if (!step.caption) {
+        const id = newId(def, `texto_${step.id}`);
+        def.texts[id] = NEW_TEXT;
+        step.caption = id;
+      }
+    } else if (step.caption) {
+      const key = step.caption;
+      delete step.caption;
+      dropOrphans(def, [key]);
+    }
+    return { focus: step.id };
+  }
+
   if (verb === 'recordatorio') {
     const loc = locate(def, a);
     const step = loc?.kind === 'step' ? loc.list[loc.index] : undefined;

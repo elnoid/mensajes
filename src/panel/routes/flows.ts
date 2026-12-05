@@ -334,7 +334,12 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
             <span class="adjunto-fila">${icon('archivo')} ${fileInput(step.id, step.file, media.image, 'Archivo de la imagen')}</span>
             ${upload(step.id, 'image')}
           </div>
-          ${step.caption ? bubble(step.caption, 'Texto bajo la imagen') : ''}`;
+          ${step.caption
+            ? html`${bubble(step.caption, 'Texto bajo la imagen')}
+                <button class="enlace agregar-chico" name="accion" value="sin_texto_imagen:${step.id}" formaction="${action}#p-${step.id}">
+                  ${icon('borrar')} Quitar el texto</button>`
+            : html`<button class="enlace agregar-chico" name="accion" value="texto_imagen:${step.id}" formaction="${action}#p-${step.id}">
+                ${icon('mas')} Agregar texto bajo la imagen</button>`}`;
       } else {
         body = html`<div class="adjunto adjunto-columna">
             <span class="adjunto-fila">${icon('archivo')} ${fileInput(step.id, step.file, media.document, 'Archivo del PDF')}</span>

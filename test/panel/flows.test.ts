@@ -208,6 +208,32 @@ describe('panel: armar flujos', () => {
     expect(v2.sequences.inicio!.steps[0]).toMatchObject({ id: 'bienvenida', pause_s: 120 });
   });
 
+  it('imagen con texto: se agrega bajo la imagen, se guarda y la clienta lo recibe junto a la imagen', async () => {
+    const { b } = await setup();
+    const editor = (await b.get('/c/ventas/flujos/costura')).body;
+    expect(editor).toContain('value="texto_imagen:imagen_entrega"');
+    const added = await submitEditor(b, {}, 'texto_imagen:imagen_entrega', editor);
+    expect(added.body).toContain('name="texto:texto_imagen_entrega_1"');
+    expect(added.body).toContain('value="sin_texto_imagen:imagen_entrega"');
+    const texto = '📦 Esto es todo lo que vas a recibir';
+    const review = await submitEditor(b, { 'texto:texto_imagen_entrega_1': texto }, 'revisar', added.body);
+    expect(review.statusCode).toBe(200);
+    await b.post('/c/ventas/flujos/costura/guardar', { base: '1', json: hidden(review.body, 'json') });
+    const v2 = JSON.parse(getActiveFlow(env.db, null, 'costura')!.definition_json) as FlowDefinition;
+    expect(v2.sequences.inicio!.steps.find((st) => st.id === 'imagen_entrega')).toMatchObject({ caption: 'texto_imagen_entrega_1' });
+
+    const a = env.adapter('ventas');
+    await a.simulateMessage({ contact: CLIENTA, text: 'Quiero coser' });
+    await env.advance(60_000);
+    expect(a.sent.find((m) => m.kind === 'image')).toMatchObject({ file: 'entrega.jpg', text: texto });
+
+    // Quitar el texto deja la imagen sola y borra el texto del borrador
+    const again = (await b.get('/c/ventas/flujos/costura')).body;
+    const removed = await submitEditor(b, {}, 'sin_texto_imagen:imagen_entrega', again);
+    expect(removed.body).not.toContain('name="texto:texto_imagen_entrega_1"');
+    expect(removed.body).toContain('value="texto_imagen:imagen_entrega"');
+  });
+
   it('seguimiento en su propia tarjeta, vista previa de media y datos de banco que se usan al tiro', async () => {
     const { b } = await setup();
     const page = (await b.get('/c/ventas/flujos/costura')).body;
