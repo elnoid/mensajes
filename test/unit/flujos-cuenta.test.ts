@@ -6,6 +6,8 @@ import { describe, expect, it } from 'vitest';
 import { transferNumber } from '../../src/connections/ownership.js';
 import { migrate, openDatabase } from '../../src/db/database.js';
 import { migrations } from '../../src/db/migrations.js';
+import { effectiveAiContext, getActiveAiContext, listAiContextVersions, savePanelAiContext } from '../../src/db/repos/ai-contexts.js';
+import { listAiStagesOff, setAiStage } from '../../src/db/repos/ai-settings.js';
 import { createConnection } from '../../src/db/repos/connections.js';
 import { upsertContact } from '../../src/db/repos/contacts.js';
 import {
@@ -132,6 +134,47 @@ describe('flujos de la cuenta y dónde funcionan', () => {
     expect(readFileSync(path.join(accountDir(dataDir, bea), 'banco.txt'), 'utf8')).toBe('Banco de Bea\n');
     const setup = loadConnectionSetup({ flowsDir: path.join(dataDir, 'no-hay'), dataDir }, 'a2', bea);
     expect(setup.variables.banco).toBe('Banco de Bea');
+  });
+
+  it('al pasar un número, la IA de sus flujos lo acompaña y la cuenta nueva recibe el contexto general si no tiene', () => {
+    const { db, ana, bea } = base();
+    const dataDir = mkdtempSync(path.join(os.tmpdir(), 'cuentas-'));
+    upsertFlowVersion(db, ana, 'solo_a2', def('solo_a2', ['uno']), 'h1');
+    setFlowTargets(db, ana, 'solo_a2', ['a2']);
+    upsertFlowVersion(db, ana, 'costura', def('costura', ['coser']), 'h3');
+    setFlowTargets(db, ana, 'costura', ['a1', 'a2']);
+    savePanelAiContext(db, ana, null, 'General de Ana', ana);
+    savePanelAiContext(db, ana, 'solo_a2', 'Solo v1', ana);
+    savePanelAiContext(db, ana, 'solo_a2', 'Solo v2', ana);
+    setAiStage(db, ana, 'solo_a2', 'paid', false);
+    savePanelAiContext(db, ana, 'costura', 'Costura de Ana', ana);
+    setAiStage(db, ana, 'costura', 'lost', false);
+
+    // Bea ya tiene un flujo «costura» (otro): el de Ana llega como «costura_a2».
+    upsertFlowVersion(db, bea, 'costura', def('costura', ['coser']), 'h4');
+    setFlowTargets(db, bea, 'costura', ['b1']);
+    savePanelAiContext(db, bea, 'costura', 'Costura de Bea', bea);
+    expect(transferNumber(db, dataDir, 'a2', bea)).toMatchObject({ ok: true, flows: ['costura_a2', 'solo_a2'] });
+    // El flujo exclusivo se lleva todas sus versiones y momentos; Ana ya no los tiene.
+    expect(listAiContextVersions(db, bea, 'solo_a2').map((r) => [r.version, r.text, r.active])).toEqual([
+      [2, 'Solo v2', 1],
+      [1, 'Solo v1', 0],
+    ]);
+    expect(listAiContextVersions(db, ana, 'solo_a2')).toEqual([]);
+    expect(listAiStagesOff(db, bea, 'solo_a2')).toEqual(['paid']);
+    expect(listAiStagesOff(db, ana, 'solo_a2')).toEqual([]);
+    // El compartido se copia (versión activa y momentos) con su nombre nuevo; Ana conserva el suyo.
+    expect(effectiveAiContext(db, bea, 'costura_a2')).toMatchObject({ from: 'flujo', row: { text: 'Costura de Ana', version: 1 } });
+    expect(listAiStagesOff(db, bea, 'costura_a2')).toEqual(['lost']);
+    expect(getActiveAiContext(db, ana, 'costura')!.text).toBe('Costura de Ana');
+    expect(getActiveAiContext(db, bea, 'costura')!.text).toBe('Costura de Bea');
+    // Bea no tenía contexto general: recibe una copia del de Ana.
+    expect(getActiveAiContext(db, bea, null)!.text).toBe('General de Ana');
+
+    // Si la cuenta que recibe ya tiene contexto general, no se toca.
+    savePanelAiContext(db, ana, null, 'General de Ana v2', ana);
+    transferNumber(db, dataDir, 'a1', bea);
+    expect(getActiveAiContext(db, bea, null)!.text).toBe('General de Ana');
   });
 
   it('los archivos de antes (data/conexiones/<id>/) se copian a la cuenta sin borrarlos', () => {

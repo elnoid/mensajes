@@ -16,6 +16,8 @@ import {
   savePanelFlowVersion,
   setFlowTargets,
 } from '../../db/repos/flows.js';
+import { getActiveAiContext } from '../../db/repos/ai-contexts.js';
+import { AI_FLOW_STAGES, aiStageOn } from '../../db/repos/ai-settings.js';
 import { logPanelAction } from '../../db/repos/panel-auth.js';
 import { getPanelUser } from '../../db/repos/panel-users.js';
 import {
@@ -173,6 +175,18 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
 
   const authorName = (row: FlowRow): string =>
     row.source === 'panel' ? (row.created_by ? (getPanelUser(db, row.created_by)?.username ?? 'panel') : 'panel') : 'archivo del servidor';
+
+  /** Resumen de la IA del flujo en el editor, con enlace a su página. */
+  const aiCard = (conn: string, owner: FlowOwner, name: string): Html => {
+    const own = getActiveAiContext(db, owner, name);
+    const on = AI_FLOW_STAGES.filter((s) => aiStageOn(db, owner, name, s)).length;
+    return html`<section class="tarjeta" id="ia">
+      <h2>IA en este flujo</h2>
+      <p>${own ? `Usa su propio contexto (versión ${own.version}).` : 'Usa el contexto general de la cuenta.'}
+        <span class="sutil">Responde en ${on} de ${AI_FLOW_STAGES.length} momentos.</span></p>
+      <a class="boton" href="/c/${conn}/flujos/${name}/ia">${icon('ia')} Contexto y momentos de la IA</a>
+    </section>`;
+  };
 
   const stateBadge = (def: FlowDefinition | null): Html =>
     def?.enabled === false
@@ -503,6 +517,7 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
                 <button>Guardar dónde funciona</button>
               </form>
             </section>
+            ${aiCard(o.conn, o.owner, o.name)}
             <section class="tarjeta versiones">
               <h2>Versiones</h2>
               ${latest

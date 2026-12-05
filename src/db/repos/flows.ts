@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { type DB } from '../database.js';
+import { carryFlowAi } from './ai-contexts.js';
 
 /**
  * Flujos de la cuenta. Cada flujo es de una cuenta del panel (`owner_id`; null = el grupo de los
@@ -205,7 +206,8 @@ function freeFlowName(db: DB, owner: FlowOwner, name: string, connectionId: stri
  * un flujo que solo funcionaba en ese número se mueve con todas sus versiones; uno que también
  * funciona en otros números de la cuenta anterior se copia (su versión activa) para la cuenta nueva.
  * Si la cuenta nueva ya tiene un flujo con ese nombre, el que llega se renombra (salvo que sea idéntico:
- * entonces solo se marca el número en el suyo). Devuelve los nombres con que quedaron en la cuenta nueva.
+ * entonces solo se marca el número en el suyo). La IA del flujo (contexto propio y momentos) lo acompaña
+ * (carryFlowAi). Devuelve los nombres con que quedaron en la cuenta nueva.
  */
 export function moveFlowsWithNumber(db: DB, connectionId: string, from: FlowOwner, to: FlowOwner): string[] {
   if (from === to) return [];
@@ -233,12 +235,14 @@ export function moveFlowsWithNumber(db: DB, connectionId: string, from: FlowOwne
           db.prepare('UPDATE flows SET owner_id = ?, name = ?, definition_json = ?, hash = ? WHERE id = ?').run(to, newName, json, hash, v.id);
         }
         db.prepare('DELETE FROM flow_targets WHERE owner_id IS ? AND flow_name = ?').run(from, name);
+        carryFlowAi(db, from, name, to, newName, 'move');
       } else {
         const active = getActiveFlow(db, from, name);
         if (active) {
           const { json, hash } = renamedDefinition(active.definition_json, newName);
           insertVersion(db, to, newName, json, hash, active.source, active.created_by);
         }
+        carryFlowAi(db, from, name, to, newName, 'copy');
         db.prepare('DELETE FROM flow_targets WHERE owner_id IS ? AND flow_name = ? AND connection_id = ?').run(from, name, connectionId);
       }
       addFlowTarget(db, to, newName, connectionId);

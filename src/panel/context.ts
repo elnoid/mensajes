@@ -21,6 +21,8 @@ export const NOTICES: Record<string, { kind: 'ok' | 'error' | 'info'; text: stri
   contexto_guardado: { kind: 'ok', text: 'Contexto guardado: la IA lo usa desde la próxima respuesta.' },
   contexto_activado: { kind: 'ok', text: 'Versión activada: la IA la usa desde la próxima respuesta.' },
   contexto_sin_cambios: { kind: 'info', text: 'No hubo cambios: el contexto sigue igual.' },
+  momentos_guardados: { kind: 'ok', text: 'Listo: la IA responde en los momentos marcados.' },
+  usa_general: { kind: 'ok', text: 'Este flujo usa ahora el contexto general de la cuenta.' },
   numero_creado: { kind: 'ok', text: 'Número agregado. Escanea el código QR con el teléfono para vincularlo.' },
   conectando: { kind: 'ok', text: 'Encendiendo el número…' },
   desvinculado: { kind: 'ok', text: 'WhatsApp desvinculado. Pulsa «Conectar» cuando quieras vincular un teléfono.' },

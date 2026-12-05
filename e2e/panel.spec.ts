@@ -282,3 +282,35 @@ test('IA de la cuenta: encendido, números, contexto general y versiones', async
   await expect(page.getByRole('status')).toContainText('Versión activada');
   await expect(page.locator('#contexto').getByLabel('Contexto')).toHaveValue(/18 Proyectos de Costura/);
 });
+
+test('IA de un flujo: contexto propio y momentos en que responde', async ({ page }) => {
+  await login(page);
+  await page.goto('/c/costura/flujos/costura');
+  const card = page.locator('#ia');
+  await expect(card).toContainText('Usa el contexto general de la cuenta.');
+  await card.getByRole('link', { name: /Contexto y momentos de la IA/ }).click();
+  await expect(page.getByRole('heading', { name: 'IA de este flujo' })).toBeVisible();
+
+  const momentos = page.locator('#momentos');
+  await momentos.getByRole('checkbox', { name: /^Pagado/ }).uncheck();
+  await momentos.getByRole('button', { name: 'Guardar momentos' }).click();
+  await expect(page.getByRole('status')).toContainText('responde en los momentos marcados');
+  await expect(page.locator('#momentos').getByRole('checkbox', { name: /^Pagado/ })).not.toBeChecked();
+  await expect(page.locator('#momentos').getByRole('checkbox', { name: /^Esperando aporte/ })).toBeChecked();
+
+  const contexto = page.locator('#contexto');
+  await expect(contexto.getByLabel('Contexto')).toHaveValue(/18 Proyectos de Costura/);
+  await contexto.getByLabel('Contexto').fill('Contexto solo para el flujo de costura.\nPago: {{banco}}');
+  await contexto.getByRole('button', { name: 'Revisar cambios' }).click();
+  await expect(page.getByText('respecto al contexto general que usa hoy')).toBeVisible();
+  await page.getByRole('button', { name: 'Guardar como versión 1' }).click();
+  await expect(page.getByRole('status')).toContainText('Contexto guardado');
+  await expect(page.locator('#usa')).toContainText('su propio contexto');
+
+  page.once('dialog', (d) => void d.accept());
+  await page.getByRole('button', { name: 'Usar el contexto general' }).click();
+  await expect(page.getByRole('status')).toContainText('usa ahora el contexto general');
+  await page.goto('/c/costura/flujos/costura');
+  await expect(page.locator('#ia')).toContainText('Usa el contexto general de la cuenta.');
+  await expect(page.locator('#ia')).toContainText('Responde en 6 de 7 momentos.');
+});

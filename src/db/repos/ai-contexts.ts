@@ -158,3 +158,43 @@ export function effectiveAiContext(db: DB, owner: FlowOwner, flowName: string | 
   const general = getActiveAiContext(db, owner, null);
   return general ? { row: general, from: 'general' } : null;
 }
+
+/**
+ * Al pasar un número a otra cuenta, la IA de cada flujo acompaña al flujo (ver moveFlowsWithNumber):
+ * `move` lleva todas las versiones del contexto propio y los momentos apagados; `copy` (el flujo
+ * también funciona en otros números de la cuenta anterior) copia la versión activa y los momentos.
+ * Si la cuenta nueva ya tenía filas con ese nombre, las versiones que llegan se numeran después.
+ */
+export function carryFlowAi(db: DB, from: FlowOwner, name: string, to: FlowOwner, newName: string, mode: 'move' | 'copy'): void {
+  const rows = (
+    mode === 'move' ? listAiContextVersions(db, from, name).reverse() : [getActiveAiContext(db, from, name)].filter((r) => r !== undefined)
+  ) as AiContextRow[];
+  if (rows.length > 0) {
+    const max = (
+      db.prepare('SELECT COALESCE(MAX(version), 0) v FROM ai_contexts WHERE owner_id IS ? AND flow_name IS ?').get(to, newName) as { v: number }
+    ).v;
+    const anyActive = rows.some((r) => r.active === 1);
+    if (anyActive) db.prepare('UPDATE ai_contexts SET active = 0 WHERE owner_id IS ? AND flow_name IS ?').run(to, newName);
+    rows.forEach((r, i) => {
+      db.prepare(
+        `INSERT INTO ai_contexts (owner_id, flow_name, version, text, hash, active, source, created_by, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(to, newName, max + i + 1, r.text, r.hash, r.active, r.source, r.created_by, r.created_at);
+    });
+    if (mode === 'move') db.prepare('DELETE FROM ai_contexts WHERE owner_id IS ? AND flow_name IS ?').run(from, name);
+  }
+  const stages = db.prepare('SELECT stage FROM ai_stages_off WHERE owner_id IS ? AND flow_name IS ?').all(from, name) as { stage: string }[];
+  for (const s of stages) {
+    db.prepare('INSERT OR IGNORE INTO ai_stages_off (owner_id, flow_name, stage) VALUES (?, ?, ?)').run(to, newName, s.stage);
+  }
+  if (mode === 'move') db.prepare('DELETE FROM ai_stages_off WHERE owner_id IS ? AND flow_name IS ?').run(from, name);
+}
+
+/** La cuenta que recibe un número copia el contexto general de la anterior si no tiene uno (como el banco). */
+export function adoptGeneralAiContext(db: DB, from: FlowOwner, to: FlowOwner): boolean {
+  if (getActiveAiContext(db, to, null)) return false;
+  const general = getActiveAiContext(db, from, null);
+  if (!general) return false;
+  insertVersion(db, to, null, general.text, general.source, general.created_by);
+  return true;
+}

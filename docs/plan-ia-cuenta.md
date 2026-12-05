@@ -128,7 +128,7 @@ flujo, la IA usa el contexto de ese flujo; si no va en ninguno, usa el contexto 
   (no mientras se escribe, por la misma razón). `panel:demo` trae el contexto de costura en la cuenta demo.
   Tests en `test/panel/ia.test.ts` y e2e «IA de la cuenta».
 
-### Paso 4 — Contexto del flujo en el editor de flujos
+### Paso 4 — Contexto del flujo en el editor de flujos ✅ (2026-12-05)
 - Nueva sección «Contexto para la IA» en el editor (bajo «Dónde funciona»): opción «Usar el contexto
   general de la cuenta» (por defecto) o «Escribir uno para este flujo», con el mismo cuadro, revisión,
   versiones y avisos del paso 3. No crea versión nueva del flujo (se versiona aparte).
@@ -138,6 +138,14 @@ flujo, la IA usa el contexto de ese flujo; si no va en ninguno, usa el contexto 
 - Al pasar un número a otra cuenta (`transferNumber`), los contextos acompañan a los flujos que se mueven
   o copian (con sus momentos apagados), y la cuenta nueva recibe copia del contexto general si no tiene
   uno (como el banco).
+- Hecho así: el cuadro de texto no cabía bien en la columna lateral del editor, así que el editor muestra
+  una tarjeta «IA en este flujo» (qué contexto usa y en cuántos momentos responde) con el botón
+  «Contexto y momentos de la IA», que abre `/c/:conn/flujos/:nombre/ia`: «Qué contexto usa» (con «Usar
+  el contexto general»), el contexto propio (si no tiene, el cuadro parte con el general y la revisión
+  compara con él), sus versiones y «Cuándo responde». Revisar, guardar, activar y descargar comparten
+  el código con el contexto general (`src/panel/routes/ai.ts`). Al pasar un número: `carryFlowAi` y
+  `adoptGeneralAiContext` (`src/db/repos/ai-contexts.ts`). Tests en `test/panel/ia-flujo.test.ts`,
+  `test/unit/flujos-cuenta.test.ts` y e2e «IA de un flujo».
 
 ### Paso 5 — Administradora
 - «Cuentas»: casilla «Puede usar IA» por cuenta y gasto de IA de los últimos 30 días.
