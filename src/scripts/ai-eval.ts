@@ -159,6 +159,29 @@ for (const r of results) {
   out(`  ${pct >= MIN_ACIERTO ? '✔' : '✘'} ${r.seccion}: ${r.ok}/${r.total} (${Math.round(pct * 100)} %)`);
 }
 out(`  Llamadas: ${cost.calls} | tokens: ${cost.inputTokens} entrada, ${cost.outputTokens} salida | costo: US$ ${cost.costUsd.toFixed(4)}`);
+// Llamadas que no llegaron a la IA: sin esto solo se ve el respaldo (palabras clave) y parece un mal resultado.
+const errors = [
+  ...(
+    db.prepare(`SELECT outcome, error FROM ai_calls WHERE connection_id = 'eval' AND outcome != 'ok'`).all() as {
+      outcome: string;
+      error: string | null;
+    }[]
+  )
+    .map((e) => ({ outcome: e.outcome, error: e.error?.replace(/,?\s*"request_id"\s*:\s*"[^"]*"/, '') ?? null }))
+    .reduce((m, e) => {
+      const k = `${e.outcome}|${e.error}`;
+      m.set(k, { ...e, n: (m.get(k)?.n ?? 0) + 1 });
+      return m;
+    }, new Map<string, { outcome: string; error: string | null; n: number }>())
+    .values(),
+].sort((a, b) => b.n - a.n);
+if (errors.length > 0) {
+  out(`\n⚠️ ${errors.reduce((t, e) => t + e.n, 0)} de ${cost.calls} llamadas no obtuvieron respuesta de la IA:`);
+  for (const e of errors.slice(0, 5)) out(`  ${e.n} × ${e.outcome}: ${e.error ?? '(sin detalle)'}`);
+  if (errors.some((e) => e.outcome === 'error')) {
+    out('  Revisa ANTHROPIC_API_KEY en .env, el saldo de la cuenta de la API y la conexión a internet. Sin la IA, lo que se ve arriba es el respaldo.');
+  }
+}
 out(failed ? `\n✘ Alguna sección quedó bajo ${MIN_ACIERTO * 100} %.` : '\n✅ Evaluación aprobada.');
 db.close();
 process.exitCode = failed ? 1 : 0;
