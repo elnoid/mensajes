@@ -160,7 +160,7 @@ flujo, la IA usa el contexto de ese flujo; si no va en ninguno, usa el contexto 
   contexto propio en el flujo de costura, el momento «Terminado» apagado y gasto inventado; Vale no tiene
   contexto. Tests en `test/panel/cuentas-ia.test.ts` y e2e «Cuentas: gasto de IA y permiso para usarla».
 
-### Paso 6 — Sacar los textos de costura del código ✅ (2026-12-05, pendiente `ai:eval`)
+### Paso 6 — Sacar los textos de costura del código ✅ (2026-12-05; `ai:eval` aprobado el 2026-12-06)
 - Cambiar «Anto y Leo» y «libros de regalo» de `REPLY_RULES`, la descripción del negocio en las
   intenciones y las frases «Quiero coser» / «¿Te lo mando?» de la «situación» por textos que salgan de
   la cuenta y del flujo (su nombre, su frase de inicio y su pregunta). Para costura el resultado sería
@@ -179,8 +179,9 @@ flujo, la IA usa el contexto de ese flujo; si no va en ninguno, usa el contexto 
     (para costura: «¿Te lo mando? 👇»); «pagado», «más adelante» y «no le interesa» quedan en palabras
     generales. Tests en `test/unit/situacion-ia.test.ts` (también revisa que las instrucciones fijas no
     nombren a ningún negocio).
-  - Falta: correr `npm run ai:eval` con la API real antes de usarlo en el número de ventas. Los casos de
-    `eval/casos.json` no cambian: sus «situaciones» son las mismas que arma el motor para costura.
+  - `npm run ai:eval` con la API real (2026-12-06): intenciones 39/39, fechas 15/15, respuestas 11/11 y
+    comprobantes 3/3 (antes: respuestas 10/11). Los casos de `eval/casos.json` no cambiaron: sus
+    «situaciones» son las mismas que arma el motor para costura.
 
 ## Fuera de este plan
 - Tope de gasto mensual por cuenta (se puede agregar después con lo que ya guarda `ai_calls`).
