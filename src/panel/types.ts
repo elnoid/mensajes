@@ -1,4 +1,5 @@
 import type { Clock } from '../core/clock.js';
+import type { AiTester } from './ai-test.js';
 import type { Logger } from '../core/logger.js';
 import type { DB } from '../db/database.js';
 import type { PanelSessionRow } from '../db/repos/panel-auth.js';
@@ -42,6 +43,8 @@ export type PanelOptions = {
   dataDir?: string;
   /** Hay clave de la API de la IA (false: la página «IA» avisa que no responde en ningún número). */
   aiAvailable?: boolean;
+  /** IA para «Probar la IA» (en el bot, Claude; sin clave, no se puede probar). */
+  aiTester?: AiTester;
   /** Muestra un aviso de "datos de demostración" en todas las páginas. */
   demo?: boolean;
 };

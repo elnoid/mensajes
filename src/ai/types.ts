@@ -16,7 +16,8 @@ export type ChatLine = {
 
 export type IntentInput = {
   connectionId: string;
-  contactId: number;
+  /** null = prueba del panel («Probar la IA»), sin clienta real. */
+  contactId: number | null;
   text: string;
   /** Mensajes anteriores (los más recientes al final), para entender el último. */
   recent?: ChatLine[];
@@ -69,7 +70,7 @@ export interface ReceiptReader {
 /** Fecha pedida por la clienta. `explicitTime`: dijo una hora concreta ("a las 18", "en 2 horas"). */
 export type WhenResult = { at: Date; explicitTime: boolean };
 
-export type WhenInput = { connectionId?: string; contactId?: number; text: string; now: Date; timeZone: string };
+export type WhenInput = { connectionId?: string; contactId?: number | null; text: string; now: Date; timeZone: string };
 
 export interface WhenParser {
   parse(input: WhenInput): Promise<WhenResult | null>;
@@ -77,7 +78,8 @@ export interface WhenParser {
 
 export type ReplyInput = {
   connectionId: string;
-  contactId: number;
+  /** null = prueba del panel («Probar la IA»), sin clienta real. */
+  contactId: number | null;
   /** Prompt de la conexión (prompts/<nombre>.md con variables ya resueltas). */
   prompt: string;
   contactName: string | null;

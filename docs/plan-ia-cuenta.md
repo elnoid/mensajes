@@ -185,7 +185,7 @@ flujo, la IA usa el contexto de ese flujo; si no va en ninguno, usa el contexto 
 
 ## Fuera de este plan
 - Tope de gasto mensual por cuenta (se puede agregar después con lo que ya guarda `ai_calls`).
-- Botón «Probar una pregunta» en el editor (gastaría API real).
+- ~~Botón «Probar una pregunta» en el editor~~: hecho después como página «Probar la IA» (`/c/:conn/ia/probar`, ver `SPEC.md`).
 - Clave de API propia por cuenta.
 
 ## Reglas que se mantienen

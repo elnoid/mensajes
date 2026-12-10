@@ -8,6 +8,7 @@ import { liveFromManager } from '../../src/panel/start.js';
 import { flowOwnerOf } from '../../src/db/repos/flows.js';
 import { loadConnectionSetup } from '../../src/flows/loader.js';
 import { FLOWS_DIR } from '../fixtures.js';
+import { FakeIntentClassifier, FakeReplyWriter, FakeWhenParser } from '../../src/ai/fakes.js';
 import { setup as setupBot, silentLog } from '../helpers.js';
 import { makeDataDir } from '../fixtures.js';
 
@@ -148,12 +149,15 @@ export async function panelWithBot(ids: string[] = ['ventas', 'otra'], opts: { d
     ),
     simulateScan: (id: string) => bot.adapter(id).simulateStatus('open'),
   };
+  // IA de «Probar la IA» (simulada, aparte de la del bot para programarla en cada test).
+  const tester = { intents: new FakeIntentClassifier(), when: new FakeWhenParser(), replies: new FakeReplyWriter() };
   const app = await buildPanel({
     db: bot.db,
     log: silentLog,
     clock: bot.clock,
     live,
     dataDir,
+    aiTester: tester,
     demo: opts.demo ?? false,
     ...(opts.aiAvailable !== undefined ? { aiAvailable: opts.aiAvailable } : {}),
   });
@@ -162,6 +166,7 @@ export async function panelWithBot(ids: string[] = ['ventas', 'otra'], opts: { d
     app,
     live,
     dataDir,
+    tester,
     async close() {
       await app.close();
       await bot.manager.stopAll();

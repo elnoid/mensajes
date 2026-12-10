@@ -5,6 +5,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { FakeReceiptReader, FakeReplyWriter } from '../ai/fakes.js';
 import { KeywordIntentClassifier, SimpleWhenParser } from '../ai/simple.js';
+import type { ReplyInput, ReplyResult, ReplyWriter } from '../ai/types.js';
 import type { Clock } from '../core/clock.js';
 import { loadConfig } from '../core/config.js';
 import { createLogger } from '../core/logger.js';
@@ -45,6 +46,22 @@ const H = 60 * MIN;
 const DEMO_USER = 'demo';
 const DEMO_PASSWORD = 'demo-panel-2026';
 const NORMAL_USER = 'vale';
+
+/** «Probar la IA» en la demo: una respuesta inventada que repite la pregunta (nunca llama a la API). */
+class DemoReplyWriter implements ReplyWriter {
+  async write(input: ReplyInput): Promise<ReplyResult> {
+    const last = [...input.history].reverse().find((l) => l.from === 'clienta')?.text ?? '';
+    const human = /env[ií]o|impreso|clase|persona/i.test(last);
+    return {
+      respond: true,
+      reply: human
+        ? 'Déjame revisarlo y te cuento 🤍 (respuesta simulada de la demo)'
+        : `(Respuesta simulada de la demo) Aquí la IA contestaría a «${last.slice(0, 80)}» con tu contexto 🤍`,
+      needsHuman: human,
+      humanReason: human ? 'pregunta algo que no está en el contexto (demo)' : null,
+    };
+  }
+}
 
 /** Reloj simulado mientras se arma la historia; después sigue la hora real. */
 class DemoClock implements Clock {
@@ -393,6 +410,7 @@ const app = await startPanel({
   },
   dataDir,
   aiAvailable: true,
+  aiTester: { intents: new KeywordIntentClassifier(), when: new SimpleWhenParser(), replies: new DemoReplyWriter() },
   demo: true,
   host: config.panel.host,
   port,

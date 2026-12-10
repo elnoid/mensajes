@@ -338,3 +338,22 @@ test('Cuentas: gasto de IA y permiso para usarla', async ({ page }) => {
   await vale2.getByRole('button', { name: 'Guardar', exact: true }).click();
   await expect(page.getByRole('status')).toContainText('puede usar la IA');
 });
+
+test('Probar la IA: conversación de prueba sin enviar nada por WhatsApp', async ({ page }) => {
+  await login(page);
+  await page.goto('/c/costura/ia');
+  await page.locator('#probar').getByRole('link', { name: /Probar la IA/ }).click();
+  await expect(page.getByRole('heading', { name: 'Probar la IA' })).toBeVisible();
+  await page.locator('#donde').getByLabel('Empieza la prueba').selectOption('costura|waiting_payment');
+  await page.locator('#donde').getByRole('button', { name: 'Empezar' }).click();
+  await expect(page.locator('#conversacion')).toContainText('Ahora te enviamos todo');
+
+  await page.getByLabel('Mensaje de la clienta').fill('¿Hacen envíos del libro impreso?');
+  await page.getByRole('button', { name: 'Enviar como clienta' }).click();
+  await expect(page.locator('#conversacion .por-ai').last()).toContainText('Déjame revisarlo');
+  await expect(page.locator('#conversacion')).toContainText('Te avisaría en tu chat «Yo»');
+
+  await page.getByLabel('Mensaje de la clienta').fill('ya pagué');
+  await page.getByRole('button', { name: 'Enviar como clienta' }).click();
+  await expect(page.locator('#conversacion')).toContainText('El bot entendió que dice que ya pagó');
+});

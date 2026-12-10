@@ -197,6 +197,12 @@ export function aiRoutes(app: FastifyInstance, ctx: PanelContext): void {
             ${versionsCard(t, csrf)}
           </div>
           <aside class="lateral">
+            <section class="tarjeta" id="probar">
+              <h2>Probar la IA</h2>
+              <p class="ayuda">Escribe como si fueras una clienta, también preguntas que se salen del flujo, y mira qué respondería.
+                No se envía nada por WhatsApp.</p>
+              <a class="boton" href="/c/${conn}/ia/probar">${icon('ia')} Probar la IA</a>
+            </section>
             <section class="tarjeta" id="ajustes">
               <h2>Encendido</h2>
               <form method="post" action="/c/${conn}/ia/ajustes" class="formulario">
@@ -296,6 +302,12 @@ export function aiRoutes(app: FastifyInstance, ctx: PanelContext): void {
             ${versionsCard(t, csrf)}
           </div>
           <aside class="lateral">
+            <section class="tarjeta" id="probar">
+              <h2>Probar la IA</h2>
+              <p class="ayuda">Escribe como una clienta que va en este flujo y mira qué respondería la IA. No se envía nada por
+                WhatsApp.</p>
+              <a class="boton" href="/c/${conn}/ia/probar?donde=${encodeURIComponent(`${name}|waiting_payment`)}">${icon('ia')} Probar en este flujo</a>
+            </section>
             <section class="tarjeta" id="momentos">
               <h2>Cuándo responde</h2>
               <p class="ayuda">La IA responde las preguntas de la clienta cuando está en los momentos marcados. Mientras se envían

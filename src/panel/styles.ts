@@ -272,6 +272,12 @@ input[type=checkbox] { width: auto; accent-color: var(--acento); }
 .por-ai .burbuja { background: var(--ia); }
 .por-human .burbuja { background: var(--humano); }
 .mensaje .meta { font-size: .74rem; color: var(--sutil); margin-top: .15rem; }
+/* «Probar la IA»: notas de lo que haría el bot y el formulario de la clienta. */
+.nota-prueba { align-self: center; max-width: 92%; text-align: center; }
+.nota-prueba span { display: inline-block; font-size: .8rem; color: var(--sutil); background: var(--tarjeta);
+  border: 1px dashed var(--borde); border-radius: var(--radio-chico); padding: .3rem .7rem; }
+.chat-prueba { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--borde); }
+.acciones-fila { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
 .historial { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: .45rem; }
 .historial .sutil { display: block; font-size: .85rem; }
 .historial form { display: inline; }

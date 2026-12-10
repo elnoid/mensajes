@@ -102,6 +102,7 @@ async function main(): Promise<void> {
           ),
           https: config.panel.https,
           aiAvailable: Boolean(config.anthropicApiKey),
+          ...(claudeAi ? { aiTester: claudeAi } : {}),
           dataDir: config.dataDir,
           host: config.panel.host,
           port: config.panel.port,

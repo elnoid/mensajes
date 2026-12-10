@@ -10,6 +10,7 @@ import { chatRoutes } from './routes/chats.js';
 import { numberRoutes } from './routes/numbers.js';
 import { connectionRoutes } from './routes/connections.js';
 import { aiRoutes } from './routes/ai.js';
+import { aiTestRoutes } from './routes/ai-test.js';
 import { flowRoutes } from './routes/flows.js';
 import { funnelRoutes } from './routes/funnel.js';
 import { loadSession } from './session.js';
@@ -122,6 +123,7 @@ export async function buildPanel(opts: PanelOptions): Promise<FastifyInstance> {
   funnelRoutes(app, ctx);
   flowRoutes(app, ctx);
   aiRoutes(app, ctx);
+  aiTestRoutes(app, ctx);
 
   app.setNotFoundHandler((req, reply) => errorPage(ctx, req, reply, 404, 'Esta página no existe o no tienes acceso.'));
   app.setErrorHandler((err, req, reply) => {
