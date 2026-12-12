@@ -141,7 +141,7 @@ export function buildTurns(chat: ExportChat, business: string, flows: FlowRef[],
     }
     const hit = matchFlowText(m.text, matchers);
     const media = /^\[(imagen|nota de voz|video|documento|archivo)/.test(m.text);
-    const auto = Boolean(hit) || (media && flow !== null);
+    const auto = m.auto ?? (Boolean(hit) || (media && flow !== null));
     if (hit) {
       const e = hit.effect;
       if (e.kind === 'start') {

@@ -2,14 +2,17 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { inflateRawSync } from 'node:zlib';
 import { zonedToUtc } from '../core/time.js';
+import { parsePanelCsv, parsePanelJson } from './panel-export.js';
 
 /**
  * Lee los chats exportados desde WhatsApp («Más > Exportar chat», sin archivos o con archivos): el
  * `.txt` de Android o el `_chat.txt` dentro del `.zip` de iPhone. Solo texto: la media llega como
  * "[imagen]", "[nota de voz]", etc., igual que la ve la IA en el bot.
  */
-export type ExportMessage = { sender: string; text: string; at: Date };
-export type ExportChat = { file: string; messages: ExportMessage[] };
+/** `auto`: se sabe si lo mandó el flujo (exportación del panel); si falta, se deduce por el texto. */
+export type ExportMessage = { sender: string; text: string; at: Date; auto?: boolean };
+/** `business`: quién es el negocio en este chat, cuando se sabe (exportación del panel). */
+export type ExportChat = { file: string; messages: ExportMessage[]; business?: string };
 
 // Android: "12/11/24, 14:05 - Ana: hola" · iPhone: "[12/11/24, 14:05:33] Ana: hola" (también con "p. m.").
 const LINE =
@@ -99,8 +102,15 @@ export function zipTextEntries(buf: Buffer): { name: string; text: string }[] {
   return out;
 }
 
-/** Todos los chats exportados de una carpeta (.txt y .zip; también en subcarpetas). */
-export function readExportFolder(dir: string, timeZone = 'America/Santiago'): ExportChat[] {
+/**
+ * Todos los chats exportados de una carpeta (también en subcarpetas): de WhatsApp (.txt y .zip)
+ * y del panel de esta herramienta (.csv y .json). Los archivos que no se entienden se avisan en `skipped`.
+ */
+export function readExportFolder(
+  dir: string,
+  timeZone = 'America/Santiago',
+  skipped: string[] = [],
+): ExportChat[] {
   const chats: ExportChat[] = [];
   const walk = (d: string) => {
     for (const name of readdirSync(d).sort()) {
@@ -110,6 +120,14 @@ export function readExportFolder(dir: string, timeZone = 'America/Santiago'): Ex
       else if (/\.zip$/i.test(name)) {
         for (const e of zipTextEntries(readFileSync(full))) {
           chats.push(parseWhatsAppExport(e.text, `${path.relative(dir, full)}/${e.name}`, timeZone));
+        }
+      } else if (/\.(csv|json)$/i.test(name)) {
+        const rel = path.relative(dir, full);
+        try {
+          const text = readFileSync(full, 'utf8');
+          chats.push(...(/\.json$/i.test(name) ? parsePanelJson(text, rel) : parsePanelCsv(text, rel, timeZone)));
+        } catch (e) {
+          skipped.push(`${rel}: ${(e as Error).message}`);
         }
       }
     }

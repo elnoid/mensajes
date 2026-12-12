@@ -16,6 +16,7 @@ import { createConnection } from '../db/repos/connections.js';
 import { activeFlowsForConnection, getActiveFlow, listFlowNames } from '../db/repos/flows.js';
 import { businessSender, buildTurns, evaluateTurn, type FlowRef, flowMatchers } from '../eval/compare.js';
 import { type Result, reportCsv, reportHtml, summarize } from '../eval/report.js';
+import { PANEL_BUSINESS } from '../eval/panel-export.js';
 import { readExportFolder } from '../eval/whatsapp-export.js';
 import { accountDir, parseFlowFile, readVariables } from '../flows/loader.js';
 import { type FlowDefinition, renderText } from '../flows/schema.js';
@@ -24,7 +25,7 @@ import { contextVariables } from '../panel/ai-context.js';
 /**
  * Compara la IA con conversaciones reales exportadas de WhatsApp (gasta centavos de la API):
  *   npm run ai:comparar                              → chats de data/eval/conversaciones/
- *   npm run ai:comparar -- --carpeta "C:\ruta"       → otra carpeta (.txt o .zip de «Exportar chat»)
+ *   npm run ai:comparar -- --carpeta "C:\ruta"       → otra carpeta (.txt/.zip de WhatsApp o .csv/.json del panel)
  *   npm run ai:comparar -- --limite 300              → cuántos puntos evaluar como máximo (100 por defecto)
  *   npm run ai:comparar -- --negocio "Anto & Leo"    → nombre del negocio en los chats (si no lo detecta)
  *   npm run ai:comparar -- --connection prueba       → número cuyos flujos, contexto y banco se usan
@@ -51,13 +52,15 @@ const folder = path.resolve(values.carpeta ?? path.join(config.dataDir, 'eval', 
 if (!existsSync(folder)) {
   mkdirSync(folder, { recursive: true });
   out(`📂 Creé la carpeta ${folder}`);
-  out('   Pon ahí los chats exportados de WhatsApp (.txt o .zip) y vuelve a correr el comando.');
+  out('   Pon ahí los chats exportados de WhatsApp (.txt o .zip) o del panel («Chats» → Exportar, .csv o .json) y vuelve a correr el comando.');
   process.exit(1);
 }
 const timeZone = 'America/Santiago';
-const chats = readExportFolder(folder, timeZone);
+const skipped: string[] = [];
+const chats = readExportFolder(folder, timeZone, skipped);
+for (const s of skipped) out(`⚠️  No pude leer ${s}`);
 if (chats.length === 0) {
-  out(`❌ No encontré chats exportados (.txt o .zip) en ${folder}`);
+  out(`❌ No encontré chats exportados (.txt o .zip de WhatsApp, .csv o .json del panel) en ${folder}`);
   process.exit(1);
 }
 
@@ -108,12 +111,13 @@ const stageOn = (flow: string | null, stage: string) => {
 
 // ── Conversaciones ──
 const matchers = flowMatchers(flows);
-const business = businessSender(chats, matchers, values.negocio);
+const fromWhatsApp = chats.filter((c) => !c.business);
+const business = fromWhatsApp.length > 0 ? businessSender(fromWhatsApp, matchers, values.negocio) : PANEL_BUSINESS;
 if (!business) {
   out('❌ No pude saber quién es el negocio en los chats. Indícalo con --negocio "<nombre tal como sale en el chat>".');
   process.exit(1);
 }
-const turns = chats.flatMap((c) => buildTurns(c, business, flows, matchers));
+const turns = chats.flatMap((c) => buildTurns(c, c.business ?? business, flows, matchers));
 out(`💬 ${chats.length} chats · negocio: «${business}» · ${turns.length} puntos para comparar (se evalúan hasta ${limit})`);
 if (turns.length === 0) {
   out('❌ No hay mensajes de clientas. ¿El nombre del negocio es correcto? (usa --negocio)');
