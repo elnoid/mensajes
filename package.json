@@ -17,6 +17,7 @@
     "db:resumen": "tsx src/scripts/db-resumen.ts",
     "conexion:preparar": "tsx src/scripts/preparar-conexion.ts",
     "ai:eval": "tsx src/scripts/ai-eval.ts",
+    "ai:comparar": "tsx src/scripts/ai-comparar.ts",
     "simular": "tsx src/scripts/simular.ts",
     "panel:usuario": "tsx src/scripts/panel-usuario.ts",
     "panel:demo": "tsx src/scripts/panel-demo.ts",

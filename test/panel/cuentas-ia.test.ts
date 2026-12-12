@@ -35,7 +35,7 @@ async function setup() {
 describe('«Cuentas»: permiso y gasto de IA', () => {
   it('muestra el gasto de IA de los últimos 30 días de cada cuenta', async () => {
     const { b, vale } = await setup();
-    const now = Date.now();
+    const now = env.clock.now().getTime();
     gasto('otra', 0.5, new Date(now - 2 * 24 * 3600 * 1000));
     gasto('otra', 0.25, new Date(now - 10 * 24 * 3600 * 1000));
     gasto('otra', 9, new Date(now - 40 * 24 * 3600 * 1000));

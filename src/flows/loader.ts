@@ -150,7 +150,7 @@ function readTextFile(file: string): string {
   return readFileSync(file, 'utf8').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trimEnd();
 }
 
-function readVariables(dir: string): Record<string, string> {
+export function readVariables(dir: string): Record<string, string> {
   const vars: Record<string, string> = {};
   if (!existsSync(dir)) return vars;
   for (const file of readdirSync(dir)) {
