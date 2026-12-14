@@ -5,7 +5,13 @@ import { localDayAt } from '../core/time.js';
 import { SHORT_PAUSE_MS, scaleDelay } from '../core/time-scale.js';
 import { getChatState, isPaused } from '../db/repos/chat-state.js';
 import { getConnection, setConnectionAiPrompt, setQuietHours } from '../db/repos/connections.js';
-import { effectiveAiContext, syncAiContextFromFile } from '../db/repos/ai-contexts.js';
+import {
+  aiContextHash,
+  effectiveAiContext,
+  getActiveAiContext,
+  lastFileAiContextHash,
+  syncAiContextFromFile,
+} from '../db/repos/ai-contexts.js';
 import {
   type AiStage,
   aiConfigImported,
@@ -14,7 +20,6 @@ import {
   getAiSettings,
   markAiConfigImported,
   setAiSettings,
-  setConnectionAiEnabled,
 } from '../db/repos/ai-settings.js';
 import { type ContactRow, getContact, toRef } from '../db/repos/contacts.js';
 import { lastEventSince, logFlowEvent } from '../db/repos/events.js';
@@ -152,7 +157,6 @@ export class FlowEngine {
     const { setup } = this.opts;
     if (setup.quiet !== undefined) setQuietHours(db, connectionId, setup.quiet?.start ?? null, setup.quiet?.end ?? null);
     if (setup.configured) setConnectionAiPrompt(db, connectionId, setup.ai?.promptName ?? null);
-    this.importConfigAi();
     // Flujos de archivo que lista config.json: se importan a la cuenta dueña del número y quedan marcados en él.
     const owner = flowOwnerOf(db, connectionId);
     for (const f of setup.flows) {
@@ -163,6 +167,7 @@ export class FlowEngine {
       if (row.hash === f.hash) this.definitions.set(row.id, f.definition);
     }
     this.reloadFlows();
+    this.importConfigAi();
     this.scheduler.recover();
   }
 
@@ -171,10 +176,10 @@ export class FlowEngine {
    * versión activa (tras editar, cambiar de versión o cambiar "Dónde funciona" en el panel).
    */
   /**
-   * Compatibilidad con el "ia" de config.json. La primera vez: el texto de prompts/<nombre>.md pasa a
-   * ser el contexto general de la cuenta (tal cual), la IA queda encendida en el número y el límite
-   * pasa a la cuenta si no tenía uno. Después solo se revisa si el archivo cambió (versión nueva, como
-   * flows/*.json); encender, apagar y el límite se manejan en el panel.
+   * Compatibilidad con el "ia" de config.json: el texto de prompts/<nombre>.md es el prompt del flujo
+   * con ese nombre (o, si no hay uno, de cada flujo de este número). Entra tal cual como versión nueva
+   * solo si el archivo cambió (como flows/*.json); lo demás se maneja en la IA de cada flujo. La primera
+   * vez, el límite pasa a la cuenta si no tenía uno.
    */
   private importConfigAi(): void {
     const { db, connectionId, log } = this.rt;
@@ -182,22 +187,27 @@ export class FlowEngine {
     if (!ai) return;
     const owner = flowOwnerOf(db, connectionId);
     const now = this.rt.now();
+    const names = this.activeFlows.map((f) => f.name);
+    const targets = names.includes(ai.promptName) ? [ai.promptName] : names;
+    // El archivo que antes se importó como contexto general ya está copiado en los flujos (migración 10):
+    // si no cambió desde entonces, no reemplaza lo que se editó en el panel.
+    const importedAsGeneral = lastFileAiContextHash(db, owner, null) === aiContextHash(ai.template);
     db.transaction(() => {
-      const { row, replacedPanel } = syncAiContextFromFile(db, owner, null, ai.template);
-      if (replacedPanel) log.warn({ prompt: ai.promptName, version: row.version }, 'prompts/<nombre>.md cambió: reemplaza el contexto editado en el panel');
-      if (aiConfigImported(db, connectionId)) {
-        log.info('"ia" de config.json ya se importó: la IA se maneja en el panel');
-        return;
+      for (const flow of targets) {
+        if (importedAsGeneral && getActiveAiContext(db, owner, flow) && !lastFileAiContextHash(db, owner, flow)) continue;
+        const { row, replacedPanel } = syncAiContextFromFile(db, owner, flow, ai.template);
+        if (replacedPanel) {
+          log.warn({ prompt: ai.promptName, flujo: flow, version: row.version }, 'prompts/<nombre>.md cambió: reemplaza el prompt editado en el panel');
+        }
       }
-      setConnectionAiEnabled(db, connectionId, true, now);
-      const settings = getAiSettings(db, owner);
-      if (!settings.saved) setAiSettings(db, owner, { enabled: true, dailyLimit: ai.dailyLimit }, null, now);
+      if (aiConfigImported(db, connectionId)) return;
+      if (!getAiSettings(db, owner).saved) setAiSettings(db, owner, { dailyLimit: ai.dailyLimit }, null, now);
       markAiConfigImported(db, connectionId, now);
-      log.info({ prompt: ai.promptName }, '"ia" de config.json importado: contexto general de la cuenta y IA encendida en el número');
+      log.info({ prompt: ai.promptName, flujos: targets }, '"ia" de config.json importado como prompt de la IA del flujo');
     })();
   }
 
-  /** Servicios para este momento: con IA si el número la tiene encendida (y hay clave), si no, sin IA. */
+  /** Servicios para este momento: con IA si el número puede usarla (y hay clave), si no, sin IA. */
   private services(): AiServices {
     return this.opts.ai && aiStatusFor(this.rt.db, this.rt.connectionId).active ? this.opts.ai : this.opts.basicAi;
   }
@@ -687,7 +697,7 @@ export class FlowEngine {
       this.contactEvent(contact.id, run?.id ?? null, 'ai_reply_stage_off', { flujo: flowName, momento: stage });
       return;
     }
-    // Contexto: el del flujo si tiene uno propio; si no, el general de la cuenta.
+    // Prompt: el del flujo en que va la clienta (sin flujo o sin prompt, la IA no responde).
     const context = effectiveAiContext(db, status.owner, flowName);
     let prompt: string | null = null;
     try {

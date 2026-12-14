@@ -3,10 +3,10 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { replySystem } from '../../src/ai/claude-replies.js';
 import { renderText } from '../../src/flows/schema.js';
-import { getActiveAiContext, listAiContextVersions, savePanelAiContext } from '../../src/db/repos/ai-contexts.js';
-import { getAiSettings, setAiSettings, setAiStage, setConnectionAiEnabled } from '../../src/db/repos/ai-settings.js';
+import { aiContextHash, getActiveAiContext, listAiContextVersions, savePanelAiContext } from '../../src/db/repos/ai-contexts.js';
+import { getAiSettings, setAiStage, setPanelUserAiAllowed } from '../../src/db/repos/ai-settings.js';
 import { listFlowEvents } from '../../src/db/repos/events.js';
-import { createPanelUser } from '../../src/db/repos/panel-users.js';
+import { createPanelUser, setConnectionOwner } from '../../src/db/repos/panel-users.js';
 import type { DB } from '../../src/db/database.js';
 import { FakeClaudeClient } from '../../src/ai/fakes.js';
 import { listAiCalls } from '../../src/db/repos/ai-calls.js';
@@ -18,7 +18,7 @@ import { listRuns } from '../../src/db/repos/runs.js';
 import { listContactTags } from '../../src/db/repos/tags.js';
 import { selfChatJid } from '../../src/whatsapp/jid.js';
 import { BANCO_PRUEBA, makeDataDir } from '../fixtures.js';
-import { CLIENTA, CLIENTA2, setup, type SetupOptions } from '../helpers.js';
+import { CLIENTA, setup, type SetupOptions } from '../helpers.js';
 
 const S = 1000;
 const MIN = 60 * S;
@@ -55,13 +55,33 @@ async function iniciar(
   return { ...s, a, clienta, yo, aClienta, alYo, contacto, t0: s.clock.now().getTime() };
 }
 
+/**
+ * Lleva a la clienta hasta «Esperando aporte» (la IA ve el "sí" y, con el simulado, no responde) y deja
+ * en cero las llamadas a la IA. Devuelve cuántos mensajes le mandó el flujo.
+ */
+async function esperandoAporte(t: Awaited<ReturnType<typeof iniciar>>): Promise<number> {
+  await t.clienta('Quiero coser');
+  await t.advance(20 * S);
+  await t.clienta('sí');
+  await t.advance(2 * MIN);
+  t.ai.replies.calls.length = 0;
+  return t.aClienta().length;
+}
+
 describe('respuestas de la IA', () => {
-  it('responde a alguien sin flujo, con el prompt de la conexión y la conversación', async () => {
+  it('sin flujo no responde; en el flujo responde con su prompt y la conversación', async () => {
     const t = await iniciar();
-    expect(getConnection(t.db, 'ventas')).toMatchObject({ ai_enabled: 1, ai_prompt: 'costura' });
-    expect(getActiveAiContext(t.db, null, null)).toMatchObject({ flow_name: null, version: 1, source: 'archivo' });
-    t.ai.replies.next.push(RESPUESTA);
+    expect(getConnection(t.db, 'ventas')).toMatchObject({ ai_prompt: 'costura' });
+    expect(getActiveAiContext(t.db, null, 'costura')).toMatchObject({ flow_name: 'costura', version: 1, source: 'archivo' });
+    expect(getActiveAiContext(t.db, null, null)).toBeUndefined();
     await t.clienta('hola, ¿de qué se trata?');
+    await t.advance(MIN);
+    expect(t.ai.replies.calls).toHaveLength(0);
+    expect(listFlowEvents(t.db, 'ventas').map((e) => e.event)).toContain('ai_reply_no_context');
+
+    const antes = await esperandoAporte(t);
+    t.ai.replies.next.push(RESPUESTA);
+    await t.clienta('¿los moldes vienen en tamaño real?');
     await t.advance(7 * S);
     expect(t.ai.replies.calls).toHaveLength(0); // espera 8 s por si escribe más
     await t.advance(10 * S);
@@ -69,27 +89,29 @@ describe('respuestas de la IA', () => {
     const call = t.ai.replies.calls[0]!;
     expect(call.prompt).toContain('18 Proyectos de Costura para tu Hogar');
     expect(call.prompt).toContain(BANCO_PRUEBA); // {{banco}} resuelto
-    expect(call.situation).toMatch(/^Todavía no inicia el flujo/);
     expect(call).toMatchObject({ contactName: 'Ana', timeZone: 'America/Santiago' });
-    expect(call.history.map((l) => [l.from, l.text])).toEqual([['clienta', 'hola, ¿de qué se trata?']]);
+    expect(call.history.at(-1)).toMatchObject({ from: 'clienta', text: '¿los moldes vienen en tamaño real?' });
 
-    expect(t.aClienta().map((m) => m.text)).toEqual([RESPUESTA.reply]);
+    expect(t.aClienta().slice(antes).map((m) => m.text)).toEqual([RESPUESTA.reply]);
     expect(t.a.presences.at(-1)).toMatchObject({ presence: 'composing' });
     expect(listMessages(t.db, 'ventas').at(-1)).toMatchObject({ direction: 'out', sent_by: 'ai', body: RESPUESTA.reply });
+    const ev = listFlowEvents(t.db, 'ventas').filter((e) => e.event === 'ai_reply').at(-1)!;
+    expect(JSON.parse(ev.detail_json!)).toMatchObject({ contexto: { de: 'flujo', flujo: 'costura', version: 1 } });
   });
 
   it('agrupa mensajes seguidos y responde una sola vez', async () => {
     const t = await iniciar();
+    const antes = await esperandoAporte(t);
     t.ai.replies.next.push(RESPUESTA);
-    await t.clienta('hola');
+    await t.clienta('oye');
     await t.advance(3 * S);
     await t.clienta('vi el anuncio');
     await t.advance(5 * S);
     await t.clienta('¿cuánto cuesta?');
     await t.advance(20 * S);
     expect(t.ai.replies.calls).toHaveLength(1);
-    expect(t.ai.replies.calls[0]!.history.map((l) => l.text)).toEqual(['hola', 'vi el anuncio', '¿cuánto cuesta?']);
-    expect(t.aClienta()).toHaveLength(1);
+    expect(t.ai.replies.calls[0]!.history.slice(-3).map((l) => l.text)).toEqual(['oye', 'vi el anuncio', '¿cuánto cuesta?']);
+    expect(t.aClienta()).toHaveLength(antes + 1);
   });
 
   it('durante la secuencia no interrumpe: responde después del paso 15', async () => {
@@ -124,10 +146,11 @@ describe('respuestas de la IA', () => {
 
   it('si necesita una persona, responde y avisa al chat "Yo"', async () => {
     const t = await iniciar();
+    const antes = await esperandoAporte(t);
     t.ai.replies.next.push({ respond: true, reply: 'Déjame revisarlo y te cuento 🤍', needsHuman: true, humanReason: 'pregunta por envío a domicilio' });
     await t.clienta('¿hacen envíos del libro impreso a Temuco?');
     await t.advance(10 * S);
-    expect(t.aClienta().map((m) => m.text)).toEqual(['Déjame revisarlo y te cuento 🤍']);
+    expect(t.aClienta().slice(antes).map((m) => m.text)).toEqual(['Déjame revisarlo y te cuento 🤍']);
     expect(t.alYo().map((m) => m.text)).toEqual([
       '🙋 Ana (+56 9 1111 1111) necesita respuesta tuya.\nÚltimo mensaje: «¿hacen envíos del libro impreso a Temuco?»\nMotivo: pregunta por envío a domicilio',
     ]);
@@ -153,12 +176,13 @@ describe('respuestas de la IA', () => {
 
   it('si la IA no está disponible, no responde y avisa como máximo una vez por hora', async () => {
     const t = await iniciar();
+    const antes = await esperandoAporte(t);
     t.ai.replies.next.push(null, null, null);
     await t.clienta('hola');
     await t.advance(20 * S);
     await t.clienta('¿hola?');
     await t.advance(20 * S);
-    expect(t.aClienta()).toHaveLength(0);
+    expect(t.aClienta()).toHaveLength(antes);
     expect(t.alYo().map((m) => m.text)).toEqual([
       '⚠️ La IA no pudo responder a Ana (+56 9 1111 1111). Revisa el chat (y la clave o el saldo de la API).',
     ]);
@@ -180,76 +204,59 @@ describe('respuestas de la IA', () => {
     expect(listJobs(t.db, 'ventas').find((j) => j.kind === 'ai_reply')?.status).toBe('discarded');
   });
 
-  it('sin "ia" en config.json la IA viene encendida, pero sin contexto no responde', async () => {
+  it('sin "ia" en config.json el flujo no tiene prompt y la IA no responde hasta que se escribe uno', async () => {
     const t = await iniciar({ ia: null });
-    t.ai.intents.rules['ya pagué'] = 'ya_pague';
-    await t.clienta('hola');
+    await esperandoAporte(t);
+    await t.clienta('¿qué venden?');
     await t.advance(MIN);
     expect(t.ai.replies.calls).toHaveLength(0);
-    expect(getConnection(t.db, 'ventas')).toMatchObject({ ai_enabled: 1 });
     expect(listFlowEvents(t.db, 'ventas').map((e) => e.event)).toContain('ai_reply_no_context');
 
-    // Con un contexto general guardado (desde el panel), responde con ese texto.
-    savePanelAiContext(t.db, null, null, 'Vendemos velas. Cuenta: {{banco}}', usuaria(t.db));
+    // Con un prompt guardado en el flujo (desde el panel), responde con ese texto.
+    savePanelAiContext(t.db, null, 'costura', 'Vendemos velas. Cuenta: {{banco}}', usuaria(t.db));
     t.ai.replies.next.push(RESPUESTA);
-    await t.clienta('¿qué venden?');
+    await t.clienta('¿y qué más?');
     await t.advance(MIN);
     expect(t.ai.replies.calls[0]!.prompt).toBe(`Vendemos velas. Cuenta: ${BANCO_PRUEBA}`);
   });
 
-  it('aislamiento: la IA apagada en un número no responde ahí', async () => {
-    const t = await iniciar({ conexiones: [{ id: 'ventas', ia: true }, { id: 'otra', ia: false }] });
-    setConnectionAiEnabled(t.db, 'otra', false, t.clock.now());
-    t.ai.replies.next.push(RESPUESTA);
-    await t.clienta('hola', CLIENTA2, 'otra');
-    await t.clienta('hola', CLIENTA2, 'ventas');
-    await t.advance(MIN);
-    expect(t.ai.replies.calls.map((c) => c.connectionId)).toEqual(['ventas']);
-    expect(t.adapter('otra').sent).toHaveLength(0);
-    expect(t.aClienta(CLIENTA2, 'ventas')).toHaveLength(1);
-  });
-
-  it('importa el "ia" de config.json una sola vez: después manda lo guardado en la base', async () => {
-    const t = await iniciar({ ia: { limite_diario: 7 } });
-    const general = getActiveAiContext(t.db, null, null)!;
-    expect(general).toMatchObject({ version: 1, source: 'archivo', flow_name: null });
-    expect(general.text).toBe(readFileSync(path.resolve('prompts', 'costura.md'), 'utf8').replace(/\r\n?/g, '\n').trimEnd());
-    expect(getAiSettings(t.db, null)).toEqual({ enabled: true, dailyLimit: 7, saved: true });
-
-    // Se apaga en la base (como hará el panel) y se reinicia el número: sigue apagada.
-    setConnectionAiEnabled(t.db, 'ventas', false, t.clock.now());
+  it('tras la migración 10, el archivo ya importado como contexto general no pisa lo editado en el panel', async () => {
+    const t = await iniciar();
+    const file = getActiveAiContext(t.db, null, 'costura')!.text;
+    // Como quedó una base que venía con contexto general del archivo y una edición en el panel,
+    // copiada al flujo por la migración: el flujo no tiene versiones de archivo propias.
+    t.db.prepare('DELETE FROM ai_contexts').run();
+    t.db
+      .prepare(`INSERT INTO ai_contexts (owner_id, flow_name, version, text, hash, active, source) VALUES (NULL, NULL, 1, ?, ?, 0, 'archivo')`)
+      .run(file, aiContextHash(file));
+    const ana = usuaria(t.db);
+    savePanelAiContext(t.db, null, null, 'Editado en el panel', ana);
+    savePanelAiContext(t.db, null, 'costura', 'Editado en el panel', ana);
     await t.manager.stop('ventas');
     await t.manager.start('ventas');
-    expect(getConnection(t.db, 'ventas')).toMatchObject({ ai_enabled: 0 });
-    expect(listAiContextVersions(t.db, null, null)).toHaveLength(1);
-    await t.clienta('hola');
-    await t.advance(MIN);
-    expect(t.ai.replies.calls).toHaveLength(0);
+    expect(getActiveAiContext(t.db, null, 'costura')).toMatchObject({ text: 'Editado en el panel', version: 1 });
   });
 
-  it('usa el contexto del flujo en que va la clienta; sin flujo, el general', async () => {
-    const t = await iniciar();
-    savePanelAiContext(t.db, null, 'costura', 'Contexto propio de costura', usuaria(t.db));
-    await t.clienta('hola');
-    await t.advance(MIN);
-    expect(t.ai.replies.calls.at(-1)!.prompt).toContain('18 Proyectos de Costura para tu Hogar'); // general
-    await t.clienta('Quiero coser');
-    await t.advance(20 * S);
-    await t.clienta('sí');
-    await t.advance(2 * MIN);
-    expect(t.ai.replies.calls.at(-1)!.prompt).toBe('Contexto propio de costura');
-    const ev = listFlowEvents(t.db, 'ventas').filter((e) => e.event === 'ai_reply').at(-1)!;
-    expect(JSON.parse(ev.detail_json!)).toMatchObject({ contexto: { de: 'flujo', flujo: 'costura', version: 1 } });
+  it('importa el "ia" de config.json como prompt del flujo: después manda lo guardado en el panel', async () => {
+    const t = await iniciar({ ia: { limite_diario: 7 } });
+    const prompt = getActiveAiContext(t.db, null, 'costura')!;
+    expect(prompt).toMatchObject({ version: 1, source: 'archivo', flow_name: 'costura' });
+    expect(prompt.text).toBe(readFileSync(path.resolve('prompts', 'costura.md'), 'utf8').replace(/\r\n?/g, '\n').trimEnd());
+    expect(getAiSettings(t.db, null)).toEqual({ enabled: true, dailyLimit: 7, saved: true });
+
+    // Se edita en el panel y se reinicia el número: el archivo no cambió, así que sigue lo del panel.
+    savePanelAiContext(t.db, null, 'costura', 'Prompt editado en el panel', usuaria(t.db));
+    await t.manager.stop('ventas');
+    await t.manager.start('ventas');
+    expect(listAiContextVersions(t.db, null, 'costura')).toHaveLength(2);
+    expect(getActiveAiContext(t.db, null, 'costura')).toMatchObject({ version: 2, source: 'panel' });
+    expect(getActiveAiContext(t.db, null, null)).toBeUndefined();
   });
 
   it('no responde en los momentos que la cuenta apagó', async () => {
     const t = await iniciar();
-    setAiStage(t.db, null, null, 'sin_flujo', false);
     setAiStage(t.db, null, 'costura', 'waiting_payment', false);
     t.ai.intents.rules['ya pagué'] = 'ya_pague';
-    await t.clienta('hola');
-    await t.advance(MIN);
-    expect(t.ai.replies.calls).toHaveLength(0);
     await t.clienta('Quiero coser');
     await t.advance(20 * S);
     await t.clienta('sí'); // se revisa al terminar la secuencia: ya está esperando el aporte (apagado)
@@ -258,7 +265,6 @@ describe('respuestas de la IA', () => {
     await t.advance(MIN);
     expect(t.ai.replies.calls).toHaveLength(0);
     expect(listFlowEvents(t.db, 'ventas').filter((e) => e.event === 'ai_reply_stage_off').map((e) => JSON.parse(e.detail_json!))).toEqual([
-      { flujo: null, momento: 'sin_flujo' },
       { flujo: 'costura', momento: 'waiting_payment' },
       { flujo: 'costura', momento: 'waiting_payment' },
     ]);
@@ -272,9 +278,11 @@ describe('respuestas de la IA', () => {
     expect(listContactTags(t.db, 'ventas', t.contacto().id)).toContain('dice que pagó');
   });
 
-  it('con la IA apagada en la cuenta usa el respaldo sin IA (comprobantes dudosos)', async () => {
+  it('sin permiso de la administradora usa el respaldo sin IA (comprobantes dudosos)', async () => {
     const t = await iniciar();
-    setAiSettings(t.db, null, { enabled: false }, null, t.clock.now());
+    const duena = usuaria(t.db);
+    setConnectionOwner(t.db, 'ventas', duena);
+    setPanelUserAiAllowed(t.db, duena, false);
     t.ai.receipts.next.push({ status: 'valid', amount: 10000 });
     await t.clienta('Quiero coser');
     await t.advance(20 * S);
@@ -331,19 +339,24 @@ describe('con el cliente de Claude simulado', () => {
   it('límite diario de respuestas: avisa una sola vez', async () => {
     const claude = new FakeClaudeClient();
     claude.handlers.reply = () => ({ respond: true, reply: 'ok 😊', needs_human: false, human_reason: null });
-    const t = await iniciar({ claude, ia: { limite_diario: 2 } });
+    const t = await iniciar({ claude, ia: { limite_diario: 3 } });
+    await t.clienta('Quiero coser');
+    await t.advance(20 * S);
+    await t.clienta('sí'); // la IA le responde: 1 de 3
+    await t.advance(2 * MIN);
+    const antes = t.aClienta().length;
     for (const texto of ['a', 'b', 'c', 'd']) {
       await t.clienta(texto);
       await t.advance(20 * S);
     }
-    expect(t.aClienta()).toHaveLength(2);
+    expect(t.aClienta()).toHaveLength(antes + 2);
     expect(t.alYo().map((m) => m.text)).toEqual([
-      '🔇 Ana (+56 9 1111 1111) superó 2 respuestas automáticas en 24 h. La IA no le responde hasta mañana; revisa el chat.',
+      '🔇 Ana (+56 9 1111 1111) superó 3 respuestas automáticas en 24 h. La IA no le responde hasta mañana; revisa el chat.',
     ]);
     t.clock.advance(24 * 60 * MIN);
     await t.clienta('e');
     await t.advance(20 * S);
-    expect(t.aClienta()).toHaveLength(3);
+    expect(t.aClienta()).toHaveLength(antes + 3);
   });
 
   it('si Claude falla, la intención usa palabras clave y el flujo sigue', async () => {

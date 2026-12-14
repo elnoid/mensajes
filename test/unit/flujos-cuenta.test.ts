@@ -136,14 +136,13 @@ describe('flujos de la cuenta y dónde funcionan', () => {
     expect(setup.variables.banco).toBe('Banco de Bea');
   });
 
-  it('al pasar un número, la IA de sus flujos lo acompaña y la cuenta nueva recibe el contexto general si no tiene', () => {
+  it('al pasar un número, el prompt y los momentos de la IA de sus flujos lo acompañan', () => {
     const { db, ana, bea } = base();
     const dataDir = mkdtempSync(path.join(os.tmpdir(), 'cuentas-'));
     upsertFlowVersion(db, ana, 'solo_a2', def('solo_a2', ['uno']), 'h1');
     setFlowTargets(db, ana, 'solo_a2', ['a2']);
     upsertFlowVersion(db, ana, 'costura', def('costura', ['coser']), 'h3');
     setFlowTargets(db, ana, 'costura', ['a1', 'a2']);
-    savePanelAiContext(db, ana, null, 'General de Ana', ana);
     savePanelAiContext(db, ana, 'solo_a2', 'Solo v1', ana);
     savePanelAiContext(db, ana, 'solo_a2', 'Solo v2', ana);
     setAiStage(db, ana, 'solo_a2', 'paid', false);
@@ -168,13 +167,7 @@ describe('flujos de la cuenta y dónde funcionan', () => {
     expect(listAiStagesOff(db, bea, 'costura_a2')).toEqual(['lost']);
     expect(getActiveAiContext(db, ana, 'costura')!.text).toBe('Costura de Ana');
     expect(getActiveAiContext(db, bea, 'costura')!.text).toBe('Costura de Bea');
-    // Bea no tenía contexto general: recibe una copia del de Ana.
-    expect(getActiveAiContext(db, bea, null)!.text).toBe('General de Ana');
-
-    // Si la cuenta que recibe ya tiene contexto general, no se toca.
-    savePanelAiContext(db, ana, null, 'General de Ana v2', ana);
-    transferNumber(db, dataDir, 'a1', bea);
-    expect(getActiveAiContext(db, bea, null)!.text).toBe('General de Ana');
+    expect(getActiveAiContext(db, bea, null)).toBeUndefined(); // no hay contexto general que copiar
   });
 
   it('los archivos de antes (data/conexiones/<id>/) se copian a la cuenta sin borrarlos', () => {

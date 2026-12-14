@@ -28,8 +28,8 @@ import { contextVariables } from '../panel/ai-context.js';
  *   npm run ai:comparar -- --carpeta "C:\ruta"       → otra carpeta (.txt/.zip de WhatsApp o .csv/.json del panel)
  *   npm run ai:comparar -- --limite 300              → cuántos puntos evaluar como máximo (100 por defecto)
  *   npm run ai:comparar -- --negocio "Anto & Leo"    → nombre del negocio en los chats (si no lo detecta)
- *   npm run ai:comparar -- --connection prueba       → número cuyos flujos, contexto y banco se usan
- * Usa los flujos, el contexto y los momentos de la cuenta guardados en data/app.db (solo los lee) y
+ *   npm run ai:comparar -- --connection prueba       → número cuyos flujos, prompts y banco se usan
+ * Usa los flujos, el prompt de cada flujo y los momentos de la cuenta guardados en data/app.db (solo los lee) y
  * deja el informe en data/eval/comparacion/ (HTML para leer y CSV para Excel). No envía nada a WhatsApp.
  */
 const out = (line = ''): void => void process.stdout.write(`${line}\n`);
@@ -64,7 +64,7 @@ if (chats.length === 0) {
   process.exit(1);
 }
 
-// ── Flujos, contexto y momentos de la cuenta (data/app.db, solo lectura) ──
+// ── Flujos, prompts y momentos de la cuenta (data/app.db, solo lectura) ──
 const notes: string[] = [];
 const dbFile = path.join(config.dataDir, 'app.db');
 const real: DB | null = existsSync(dbFile) ? (new Database(dbFile, { readonly: true, fileMustExist: true }) as DB) : null;
@@ -93,14 +93,20 @@ const fill = (text: string, extra: Record<string, string> = {}) => {
   for (const v of contextVariables(text)) all[v] ??= `(dato «${v}» de tu cuenta)`;
   return renderText(text, all);
 };
-const promptFile = path.resolve('prompts', 'costura.md');
+/** Prompt del flujo en la cuenta; si no tiene, prompts/<flujo>.md. Sin flujo, ninguno (el bot no responde). */
 const contextFor = (flow: string | null) => {
+  if (!flow) return null;
   const c = real ? effectiveAiContext(real, owner, flow) : null;
-  if (c) return { text: fill(c.row.text), label: c.from === 'flujo' ? `propio de «${c.row.flow_name}», versión ${c.row.version}` : `general, versión ${c.row.version}` };
-  if (!existsSync(promptFile)) return null;
-  return { text: fill(readFileSync(promptFile, 'utf8').replace(/\r\n?/g, '\n').trimEnd()), label: 'prompts/costura.md' };
+  if (c) return { text: fill(c.row.text), label: `prompt de «${c.row.flow_name}», versión ${c.row.version}` };
+  const file = path.resolve('prompts', `${flow}.md`);
+  if (!existsSync(file)) return null;
+  if (!fallbackPrompts.has(flow)) {
+    fallbackPrompts.add(flow);
+    notes.push(`El flujo «${flow}» no tiene prompt en data/app.db: usé prompts/${flow}.md.`);
+  }
+  return { text: fill(readFileSync(file, 'utf8').replace(/\r\n?/g, '\n').trimEnd()), label: `prompts/${flow}.md` };
 };
-if (!real || !effectiveAiContext(real, owner, null)) notes.push('La cuenta no tiene contexto general en data/app.db: sin flujo se usó prompts/costura.md.');
+const fallbackPrompts = new Set<string>();
 const stageOn = (flow: string | null, stage: string) => {
   try {
     return real ? aiStageOn(real, owner, flow, stage as Parameters<typeof aiStageOn>[3]) : true;

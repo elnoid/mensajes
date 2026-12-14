@@ -2,11 +2,11 @@ import { type DB, nowIso } from '../database.js';
 import type { FlowOwner } from './flows.js';
 
 /**
- * Encendido y límite de la IA de cada cuenta (`ai_settings`, una fila por cuenta; owner null = números
- * sin dueña). En qué números funciona lo dice `connections.ai_enabled`. La administradora decide si
- * cada cuenta puede usarla (`panel_users.ai_allowed`). La IA responde en un número solo si las tres
- * cosas están en sí. Por defecto viene encendida: la cuenta encendida, los números nuevos marcados y
- * todos los momentos del flujo activos (`ai_stages_off` guarda solo los que la cuenta apaga).
+ * Límite de la IA de cada cuenta (`ai_settings`, una fila por cuenta; owner null = números sin dueña)
+ * y momentos de cada flujo en que responde (`ai_stages_off` guarda solo los que la cuenta apaga). La
+ * administradora decide si cada cuenta puede usarla (`panel_users.ai_allowed`). Desde la migración 10
+ * `ai_settings.enabled` y `connections.ai_enabled` quedan siempre en 1 y no se usan: la IA responde en
+ * cada flujo que tiene prompt.
  */
 export const DEFAULT_AI_DAILY_LIMIT = 20;
 export const MAX_AI_DAILY_LIMIT = 500;
@@ -85,29 +85,27 @@ export function setPanelUserAiAllowed(db: DB, userId: number, allowed: boolean):
 
 export type AiStatus =
   | { active: true; owner: FlowOwner; dailyLimit: number }
-  | { active: false; owner: FlowOwner; reason: 'sin_numero' | 'archivado' | 'sin_permiso' | 'apagada' | 'no_marcado' };
+  | { active: false; owner: FlowOwner; reason: 'sin_numero' | 'archivado' | 'sin_permiso' };
 
 /**
- * ¿Responde la IA en este número? Sí si la cuenta la tiene encendida, el número está marcado, no está
- * eliminado y la administradora le dio permiso a la cuenta (los números sin dueña no lo necesitan).
+ * ¿Puede usar la IA este número? Sí si no está eliminado y la administradora le dio permiso a la cuenta
+ * (los números sin dueña no lo necesitan). Desde la migración 10 no hay encendido por cuenta ni por
+ * número: la IA responde en los flujos que tienen prompt, en los momentos marcados de cada uno.
  */
 export function aiStatusFor(db: DB, connectionId: string): AiStatus {
   const c = db
     .prepare(
-      `SELECT c.owner_id, c.ai_enabled, c.archived_at, u.ai_allowed
+      `SELECT c.owner_id, c.archived_at, u.ai_allowed
        FROM connections c LEFT JOIN panel_users u ON u.id = c.owner_id WHERE c.id = ?`,
     )
     .get(connectionId) as
-    | { owner_id: number | null; ai_enabled: number; archived_at: string | null; ai_allowed: number | null }
+    | { owner_id: number | null; archived_at: string | null; ai_allowed: number | null }
     | undefined;
   if (!c) return { active: false, owner: null, reason: 'sin_numero' };
   const owner = c.owner_id;
   if (c.archived_at) return { active: false, owner, reason: 'archivado' };
   if (owner !== null && c.ai_allowed !== 1) return { active: false, owner, reason: 'sin_permiso' };
-  const settings = getAiSettings(db, owner);
-  if (!settings.enabled) return { active: false, owner, reason: 'apagada' };
-  if (c.ai_enabled !== 1) return { active: false, owner, reason: 'no_marcado' };
-  return { active: true, owner, dailyLimit: settings.dailyLimit };
+  return { active: true, owner, dailyLimit: getAiSettings(db, owner).dailyLimit };
 }
 
 /** ¿Ya se importó el "ia" del config.json de este número? */

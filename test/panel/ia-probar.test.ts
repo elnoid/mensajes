@@ -15,7 +15,7 @@ const RESPUESTA = { respond: true, reply: 'Sí, el material es digital 🤍', ne
 async function admin() {
   env = await panelWithBot();
   const u = await addUser(env.db, 'ana');
-  savePanelAiContext(env.db, null, null, 'Vendemos guías. Pago: {{banco}}', u.id);
+  savePanelAiContext(env.db, null, 'costura', 'Vendemos guías. Pago: {{banco}}', u.id);
   const b = new Browser(env.app);
   await b.login('ana');
   return { b, u };
@@ -32,13 +32,20 @@ function hiddenState(body: string): Record<string, string[]> {
 }
 
 describe('«Probar la IA»', () => {
-  it('sin flujo: responde con el contexto general y la situación real, sin enviar nada por WhatsApp', async () => {
+  it('sin flujo no responde; en el flujo responde con su prompt y la situación real, sin enviar nada por WhatsApp', async () => {
     const { b } = await admin();
-    const page = await b.get('/c/ventas/ia/probar');
-    expect(page.statusCode).toBe(200);
-    expect(page.body).toContain('Conversación de prueba');
-    expect(page.body).toContain('General, versión 1');
-    expect((await b.get('/c/ventas/ia')).body).toContain('href="/c/ventas/ia/probar"');
+    const start = await b.get('/c/ventas/ia/probar');
+    expect(start.statusCode).toBe(200);
+    expect(start.body).toContain('Sin flujo la IA no responde');
+    const none = await b.post('/c/ventas/ia/probar', { ...hiddenState(start.body), mensaje: '¿Es impreso?' });
+    expect(none.body).toContain('La clienta no va en ningún flujo: la IA no contesta');
+    expect(env.tester.replies.calls).toHaveLength(0);
+
+    const where = encodeURIComponent('costura|waiting_payment');
+    expect((await b.get('/c/ventas/flujos/costura/ia')).body).toContain(`href="/c/ventas/ia/probar?donde=${where}"`);
+    const page = await b.get(`/c/ventas/ia/probar?donde=${where}`);
+    expect(page.body).toContain('De «costura», versión 1');
+    expect(page.body).toContain('href="/c/ventas/flujos/costura/ia"');
 
     env.tester.replies.next.push(RESPUESTA);
     const res = await b.post('/c/ventas/ia/probar', { ...hiddenState(page.body), mensaje: '¿Es impreso?' });
@@ -46,8 +53,7 @@ describe('«Probar la IA»', () => {
     const call = env.tester.replies.calls[0]!;
     expect(call.contactId).toBeNull();
     expect(call.prompt).toBe(`Vendemos guías. Pago: ${BANCO_PRUEBA}`);
-    expect(call.situation).toBe('Todavía no inicia el flujo (no ha escrito "Quiero coser"); puede ser su primer mensaje.');
-    expect(call.history.map((l) => [l.from, l.text])).toEqual([['clienta', '¿Es impreso?']]);
+    expect(call.history.at(-1)).toMatchObject({ from: 'clienta', text: '¿Es impreso?' });
     expect(res.body).toContain('Sí, el material es digital 🤍');
     expect(listMessages(env.db, 'ventas')).toHaveLength(0);
     expect(env.adapter('ventas').sent).toHaveLength(0);
@@ -55,7 +61,11 @@ describe('«Probar la IA»', () => {
     // Sigue la conversación: la IA ve su respuesta anterior.
     env.tester.replies.next.push({ respond: false, reply: '', needsHuman: true, humanReason: 'quiere hablar con alguien' });
     const second = await b.post('/c/ventas/ia/probar', { ...hiddenState(res.body), mensaje: 'quiero hablar con una persona' });
-    expect(env.tester.replies.calls[1]!.history.map((l) => l.text)).toEqual(['¿Es impreso?', 'Sí, el material es digital 🤍', 'quiero hablar con una persona']);
+    expect(env.tester.replies.calls[1]!.history.slice(-3).map((l) => l.text)).toEqual([
+      '¿Es impreso?',
+      'Sí, el material es digital 🤍',
+      'quiero hablar con una persona',
+    ]);
     expect(second.body).toContain('La IA decidió no responder a este mensaje.');
     expect(second.body).toContain('Te avisaría en tu chat «Yo» para que respondas tú: quiere hablar con alguien.');
   });
@@ -90,7 +100,7 @@ describe('«Probar la IA»', () => {
     expect(env.tester.replies.calls[0]!.situation).toContain('Dijo que ya pagó; se le pidió el comprobante.');
   });
 
-  it('respeta los momentos apagados y el contexto propio del flujo', async () => {
+  it('respeta los momentos apagados y la versión activa del prompt', async () => {
     const { b, u } = await admin();
     setAiStage(env.db, null, 'costura', 'waiting_payment', false);
     const page = await b.get(`/c/ventas/ia/probar?donde=${encodeURIComponent('costura|waiting_payment')}`);
@@ -104,7 +114,7 @@ describe('«Probar la IA»', () => {
     env.tester.replies.next.push(RESPUESTA);
     const own = await b.post('/c/ventas/ia/probar', { ...hiddenState(page.body), mensaje: '¿es impreso?' });
     expect(env.tester.replies.calls[0]!.prompt).toBe('Solo costura');
-    expect(own.body).toContain('Propio de «costura», versión 1');
+    expect(own.body).toContain('De «costura», versión 2');
   });
 
   it('acceso, _csrf, permiso de la administradora y tope de pruebas del día', async () => {

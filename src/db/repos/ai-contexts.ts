@@ -3,11 +3,11 @@ import { type DB } from '../database.js';
 import type { FlowOwner } from './flows.js';
 
 /**
- * Contextos de la IA: texto libre de la cuenta que la IA usa como «información del negocio».
- * Son de la cuenta (`owner_id`; null = números sin dueña), como los flujos, y tienen versiones (una
- * sola activa). `flow_name` null = contexto general de la cuenta; con nombre = contexto propio de ese
- * flujo. Un flujo sin contexto propio activo usa el general. El texto se guarda con sus variables
- * sin reemplazar (p. ej. `{{banco}}`): los datos bancarios nunca entran a la base.
+ * Prompts de la IA: texto libre que la IA usa como instrucciones e información del negocio. Cada
+ * flujo tiene el suyo (`flow_name`); son de la cuenta (`owner_id`; null = números sin dueña), como
+ * los flujos, y tienen versiones (una sola activa). Desde la migración 10 no hay contexto general: las
+ * filas con `flow_name` null quedan guardadas, sin uso. El texto se guarda con sus variables sin
+ * reemplazar (p. ej. `{{banco}}`): los datos bancarios nunca entran a la base.
  */
 export type AiContextRow = {
   id: number;
@@ -97,6 +97,14 @@ export function savePanelAiContext(
   })();
 }
 
+/** Hash de la última versión importada de archivo (de un flujo o, con null, del contexto general antiguo). */
+export function lastFileAiContextHash(db: DB, owner: FlowOwner, flowName: AiContextScope): string | null {
+  const r = db
+    .prepare(`SELECT hash FROM ai_contexts WHERE owner_id IS ? AND flow_name IS ? AND source = 'archivo' ORDER BY version DESC LIMIT 1`)
+    .get(owner, flowName) as { hash: string } | undefined;
+  return r?.hash ?? null;
+}
+
 /**
  * Importa el texto de un archivo (prompts/<nombre>.md). Si es igual a la versión activa o a la última
  * importada de archivo, no hace nada (se respeta una edición del panel); si el archivo cambió, entra
@@ -138,25 +146,12 @@ export function activateAiContextVersion(
   })();
 }
 
-/**
- * «Usar el contexto general» en un flujo: deja su contexto propio sin versión activa (las versiones
- * quedan para volver a activarlas). No aplica al contexto general.
- */
-export function useGeneralAiContext(db: DB, owner: FlowOwner, flowName: string): void {
-  db.prepare('UPDATE ai_contexts SET active = 0 WHERE owner_id IS ? AND flow_name = ?').run(owner, flowName);
-}
+export type EffectiveAiContext = { row: AiContextRow; from: 'flujo' };
 
-export type EffectiveAiContext = { row: AiContextRow; from: 'flujo' | 'general' };
-
-/**
- * Contexto que usa la IA para una clienta: el propio del flujo en que va (si tiene uno activo) o, si
- * no, el general de la cuenta. Sin flujo: el general. null si la cuenta no tiene ninguno.
- */
+/** Prompt que usa la IA para una clienta: el del flujo en que va. Sin flujo, o sin prompt: null. */
 export function effectiveAiContext(db: DB, owner: FlowOwner, flowName: string | null): EffectiveAiContext | null {
   const own = flowName ? getActiveAiContext(db, owner, flowName) : undefined;
-  if (own) return { row: own, from: 'flujo' };
-  const general = getActiveAiContext(db, owner, null);
-  return general ? { row: general, from: 'general' } : null;
+  return own ? { row: own, from: 'flujo' } : null;
 }
 
 /**
@@ -188,13 +183,4 @@ export function carryFlowAi(db: DB, from: FlowOwner, name: string, to: FlowOwner
     db.prepare('INSERT OR IGNORE INTO ai_stages_off (owner_id, flow_name, stage) VALUES (?, ?, ?)').run(to, newName, s.stage);
   }
   if (mode === 'move') db.prepare('DELETE FROM ai_stages_off WHERE owner_id IS ? AND flow_name IS ?').run(from, name);
-}
-
-/** La cuenta que recibe un número copia el contexto general de la anterior si no tiene uno (como el banco). */
-export function adoptGeneralAiContext(db: DB, from: FlowOwner, to: FlowOwner): boolean {
-  if (getActiveAiContext(db, to, null)) return false;
-  const general = getActiveAiContext(db, from, null);
-  if (!general) return false;
-  insertVersion(db, to, null, general.text, general.source, general.created_by);
-  return true;
 }

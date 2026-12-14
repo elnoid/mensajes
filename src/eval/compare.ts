@@ -8,7 +8,7 @@ import type { ExportChat } from './whatsapp-export.js';
 /**
  * Comparación de la IA con conversaciones reales (exportadas de WhatsApp, atendidas por Sendy o por
  * una persona): en cada punto en que la clienta escribió, qué hizo el negocio y qué haría este bot
- * (iniciar el flujo, entender «ya pagué», o la respuesta de la IA con el contexto y la situación).
+ * (iniciar el flujo, entender «ya pagué», o la respuesta de la IA con el prompt del flujo y la situación).
  */
 
 export type Stage = 'sin_flujo' | 'waiting_reply' | 'waiting_payment' | 'asking_when' | 'paid' | 'lost' | 'completed';
@@ -183,7 +183,7 @@ export type CompareOptions = {
   /** Flujos que se inician en el número (con su frase). */
   startFlows: FlowRef[];
   services: CompareServices;
-  /** Contexto de la IA ya con sus variables, según el flujo (null = la cuenta no tiene). */
+  /** Prompt del flujo ya con sus variables (null = sin flujo o el flujo no tiene prompt). */
   contextFor: (flow: string | null) => { text: string; label: string } | null;
   stageOn: (flow: string | null, stage: Stage) => boolean;
   render: (def: FlowDefinition, key: string, extra?: Record<string, string>) => string;

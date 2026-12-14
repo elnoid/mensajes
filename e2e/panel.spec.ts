@@ -252,46 +252,31 @@ test('agregar un número: QR, escaneo simulado, desvincular y eliminar', async (
   expect((await page.goto('/c/clases-de-tejido'))?.status()).toBe(404);
 });
 
-test('IA de la cuenta: encendido, números, contexto general y versiones', async ({ page }) => {
+test('IA dentro de cada flujo: prompt, versiones, momentos y límite', async ({ page }) => {
   await login(page);
   await page.goto('/c/costura');
-  await page.getByRole('navigation', { name: 'Secciones' }).getByRole('link', { name: 'IA' }).click();
-  await expect(page.getByRole('heading', { name: 'IA', exact: true })).toBeVisible();
-  const ajustes = page.locator('#ajustes');
-  await expect(ajustes.getByLabel('IA encendida en mi cuenta')).toBeChecked();
-  await expect(ajustes.getByLabel(/Respaldo \(demo\)/)).toBeChecked();
-  await ajustes.getByLabel(/Respaldo \(demo\)/).uncheck();
-  await ajustes.getByLabel(/Respuestas máximas/).fill('15');
-  await ajustes.getByRole('button', { name: 'Guardar' }).click();
-  await expect(page.getByRole('status')).toContainText('la IA usa estos ajustes');
-  await expect(page.locator('#ajustes').getByLabel(/Respaldo \(demo\)/)).not.toBeChecked();
-  await expect(page.locator('#ajustes').getByLabel(/Respuestas máximas/)).toHaveValue('15');
-
-  const contexto = page.locator('#contexto');
-  await expect(contexto.getByLabel('Contexto')).toHaveValue(/18 Proyectos de Costura/);
-  await contexto.getByLabel('Contexto').fill('Vendemos guías de costura.\nPago: {{banco}}');
-  await contexto.getByRole('button', { name: 'Revisar cambios' }).click();
-  await expect(page.getByRole('heading', { name: 'Revisar cambios' })).toBeVisible();
-  await expect(page.locator('.diff-mas').first()).toContainText('Vendemos guías de costura.');
-  await page.getByRole('button', { name: 'Guardar como versión 2' }).click();
-  await expect(page.getByRole('status')).toContainText('Contexto guardado');
-  await expect(page.locator('#contexto').getByLabel('Contexto')).toHaveValue('Vendemos guías de costura.\nPago: {{banco}}');
-
-  page.once('dialog', (d) => void d.accept());
-  await page.locator('.versiones').getByRole('button', { name: 'activar' }).click();
-  await expect(page.getByRole('status')).toContainText('Versión activada');
-  await expect(page.locator('#contexto').getByLabel('Contexto')).toHaveValue(/18 Proyectos de Costura/);
-});
-
-test('IA de un flujo: contexto propio y momentos en que responde', async ({ page }) => {
-  await login(page);
+  await expect(page.getByRole('navigation', { name: 'Secciones' }).getByRole('link', { name: 'IA' })).toHaveCount(0);
   await page.goto('/c/costura/flujos/costura');
   const card = page.locator('#ia');
-  await expect(card).toContainText('Usa su propio contexto (versión 1).');
+  await expect(card).toContainText('Prompt guardado (versión 2).');
   await expect(card).toContainText('Responde en 6 de 7 momentos.');
-  await card.getByRole('link', { name: /Contexto y momentos de la IA/ }).click();
+  await card.getByRole('link', { name: /Abrir la IA de este flujo/ }).click();
   await expect(page.getByRole('heading', { name: 'IA de este flujo' })).toBeVisible();
-  await expect(page.locator('#usa')).toContainText('su propio contexto');
+
+  const prompt = page.locator('#contexto');
+  await expect(prompt.getByLabel('Prompt')).toHaveValue(/Taller de costura online/);
+  await prompt.getByLabel('Prompt').fill('Prompt completo del flujo de costura.\nPago: {{banco}}');
+  await prompt.getByRole('button', { name: 'Revisar cambios' }).click();
+  await expect(page.getByRole('heading', { name: 'Revisar cambios' })).toBeVisible();
+  await expect(page.locator('.diff-mas').first()).toContainText('Prompt completo del flujo de costura.');
+  await page.getByRole('button', { name: 'Guardar como versión 3' }).click();
+  await expect(page.getByRole('status')).toContainText('Prompt guardado');
+  await expect(page.locator('#contexto').getByLabel('Prompt')).toHaveValue('Prompt completo del flujo de costura.\nPago: {{banco}}');
+
+  page.once('dialog', (d) => void d.accept());
+  await page.locator('.versiones li', { hasText: 'Versión 1' }).getByRole('button', { name: 'activar' }).click();
+  await expect(page.getByRole('status')).toContainText('Versión activada');
+  await expect(page.locator('#contexto').getByLabel('Prompt')).toHaveValue(/18 Proyectos de Costura/);
 
   const momentos = page.locator('#momentos');
   await expect(momentos.getByRole('checkbox', { name: /^Terminado/ })).not.toBeChecked();
@@ -299,22 +284,15 @@ test('IA de un flujo: contexto propio y momentos en que responde', async ({ page
   await momentos.getByRole('button', { name: 'Guardar momentos' }).click();
   await expect(page.getByRole('status')).toContainText('responde en los momentos marcados');
   await expect(page.locator('#momentos').getByRole('checkbox', { name: /^Pagado/ })).not.toBeChecked();
-  await expect(page.locator('#momentos').getByRole('checkbox', { name: /^Esperando aporte/ })).toBeChecked();
 
-  const contexto = page.locator('#contexto');
-  await expect(contexto.getByLabel('Contexto')).toHaveValue(/Taller de costura online/);
-  await contexto.getByLabel('Contexto').fill('Contexto solo para el flujo de costura.\nPago: {{banco}}');
-  await contexto.getByRole('button', { name: 'Revisar cambios' }).click();
-  await expect(page.locator('.diff-mas').first()).toContainText('Contexto solo para el flujo de costura.');
-  await page.getByRole('button', { name: 'Guardar como versión 2' }).click();
-  await expect(page.getByRole('status')).toContainText('Contexto guardado');
-  await expect(page.locator('#usa')).toContainText('versión 2');
+  const limite = page.locator('#limite');
+  await limite.getByLabel(/Respuestas máximas/).fill('15');
+  await limite.getByRole('button', { name: 'Guardar límite' }).click();
+  await expect(page.getByRole('status')).toContainText('la IA usa este límite');
+  await expect(page.locator('#limite').getByLabel(/Respuestas máximas/)).toHaveValue('15');
 
-  page.once('dialog', (d) => void d.accept());
-  await page.getByRole('button', { name: 'Usar el contexto general' }).click();
-  await expect(page.getByRole('status')).toContainText('usa ahora el contexto general');
   await page.goto('/c/costura/flujos/costura');
-  await expect(page.locator('#ia')).toContainText('Usa el contexto general de la cuenta.');
+  await expect(page.locator('#ia')).toContainText('Prompt guardado (versión 1).');
   await expect(page.locator('#ia')).toContainText('Responde en 5 de 7 momentos.');
 });
 
@@ -341,8 +319,8 @@ test('Cuentas: gasto de IA y permiso para usarla', async ({ page }) => {
 
 test('Probar la IA: conversación de prueba sin enviar nada por WhatsApp', async ({ page }) => {
   await login(page);
-  await page.goto('/c/costura/ia');
-  await page.locator('#probar').getByRole('link', { name: /Probar la IA/ }).click();
+  await page.goto('/c/costura/flujos/costura/ia');
+  await page.locator('#probar').getByRole('link', { name: /Probar en este flujo/ }).click();
   await expect(page.getByRole('heading', { name: 'Probar la IA' })).toBeVisible();
   await page.locator('#donde').getByLabel('Empieza la prueba').selectOption('costura|waiting_payment');
   await page.locator('#donde').getByRole('button', { name: 'Empezar' }).click();

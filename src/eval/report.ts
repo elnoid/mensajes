@@ -36,7 +36,7 @@ export function verdictText(v: Verdict | null): string {
     case 'momento_apagado':
       return 'No responde: la IA está apagada en este momento del flujo.';
     case 'sin_contexto':
-      return 'No responde: la cuenta no tiene contexto para la IA.';
+      return 'No responde: la clienta no va en un flujo, o el flujo no tiene prompt.';
     case 'ia_error':
       return 'La IA no respondió (error de la API).';
     case 'ia':
@@ -65,7 +65,7 @@ export function summarize(results: Result[]) {
 }
 
 export function reportCsv(results: Result[]): string {
-  const header = ['chat', 'fecha', 'momento', 'mensaje de la clienta', 'respondió el negocio', 'respondería este bot', 'avisa a una persona', 'situación', 'contexto', 'mejor (anota: negocio / bot / igual)', 'nota'];
+  const header = ['chat', 'fecha', 'momento', 'mensaje de la clienta', 'respondió el negocio', 'respondería este bot', 'avisa a una persona', 'situación', 'prompt', 'mejor (anota: negocio / bot / igual)', 'nota'];
   const rows = results.map(({ turn, verdict }) => [
     turn.chat,
     fmtDateTime(turn.client.at(-1)!.at),
@@ -118,7 +118,7 @@ function verdictHtml(v: Verdict | null): Html {
   if (v?.kind !== 'ia') return html`<p class="nota">${verdictText(v)}</p>`;
   return html`${v.respond ? html`<span class="burbuja bot">${whatsappText(v.reply)}</span>` : html`<p class="nota">La IA decide no responder.</p>`}
     ${v.needsHuman ? html`<p class="aviso">Avisa en tu chat «Yo»: ${v.humanReason ?? 'sin motivo'}</p>` : ''}
-    <details><summary>Qué recibió la IA</summary><p class="nota">Contexto: ${v.context}<br>Situación: ${v.situation}</p></details>`;
+    <details><summary>Qué recibió la IA</summary><p class="nota">Prompt: ${v.context}<br>Situación: ${v.situation}</p></details>`;
 }
 
 export function reportHtml(results: Result[], meta: { title: string; generatedAt: Date; costUsd: number; notes: string[] }): string {

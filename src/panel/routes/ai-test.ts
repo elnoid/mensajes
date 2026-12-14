@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { effectiveAiContext } from '../../db/repos/ai-contexts.js';
-import { type AiStage, aiStageOn, aiStatusFor, isAiStage } from '../../db/repos/ai-settings.js';
+import { type AiStage, aiStageOn, isAiStage } from '../../db/repos/ai-settings.js';
 import { getConnection } from '../../db/repos/connections.js';
 import { activeFlowsForConnection, type FlowOwner, flowOwnerOf, getActiveFlow, listFlowNames } from '../../db/repos/flows.js';
 import { getPanelUser } from '../../db/repos/panel-users.js';
@@ -32,7 +32,7 @@ export const MAX_TEST_CALLS_PER_DAY = 100;
 
 /**
  * «Probar la IA» (`/c/:conn/ia/probar`): escribes como si fueras una clienta, eliges en qué parte del
- * flujo va y ves qué haría el bot y qué respondería la IA con el contexto real de la cuenta. No se
+ * flujo va y ves qué haría el bot y qué respondería la IA con el prompt real del flujo. No se
  * envía nada por WhatsApp ni se guarda en los chats; el gasto de la IA sí se cuenta.
  */
 export function aiTestRoutes(app: FastifyInstance, ctx: PanelContext): void {
@@ -98,22 +98,20 @@ export function aiTestRoutes(app: FastifyInstance, ctx: PanelContext): void {
     const render = renderer(conn);
     const situation = testSituation(state, def, startDefs, (d, k) => render(d.texts[k] ?? ''));
     const context = effectiveAiContext(db, owner, state.flow);
-    const status = aiStatusFor(db, conn);
     const stageOn = aiStageOn(db, owner, state.flow, state.stage);
     const stop = blocked(conn, owner);
     const stageName = state.stage === 'sin_flujo' ? 'Sin flujo' : (RUN_STATUS[state.stage] ?? state.stage);
 
     const notes: Html[] = [];
-    if (!status.active && status.reason !== 'sin_permiso') {
-      notes.push(html`En este número la IA está apagada (en la cuenta o en el número): en el bot real no respondería. La prueba
-        igual te muestra qué diría. <a href="/c/${conn}/ia#ajustes">Ver encendido</a>`);
+    if (state.flow && !stageOn) {
+      notes.push(html`En el momento «${stageName}» la IA no responde preguntas: lo desmarcaste en
+        <a href="/c/${conn}/flujos/${state.flow}/ia#momentos">«Cuándo responde»</a>.`);
     }
-    if (!stageOn) {
-      notes.push(html`En el momento «${stageName}» la IA no responde preguntas: lo desmarcaste${state.flow
-        ? html` en <a href="/c/${conn}/flujos/${state.flow}/ia#momentos">«Cuándo responde»</a>`
-        : html` en <a href="/c/${conn}/ia#ajustes">«Responder a clientas que no van en ningún flujo»</a>`}.`);
+    if (!state.flow) {
+      notes.push(html`Sin flujo la IA no responde: escribe la frase de inicio de un flujo para empezarlo, o elige un flujo a la derecha.`);
+    } else if (!context) {
+      notes.push(html`Este flujo no tiene prompt: sin él la IA no responde. <a href="/c/${conn}/flujos/${state.flow}/ia#contexto">Escribir el prompt</a>`);
     }
-    if (!context) notes.push(html`Falta el contexto: sin él la IA no responde. <a href="/c/${conn}/ia#contexto">Escribir el contexto general</a>`);
 
     const bubble = (l: TestLine) =>
       l.kind === 's'
@@ -130,10 +128,12 @@ export function aiTestRoutes(app: FastifyInstance, ctx: PanelContext): void {
 
     return ctx.render(req, reply, {
       title: 'Probar la IA',
-      current: { id: conn, section: 'ia' },
+      current: { id: conn, section: 'flujos' },
       body: html`<div class="encabezado"><h1>Probar la IA</h1></div>
-        <p><a href="/c/${conn}/ia">${icon('volver')} Volver a la IA</a></p>
-        <p class="sutil">Escribe como si fueras una clienta y mira qué haría el bot y qué respondería la IA con tu contexto. Nada se
+        <p>${state.flow
+          ? html`<a href="/c/${conn}/flujos/${state.flow}/ia">${icon('volver')} Volver a la IA de «${flowTitle(state.flow, def)}»</a>`
+          : html`<a href="/c/${conn}/flujos">${icon('volver')} Volver a los flujos</a>`}</p>
+        <p class="sutil">Escribe como si fueras una clienta y mira qué haría el bot y qué respondería la IA con el prompt del flujo. Nada se
           envía por WhatsApp ni queda en los chats. Cada mensaje usa la IA de verdad (cerca de
           ${fmtUsd(estimateReplyCost(context?.row.text.length ?? 0))} por respuesta).</p>
         ${stop ? html`<div class="aviso aviso-error" role="alert">${stop}</div>` : ''}
@@ -180,15 +180,11 @@ export function aiTestRoutes(app: FastifyInstance, ctx: PanelContext): void {
               <h2>Qué recibe la IA</h2>
               <dl class="datos">
                 <dt>Momento</dt><dd>${state.flow ? html`${state.flow} · ${stageName}` : stageName}</dd>
-                <dt>Contexto</dt><dd>${context
-                  ? context.from === 'flujo'
-                    ? `Propio de «${context.row.flow_name}», versión ${context.row.version}`
-                    : `General, versión ${context.row.version}`
-                  : 'Ninguno'}</dd>
+                <dt>Prompt</dt><dd>${context ? `De «${context.row.flow_name}», versión ${context.row.version}` : 'Ninguno'}</dd>
                 <dt>Situación</dt><dd>${situation}</dd>
               </dl>
               ${notes.length ? html`<div class="aviso aviso-info"><ul>${notes.map((n) => html`<li>${n}</li>`)}</ul></div>` : ''}
-              <p class="ayuda">Si la respuesta no te gusta, ajusta el contexto y vuelve a probar: la IA usa siempre la versión activa.</p>
+              <p class="ayuda">Si la respuesta no te gusta, ajusta el prompt del flujo y vuelve a probar: la IA usa siempre la versión activa.</p>
             </section>
           </aside>
         </div>`,
@@ -251,7 +247,11 @@ export function aiTestRoutes(app: FastifyInstance, ctx: PanelContext): void {
       if (!aiStageOn(db, owner, state.flow, state.stage)) {
         note('En este momento la IA no responde preguntas (está desmarcado en «Cuándo responde»): el bot no contestaría.');
       } else if (!context) {
-        note('No hay contexto para la IA: el bot no contestaría.');
+        note(
+          state.flow
+            ? 'Este flujo no tiene prompt: el bot no contestaría.'
+            : 'La clienta no va en ningún flujo: la IA no contesta (solo la frase de inicio empieza un flujo).',
+        );
       } else {
         const result = await tester.replies.write({
           connectionId: conn,

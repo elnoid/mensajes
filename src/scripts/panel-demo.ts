@@ -183,8 +183,8 @@ setConnectionOwner(db, CONN, demo.id);
 setConnectionOwner(db, 'respaldo', demo.id);
 const vale = createPanelUser(db, { username: NORMAL_USER, name: 'Vale', passwordHash: demoHash, status: 'active', at: realNow });
 setConnectionOwner(db, 'prueba', vale.id);
-// Contexto general de la IA de la cuenta demo (el de costura); Vale todavía no escribe el suyo.
-syncAiContextFromFile(db, demo.id, null, readFileSync(path.resolve('prompts', 'costura.md'), 'utf8').replace(/\r\n?/g, '\n').trimEnd());
+// Prompt de la IA del flujo de costura de la cuenta demo (versión 1, del archivo); Vale no tiene prompts.
+syncAiContextFromFile(db, demo.id, 'costura', readFileSync(path.resolve('prompts', 'costura.md'), 'utf8').replace(/\r\n?/g, '\n').trimEnd());
 createConnection(db, 'tienda', 'Tienda (demo)');
 const setup = loadConnectionSetup({ flowsDir: config.flowsDir, dataDir }, CONN, demo.id);
 // Los demás números (también los que se agregan en el panel) usan el banco y los archivos de su cuenta.
@@ -353,8 +353,8 @@ clock.goLive();
 manager.heartbeat(CONN);
 manager.engine(CONN)!.scheduler.start(1000);
 
-// IA: la cuenta demo tiene, además del general, un contexto propio para el flujo de costura y apagado
-// el momento «Terminado»; Vale no tiene contexto. Gasto de IA inventado de los últimos días.
+// IA: el flujo de costura de la cuenta demo tiene una segunda versión del prompt, editada en el panel,
+// y apagado el momento «Terminado»; Vale no tiene prompts. Gasto de IA inventado de los últimos días.
 savePanelAiContext(
   db,
   demo.id,

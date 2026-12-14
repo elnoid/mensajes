@@ -12,7 +12,6 @@ import {
   listFlowsWithOwnAiContext,
   savePanelAiContext,
   syncAiContextFromFile,
-  useGeneralAiContext,
 } from '../../src/db/repos/ai-contexts.js';
 import {
   aiConfigImported,
@@ -69,6 +68,46 @@ describe('migración 8 (IA de la cuenta)', () => {
   });
 });
 
+describe('migración 10 (la IA vive en cada flujo)', () => {
+  it('copia el contexto general a los flujos sin prompt y pasa la IA apagada a momentos apagados', () => {
+    const db = new Database(':memory:');
+    db.pragma('foreign_keys = ON');
+    for (let v = 0; v < 9; v++) {
+      db.exec(migrations[v]!);
+      db.pragma(`user_version = ${v + 1}`);
+    }
+    db.exec(`
+      INSERT INTO panel_users (id, username, name, password_hash, status) VALUES (1, 'ana', 'Ana', 'x', 'active'), (2, 'bea', 'Bea', 'x', 'active');
+      INSERT INTO connections (id, name, owner_id, ai_enabled) VALUES ('a1', 'A1', 1, 0), ('b1', 'B1', 2, 1);
+      INSERT INTO flows (owner_id, name, version, definition_json, hash, active) VALUES
+        (1, 'costura', 1, '{}', 'h', 0), (1, 'costura', 2, '{}', 'h2', 1), (1, 'velas', 1, '{}', 'h', 1), (2, 'tienda', 1, '{}', 'h', 1);
+      INSERT INTO ai_contexts (owner_id, flow_name, version, text, hash, active, source) VALUES
+        (1, NULL, 1, 'general viejo', 'g1', 0, 'archivo'), (1, NULL, 2, 'general de Ana', 'g2', 1, 'panel'),
+        (1, 'velas', 1, 'propio de velas', 'v1', 1, 'panel'), (1, 'costura', 1, 'costura sin usar', 'c1', 0, 'panel');
+      INSERT INTO ai_settings (owner_id, enabled, daily_limit) VALUES (2, 0, 9);
+      INSERT INTO ai_stages_off (owner_id, flow_name, stage) VALUES (1, NULL, 'sin_flujo'), (1, 'velas', 'paid');
+    `);
+
+    migrate(db);
+    expect(db.pragma('user_version', { simple: true })).toBe(migrations.length);
+    const own = (o: number, f: string) => getActiveAiContext(db as never, o, f);
+    expect(own(1, 'costura')).toMatchObject({ text: 'general de Ana', version: 2, source: 'panel' });
+    expect(own(1, 'velas')).toMatchObject({ text: 'propio de velas', version: 1 });
+    expect(own(2, 'tienda')).toBeUndefined(); // Bea no tenía contexto general
+    expect(getActiveAiContext(db as never, 1, null)).toMatchObject({ text: 'general de Ana' }); // queda guardado
+
+    expect(listAiStagesOff(db as never, 2, 'tienda')).toEqual(['waiting_reply', 'waiting_payment', 'asking_when', 'paid', 'lost', 'completed', 'cancelled']);
+    expect(listAiStagesOff(db as never, 1, 'velas')).toEqual(['paid']);
+    expect(listAiStagesOff(db as never, 1, null)).toEqual([]);
+    expect(getAiSettings(db as never, 2)).toEqual({ enabled: true, dailyLimit: 9, saved: true });
+    expect(db.prepare('SELECT id, ai_enabled FROM connections ORDER BY id').all()).toEqual([
+      { id: 'a1', ai_enabled: 1 },
+      { id: 'b1', ai_enabled: 1 },
+    ]);
+    expect(db.pragma('foreign_key_check')).toEqual([]);
+  });
+});
+
 describe('contextos de la IA', () => {
   it('guarda el texto tal cual (con {{banco}} sin reemplazar), byte a byte', () => {
     const { db, ana } = base();
@@ -106,36 +145,27 @@ describe('contextos de la IA', () => {
     expect(getActiveAiContext(db, ana, null)).toMatchObject({ text: 'archivo 2', version: 3, source: 'archivo' });
   });
 
-  it('el contexto de un flujo manda; sin él, el general; sin ninguno, null', () => {
+  it('la IA usa solo el prompt del flujo: sin flujo o sin prompt, null', () => {
     const { db, ana } = base();
     expect(effectiveAiContext(db, ana, 'costura')).toBeNull();
+    savePanelAiContext(db, ana, null, 'general (ya no se usa)', ana);
+    expect(effectiveAiContext(db, ana, 'costura')).toBeNull();
     expect(effectiveAiContext(db, ana, null)).toBeNull();
-    savePanelAiContext(db, ana, null, 'general', ana);
-    expect(effectiveAiContext(db, ana, 'costura')).toMatchObject({ from: 'general', row: { text: 'general' } });
     savePanelAiContext(db, ana, 'costura', 'de costura', ana);
     expect(effectiveAiContext(db, ana, 'costura')).toMatchObject({ from: 'flujo', row: { text: 'de costura' } });
-    expect(effectiveAiContext(db, ana, 'otro')).toMatchObject({ from: 'general' });
-    expect(effectiveAiContext(db, ana, null)).toMatchObject({ from: 'general' });
+    expect(effectiveAiContext(db, ana, 'otro')).toBeNull();
     expect(listFlowsWithOwnAiContext(db, ana)).toEqual(['costura']);
-
-    // «Usar el general»: el flujo deja de tener contexto propio, pero sus versiones quedan.
-    useGeneralAiContext(db, ana, 'costura');
-    expect(effectiveAiContext(db, ana, 'costura')).toMatchObject({ from: 'general' });
-    expect(listFlowsWithOwnAiContext(db, ana)).toEqual([]);
-    expect(listAiContextVersions(db, ana, 'costura')).toHaveLength(1);
-    activateAiContextVersion(db, ana, 'costura', 1);
-    expect(effectiveAiContext(db, ana, 'costura')).toMatchObject({ from: 'flujo' });
   });
 
-  it('cada cuenta tiene sus contextos (y los números sin dueña, los suyos)', () => {
+  it('cada cuenta tiene sus prompts (y los números sin dueña, los suyos)', () => {
     const { db, ana, bea } = base();
-    savePanelAiContext(db, ana, null, 'de Ana', ana);
-    syncAiContextFromFile(db, null, null, 'sin dueña');
-    expect(effectiveAiContext(db, bea, null)).toBeNull();
-    expect(effectiveAiContext(db, ana, null)!.row.text).toBe('de Ana');
-    expect(effectiveAiContext(db, null, null)!.row.text).toBe('sin dueña');
-    savePanelAiContext(db, bea, null, 'de Bea', bea);
-    expect(getActiveAiContext(db, bea, null)).toMatchObject({ version: 1 });
+    savePanelAiContext(db, ana, 'costura', 'de Ana', ana);
+    syncAiContextFromFile(db, null, 'costura', 'sin dueña');
+    expect(effectiveAiContext(db, bea, 'costura')).toBeNull();
+    expect(effectiveAiContext(db, ana, 'costura')!.row.text).toBe('de Ana');
+    expect(effectiveAiContext(db, null, 'costura')!.row.text).toBe('sin dueña');
+    savePanelAiContext(db, bea, 'costura', 'de Bea', bea);
+    expect(getActiveAiContext(db, bea, 'costura')).toMatchObject({ version: 1 });
   });
 });
 
@@ -166,31 +196,22 @@ describe('encendido y límite de la IA', () => {
     expect(() => setAiStage(db, ana, null, 'paid', false)).toThrow(RangeError);
   });
 
-  it('responde solo con la cuenta encendida, el número marcado y permiso de la administradora', () => {
+  it('la IA funciona en cada número salvo que la administradora le quite el permiso a la cuenta', () => {
     const { db, ana, bea } = base();
+    // El encendido antiguo (cuenta y número) ya no cuenta: la IA va donde va el flujo.
     setConnectionAiEnabled(db, 'a1', false, T);
-    setConnectionAiEnabled(db, 'a2', false, T);
     setAiSettings(db, bea, { enabled: false }, bea, T);
-    expect(aiStatusFor(db, 'a1')).toMatchObject({ active: false, reason: 'no_marcado' });
-    setConnectionAiEnabled(db, 'a1', true, T);
     expect(aiStatusFor(db, 'a1')).toEqual({ active: true, owner: ana, dailyLimit: 20 });
-    expect(aiStatusFor(db, 'a2')).toMatchObject({ active: false, reason: 'no_marcado' });
-    expect(listAiConnectionIds(db, ana)).toEqual(['a1']);
-
-    // Otra cuenta no se ve afectada.
-    setConnectionAiEnabled(db, 'b1', true, T);
-    expect(aiStatusFor(db, 'b1')).toMatchObject({ active: false, owner: bea, reason: 'apagada' });
+    expect(aiStatusFor(db, 'b1')).toEqual({ active: true, owner: bea, dailyLimit: 20 });
 
     setPanelUserAiAllowed(db, ana, false);
     expect(getPanelUser(db, ana)!.ai_allowed).toBe(0);
     expect(aiStatusFor(db, 'a1')).toMatchObject({ active: false, reason: 'sin_permiso' });
+    expect(aiStatusFor(db, 'b1')).toMatchObject({ active: true });
     setPanelUserAiAllowed(db, ana, true);
 
     setAiSettings(db, ana, { dailyLimit: 5 }, ana, T);
     expect(aiStatusFor(db, 'a1')).toEqual({ active: true, owner: ana, dailyLimit: 5 });
-    setAiSettings(db, ana, { enabled: false }, ana, T);
-    expect(getAiSettings(db, ana)).toEqual({ enabled: false, dailyLimit: 5, saved: true });
-    expect(aiStatusFor(db, 'a1')).toMatchObject({ active: false, reason: 'apagada' });
   });
 
   it('los números sin dueña no necesitan permiso; los eliminados nunca responden', () => {

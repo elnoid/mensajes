@@ -181,10 +181,10 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
     const own = getActiveAiContext(db, owner, name);
     const on = AI_FLOW_STAGES.filter((s) => aiStageOn(db, owner, name, s)).length;
     return html`<section class="tarjeta" id="ia">
-      <h2>IA en este flujo</h2>
-      <p>${own ? `Usa su propio contexto (versión ${own.version}).` : 'Usa el contexto general de la cuenta.'}
-        <span class="sutil">Responde en ${on} de ${AI_FLOW_STAGES.length} momentos.</span></p>
-      <a class="boton" href="/c/${conn}/flujos/${name}/ia">${icon('ia')} Contexto y momentos de la IA</a>
+      <h2>IA</h2>
+      <p>${own ? `Prompt guardado (versión ${own.version}).` : 'Todavía sin prompt: la IA no responde preguntas en este flujo.'}
+        ${own ? html`<span class="sutil">Responde en ${on} de ${AI_FLOW_STAGES.length} momentos.</span>` : ''}</p>
+      <a class="boton" href="/c/${conn}/flujos/${name}/ia">${icon('ia')} ${own ? 'Abrir la IA de este flujo' : 'Escribir el prompt'}</a>
     </section>`;
   };
 

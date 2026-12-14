@@ -384,4 +384,28 @@ export const migrations: string[] = [
   );
   CREATE UNIQUE INDEX ai_stages_off_unique ON ai_stages_off(COALESCE(owner_id, 0), COALESCE(flow_name, ''), stage);
   `,
+  // 10: la IA vive dentro de cada flujo (pedido del 2026-12-14): cada flujo tiene su propio prompt y ya
+  // no hay contexto general ni encendido por cuenta o por número. Cada flujo sin prompt propio recibe
+  // una copia del contexto general activo de su cuenta (lo que usaba hasta hoy); el contexto general
+  // queda guardado, sin uso. Una cuenta con la IA apagada pasa a tener apagados todos los momentos de
+  // sus flujos; los números se marcan todos (la IA funciona donde funciona el flujo).
+  `
+  INSERT INTO ai_contexts (owner_id, flow_name, version, text, hash, active, source, created_by, created_at)
+    SELECT f.owner_id, f.name,
+      COALESCE((SELECT MAX(x.version) FROM ai_contexts x WHERE x.owner_id IS f.owner_id AND x.flow_name = f.name), 0) + 1,
+      g.text, g.hash, 1, g.source, g.created_by, g.created_at
+    FROM (SELECT DISTINCT owner_id, name FROM flows) f
+    JOIN ai_contexts g ON g.owner_id IS f.owner_id AND g.flow_name IS NULL AND g.active = 1
+    WHERE NOT EXISTS (SELECT 1 FROM ai_contexts o WHERE o.owner_id IS f.owner_id AND o.flow_name = f.name AND o.active = 1);
+
+  INSERT OR IGNORE INTO ai_stages_off (owner_id, flow_name, stage)
+    SELECT f.owner_id, f.name, s.stage
+    FROM (SELECT DISTINCT owner_id, name FROM flows) f
+    JOIN ai_settings a ON a.owner_id IS f.owner_id AND a.enabled = 0
+    CROSS JOIN (SELECT 'waiting_reply' AS stage UNION ALL SELECT 'waiting_payment' UNION ALL SELECT 'asking_when'
+      UNION ALL SELECT 'paid' UNION ALL SELECT 'lost' UNION ALL SELECT 'completed' UNION ALL SELECT 'cancelled') s;
+  UPDATE ai_settings SET enabled = 1;
+  UPDATE connections SET ai_enabled = 1;
+  DELETE FROM ai_stages_off WHERE stage = 'sin_flujo';
+  `,
 ];
