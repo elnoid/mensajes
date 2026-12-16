@@ -63,9 +63,25 @@ export const LIENZO_JS = String.raw`(function () {
     var abierto = document.querySelector('.lz-form .lz-cajon.abierto');
     try { if (abierto) sessionStorage.setItem('lienzo-cajon', abierto.id); } catch (e) {}
   });
+  function cerrar() {
+    if (location.hash && location.hash !== '#lienzo') location.hash = 'lienzo';
+    abrir(null, null);
+  }
   document.addEventListener('click', function (ev) {
     var a = ev.target && ev.target.closest ? ev.target.closest('a[href="#lienzo"]') : null;
     if (a) abrir(null, null);
+  });
+  // La ventana del bloque se cierra también con Esc o tocando fuera de ella.
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape' && document.querySelector('.lz-cajon.abierto, .lz-cajon:target')) cerrar();
+  });
+  document.addEventListener('pointerdown', function (ev) {
+    var abierta = document.querySelector('.lz-cajon.abierto, .lz-cajon:target');
+    if (!abierta || abierta.contains(ev.target)) return;
+    var r = abierta.getBoundingClientRect();
+    if (ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top && ev.clientY <= r.bottom) return;
+    ev.preventDefault();
+    cerrar();
   });
 
   function iniciar() {

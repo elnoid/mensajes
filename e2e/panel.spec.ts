@@ -138,7 +138,9 @@ test('flujos: agregar un mensaje y crear un flujo nuevo', async ({ page }) => {
   await expect(page.locator('input[name="nombre:pdf_bolsos"]')).toHaveValue('Bolsos Nuevos.pdf');
   // El borrador sigue: el mensaje agregado antes no se perdió
   await expect(page.locator('textarea[name="texto:mensaje_1"]')).toHaveCount(1);
-  // La lista de antes sigue disponible
+  // La ventana del bloque se cierra con Esc; la lista de antes sigue disponible
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.lz-cajon.abierto')).toHaveCount(0);
   await page.getByRole('link', { name: 'Lista', exact: true }).click();
   await expect(page.locator('#secuencia-inicio')).toBeVisible();
 

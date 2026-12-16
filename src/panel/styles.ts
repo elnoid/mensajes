@@ -847,8 +847,10 @@ body:has(.lz-form) { overflow-x: clip; }
 .lz-mapa i { position: absolute; background: var(--acento-suave); border-radius: 2px; }
 .lz-mapa b { position: absolute; border: 2px solid var(--acento); border-radius: 4px; }
 /* Panel lateral de cada bloque */
-.lz-cajon { display: none; position: fixed; z-index: 60; top: 0; right: 0; bottom: 0; width: min(460px, 100vw); flex-direction: column;
-  background: var(--tarjeta); border-left: 1px solid var(--borde); box-shadow: -12px 0 40px rgb(20 16 40 / 18%); }
+.lz-cajon { display: none; position: fixed; z-index: 60; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  width: min(760px, calc(100vw - 32px)); max-height: min(88dvh, 940px); flex-direction: column; background: var(--tarjeta);
+  border: 1px solid var(--borde); border-radius: 18px; box-shadow: 0 0 0 100vmax rgb(15 12 30 / 45%), 0 24px 60px rgb(15 12 30 / 35%); }
+body.lz-con-cajon { overflow: hidden; }
 .lz-cajon:target, .lz-cajon.abierto { display: flex; }
 .lz-cajon-cabeza { display: flex; align-items: center; gap: .6rem; padding: .85rem 1rem; border-bottom: 1px solid var(--borde); }
 .lz-cajon-cabeza h2 { margin: 0; font-size: 1.05rem; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -857,7 +859,7 @@ body:has(.lz-form) { overflow-x: clip; }
 .lz-cajon-cuerpo > .tarjeta { box-shadow: none; }
 .lz-cajon-cuerpo .hilo { padding: .6rem; }
 .lz-cajon-cuerpo .paso-editor { width: 100%; }
-.lz-cajon-cuerpo .inicio-campos { grid-template-columns: minmax(0, 1fr); margin-top: 0; }
+.lz-cajon-cuerpo .inicio-campos { margin-top: 0; }
 .lz-cajon-pie { display: flex; align-items: center; gap: .8rem; padding: .8rem 1rem; border-top: 1px solid var(--borde); }
 .lz-cajon-pie .boton { text-decoration: none; }
 .lz-cajon-pie button.primario { display: inline-flex; align-items: center; gap: .35rem; }
@@ -868,7 +870,7 @@ body:has(.lz-form) { overflow-x: clip; }
   .lz-lienzo { height: calc(100dvh - 30rem); min-height: 320px; }
   .barra-editor { top: 3.4rem; }
   .lz-mapa, .lz-pista { display: none; }
-  .lz-cajon { width: 100vw; border-left: 0; padding-bottom: env(safe-area-inset-bottom); }
+  .lz-cajon { width: 100vw; height: 100dvh; max-height: none; border: 0; border-radius: 0; padding-bottom: env(safe-area-inset-bottom); }
   .barra-editor-acciones { margin-left: 0; }
 }
 ${CHART_CSS}
