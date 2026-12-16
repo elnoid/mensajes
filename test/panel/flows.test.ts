@@ -234,15 +234,16 @@ describe('panel: armar flujos', () => {
     expect(removed.body).toContain('value="texto_imagen:imagen_entrega"');
   });
 
-  it('seguimiento en su propia tarjeta, vista previa de media y datos de banco que se usan al tiro', async () => {
+  it('seguimiento en su propia tarjeta y vista previa de media; sin tarjetas de banco ni «Cómo escribir»', async () => {
     const { b } = await setup();
     const page = (await b.get('/c/ventas/flujos/costura')).body;
     expect(page).toContain('id="seguimiento-inicio"');
     expect(page).toContain('<img class="vista-imagen" src="/c/ventas/media/entrega.jpg"');
     expect(page).toContain('<audio controls preload="none" src="/c/ventas/media/');
-    expect(page.indexOf('<h2>Versiones</h2>')).toBeLessThan(page.indexOf('<h2>Datos de banco</h2>'));
-    expect(page.indexOf('<h2>Datos de banco</h2>')).toBeLessThan(page.indexOf('<h2>Cómo escribir</h2>'));
+    expect(page).not.toContain('Datos de banco');
+    expect(page).not.toContain('Cómo escribir');
     expect(page).toContain('Exportar');
+    expect((await b.post('/c/ventas/flujos/costura/banco', { banco: 'Otro banco' })).statusCode).toBe(404);
 
     const img = await b.get('/c/ventas/media/entrega.jpg');
     expect(img.statusCode).toBe(200);
@@ -251,23 +252,50 @@ describe('panel: armar flujos', () => {
     const leo = new Browser(env.app);
     await leo.login('leo');
     expect((await leo.get('/c/ventas/media/entrega.jpg')).statusCode).toBe(404);
-    expect((await leo.post('/c/ventas/flujos/costura/banco', { banco: 'Otro banco' })).statusCode).toBe(404);
+  });
 
-    const nuevo = 'Banco Nuevo · Cuenta Vista\nAna Pérez\n12.345.678-9\nCuenta 999';
-    const saved = await b.post('/c/ventas/flujos/costura/banco', { banco: nuevo });
-    expect(saved.headers.location).toContain('aviso=banco_guardado');
-    expect(readFileSync(path.join(env.dataDir, 'cuentas', 'sin-duena', 'banco.txt'), 'utf8')).toBe(`${nuevo}\n`);
-    expect((await b.get('/c/ventas/flujos/costura')).body).toContain('Ana Pérez');
-    expect(listPanelAudit(env.db, 'ventas').at(-1)).toMatchObject({ action: 'editar_banco' });
-    expect((await b.post('/c/ventas/flujos/costura/banco', { banco: '  ' })).statusCode).toBe(422);
+  it('el «+» entre mensajes agrega el bloque justo ahí', async () => {
+    const { b, def } = await setup();
+    const page = (await b.get('/c/ventas/flujos/costura')).body;
+    const ids = def.sequences.inicio!.steps.map((st) => st.id);
+    expect(page).toContain('value="agregar:inicio:texto:1"');
+    expect(page.indexOf('id="p-insertar-inicio-1"')).toBeLessThan(page.indexOf(`id="p-${ids[1]}"`));
+    expect(page.indexOf('id="p-insertar-inicio-1"')).toBeGreaterThan(page.indexOf(`id="p-${ids[0]}"`));
 
-    // El bot usa los datos nuevos sin reiniciar
-    const a = env.adapter('ventas');
-    await a.simulateMessage({ contact: CLIENTA, text: 'Quiero coser' });
-    await env.advance(60_000);
-    await a.simulateMessage({ contact: CLIENTA, text: 'sí' });
-    await env.advance(30 * 60_000);
-    expect(a.sent.some((m) => m.text?.includes('Ana Pérez'))).toBe(true);
+    const added = await submitEditor(b, {}, 'agregar:inicio:texto:1', page);
+    const body = added.body;
+    expect(body.indexOf('id="p-mensaje_1"')).toBeGreaterThan(body.indexOf(`id="p-${ids[0]}"`));
+    expect(body.indexOf('id="p-mensaje_1"')).toBeLessThan(body.indexOf(`id="p-${ids[1]}"`));
+
+    const review = await submitEditor(b, { 'texto:mensaje_1': 'Nuevo en el medio' }, 'revisar', body);
+    await b.post('/c/ventas/flujos/costura/guardar', { base: '1', json: hidden(review.body, 'json') });
+    const v2 = JSON.parse(getActiveFlow(env.db, null, 'costura')!.definition_json) as FlowDefinition;
+    expect(v2.sequences.inicio!.steps.map((st) => st.id).slice(0, 3)).toEqual([ids[0], 'mensaje_1', ids[1]]);
+  });
+
+  it('una imagen nueva viene con su cuadro de texto; si queda vacío, se envía sin texto', async () => {
+    const { b } = await setup();
+    const added = await submitEditor(b, {}, 'agregar:inicio:imagen:0');
+    expect(added.body).toMatch(/<textarea name="texto:texto_mensaje_1_1"[^>]*placeholder="Texto bajo la imagen \(opcional\)"/);
+    expect(added.body).toContain('value="sin_texto_imagen:mensaje_1"');
+
+    // Vacío: se guarda la imagen sola.
+    const review = await submitEditor(b, {}, 'revisar', added.body);
+    expect(review.statusCode).toBe(200);
+    await b.post('/c/ventas/flujos/costura/guardar', { base: '1', json: hidden(review.body, 'json') });
+    const v2 = JSON.parse(getActiveFlow(env.db, null, 'costura')!.definition_json) as FlowDefinition;
+    expect(v2.sequences.inicio!.steps[0]).toMatchObject({ id: 'mensaje_1', send: 'image' });
+    expect(v2.sequences.inicio!.steps[0]).not.toHaveProperty('caption');
+    expect(v2.texts.texto_mensaje_1_1).toBeUndefined();
+
+    // Con texto: va bajo la imagen.
+    const again = await submitEditor(b, {}, 'agregar:inicio:imagen:0');
+    const id = /name="texto:(texto_mensaje_\d+_1)"/.exec(again.body)![1]!;
+    const review2 = await submitEditor(b, { [`texto:${id}`]: 'Mira este molde' }, 'revisar', again.body);
+    await b.post('/c/ventas/flujos/costura/guardar', { base: '2', json: hidden(review2.body, 'json') });
+    const v3 = JSON.parse(getActiveFlow(env.db, null, 'costura')!.definition_json) as FlowDefinition;
+    const step = v3.sequences.inicio!.steps[0] as { caption?: string };
+    expect(v3.texts[step.caption!]).toBe('Mira este molde');
   });
 
   it('subir archivos desde el editor: se guardan en la carpeta de media y quedan elegidos en el borrador', async () => {

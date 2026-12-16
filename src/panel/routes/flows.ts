@@ -25,11 +25,8 @@ import {
   accountMediaDir,
   checkFlowResources,
   parseFlowDefinition,
-  PLACEHOLDER,
-  readVariable,
-  saveVariable,
 } from '../../flows/loader.js';
-import { type FlowDefinition, isWaitStep, type Step, textVariables } from '../../flows/schema.js';
+import { type FlowDefinition, isWaitStep, type Step } from '../../flows/schema.js';
 import { field, fields, type PanelContext, query } from '../context.js';
 import { flowNumbers, triggerConflicts } from '../flow-places.js';
 import {
@@ -38,8 +35,8 @@ import {
   applyUploads,
   MAX_UPLOAD_BYTES,
   uploadAccept,
-  cleanText,
   diffFlows,
+  dropEmptyCaptions,
   flowSlug,
   flowTitle,
   flowWarnings,
@@ -66,7 +63,6 @@ import { errorPage } from '../server.js';
 import { loadSession } from '../session.js';
 import { requireConnection } from './connections.js';
 
-const BANK_EXAMPLE = 'Banco Estado · Cuenta RUT\nNombre Apellido\n12.345.678-9\nCuenta 12345678\ncorreo@ejemplo.cl';
 
 const MEDIA_TYPES: Record<string, string> = {
   '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp',
@@ -302,8 +298,24 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
           <input type="file" name="subir:${id}" accept="${uploadAccept(kind)}"></label>
         <button name="accion" value="subir:${id}" formaction="${action}#p-${id}">${icon('subir')} Subir archivo</button>
       </span>`;
-    const bubble = (key: string, label: string) =>
-      html`<textarea name="texto:${key}" class="burbuja-editor" rows="${rowsFor(draft.texts[key] ?? '')}" aria-label="${label}">${draft.texts[key] ?? ''}</textarea>`;
+    const bubble = (key: string, label: string, placeholder = '') =>
+      html`<textarea name="texto:${key}" class="burbuja-editor" rows="${rowsFor(draft.texts[key] ?? '')}" aria-label="${label}"
+        ${placeholder ? html`placeholder="${placeholder}"` : ''}>${draft.texts[key] ?? ''}</textarea>`;
+    const ADD_KINDS = [
+      ['texto', 'Mensaje'],
+      ['audio', 'Nota de voz'],
+      ['imagen', 'Imagen'],
+      ['pdf', 'PDF'],
+      ['espera', 'Esperar respuesta'],
+    ] as const;
+    /** «+» entre dos mensajes: agrega el bloque elegido justo en esa posición. */
+    const insertHere = (seq: string, pos: number): Html =>
+      html`<li class="insertar" id="p-insertar-${seq}-${pos}"><details>
+        <summary title="Agregar aquí" aria-label="Agregar un bloque aquí">${icon('mas')}</summary>
+        <div class="agregar-opciones">${ADD_KINDS.map(
+          ([k, label]) => html`<button name="accion" value="agregar:${seq}:${k}:${pos}" formaction="${action}#p-insertar-${seq}-${pos}">${label}</button>`,
+        )}</div>
+      </details></li>`;
 
     const stepItem = (step: Step, i: number, n: number): Html => {
       const kind = stepKind(step);
@@ -349,7 +361,7 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
             ${upload(step.id, 'image')}
           </div>
           ${step.caption
-            ? html`${bubble(step.caption, 'Texto bajo la imagen')}
+            ? html`${bubble(step.caption, 'Texto bajo la imagen', 'Texto bajo la imagen (opcional)')}
                 <button class="enlace agregar-chico" name="accion" value="sin_texto_imagen:${step.id}" formaction="${action}#p-${step.id}">
                   ${icon('borrar')} Quitar el texto</button>`
             : html`<button class="enlace agregar-chico" name="accion" value="texto_imagen:${step.id}" formaction="${action}#p-${step.id}">
@@ -424,20 +436,12 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
               ? ''
               : html`<button class="enlace peligro-texto" name="accion" value="quitar_secuencia:${seq}" formaction="${action}">Quitar secuencia</button>`}
           </div>
-          <ol class="hilo">${s.steps.map((st, i) => stepItem(st, i, s.steps.length))}</ol>
+          <ol class="hilo">${s.steps.map((st, i) => html`${insertHere(seq, i)}${stepItem(st, i, s.steps.length)}`)}</ol>
           <p class="sutil fin-secuencia">${endText[s.end]}</p>
           <details class="agregar" id="p-agregar-${seq}">
             <summary>${icon('mas')} Agregar</summary>
             <div class="agregar-opciones">
-              ${(
-                [
-                  ['texto', 'Mensaje'],
-                  ['audio', 'Nota de voz'],
-                  ['imagen', 'Imagen'],
-                  ['pdf', 'PDF'],
-                  ['espera', 'Esperar respuesta'],
-                ] as const
-              ).map(
+              ${ADD_KINDS.map(
                 ([k, label]) => html`<button name="accion" value="agregar:${seq}:${k}" formaction="${action}#p-agregar-${seq}">${label}</button>`,
               )}
             </div>
@@ -469,9 +473,7 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
     const draft = o.draft ?? saved;
     const versions = listFlowVersions(db, o.owner, o.name);
     const media = listMedia(mediaDirOf(o.conn));
-    const variables = textVariables(draft);
     const [latest, ...older] = versions;
-    const bank = readVariable(accountDir(dataDir, o.owner), 'banco');
     const numbers = flowNumbers(db, o.owner);
     const targets = new Set(listFlowTargets(db, o.owner, o.name));
     const locked = new Set(lockedTargets(o.owner, o.name));
@@ -546,31 +548,6 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
                   </details>`
                 : ''}
             </section>
-            <section class="tarjeta banco" id="banco">
-              <h2>Datos de banco</h2>
-              <p class="ayuda">Van donde un mensaje dice <code>{{banco}}</code> y sirven para revisar los comprobantes. Son los mismos para
-                todos los flujos y números de tu cuenta.</p>
-              <form method="post" action="/c/${o.conn}/flujos/${o.name}/banco" class="formulario">
-                ${csrfField(csrf)}
-                <label>Datos de transferencia
-                  <textarea name="banco" rows="5" placeholder="${BANK_EXAMPLE}">${bank.includes(PLACEHOLDER) ? '' : bank}</textarea></label>
-                <details class="ejemplo"><summary>Ver un ejemplo</summary><pre>${BANK_EXAMPLE}</pre>
-                  <p class="ayuda">Una línea por dato: banco y tipo de cuenta, titular, RUT y número de cuenta. El correo es opcional.</p></details>
-                <button>Guardar datos de banco</button>
-              </form>
-            </section>
-            <section class="tarjeta">
-              <h2>Cómo escribir</h2>
-              <ul class="ayuda-formato">
-                <li><code>*negrita*</code> → <b>negrita</b></li>
-                <li><code>_cursiva_</code> → <i>cursiva</i></li>
-                <li><code>~tachado~</code> → <s>tachado</s></li>
-              </ul>
-              ${variables.length
-                ? html`<p class="ayuda">Estos datos se completan solos al enviar. Déjalos tal cual, con llaves:</p>
-                    <p class="variables">${variables.map((v) => html`<code>{{${v}}}</code>`)}</p>`
-                : ''}
-            </section>
           </aside>
         </div>`,
     });
@@ -619,6 +596,7 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
         }
         return editor(req, reply, { conn, owner, name, base: baseRow, advanced: false, draft, problems: pre });
       }
+      dropEmptyCaptions(draft);
       pre.push(...friendlyProblems(draft));
       raw = draft;
     }
@@ -710,24 +688,6 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
       return reply.send(err);
     });
     scope.post('/c/:conn/flujos/:name/revisar', review);
-  });
-
-  app.post('/c/:conn/flujos/:name/banco', (req, reply) => {
-    const found = flowFor(req, reply);
-    if (!found) return reply;
-    const { conn, owner, name } = found;
-    const value = cleanText(field(req.body, 'banco'));
-    if (!value || value.includes(PLACEHOLDER) || value.length > 600) {
-      return errorPage(ctx, req, reply, 422, 'Escribe los datos de banco (una línea por dato, hasta 600 letras).');
-    }
-    saveVariable(
-      flowNumbers(db, owner).map((c) => ctx.opts.live.setup(c.id)),
-      accountDir(dataDir, owner),
-      'banco',
-      value,
-    );
-    logPanelAction(db, { userId: req.user!.id, connectionId: conn, action: 'editar_banco', at: ctx.now() });
-    return reply.redirect(`/c/${conn}/flujos/${name}?aviso=banco_guardado`, 303);
   });
 
   /** Archivos de media de la cuenta, para la vista previa del editor (solo quien tiene acceso al número). */

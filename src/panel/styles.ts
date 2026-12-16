@@ -495,6 +495,16 @@ button.peligro-texto { color: var(--alerta); font-size: .85rem; white-space: now
 button.agregar-chico { align-self: flex-start; font-size: .85rem; text-decoration: none; display: inline-flex; align-items: center; gap: .25rem; }
 .agregar-chico .icono { width: .95rem; height: .95rem; }
 .fin-secuencia { font-size: .85rem; margin: .7rem 0 0; }
+/* «+» entre mensajes: agrega un bloque en esa posición */
+.hilo > li.insertar { align-self: stretch; display: flex; justify-content: center; margin: -.45rem 0; scroll-margin-top: 5rem; }
+.insertar details { display: flex; flex-direction: column; align-items: center; }
+.insertar summary { list-style: none; cursor: pointer; width: 1.7rem; height: 1.7rem; border-radius: 50%; display: grid; place-items: center;
+  border: 1.5px dashed var(--borde); color: var(--sutil); background: var(--tarjeta); opacity: .55; transition: opacity .15s; }
+.insertar summary::-webkit-details-marker { display: none; }
+.insertar summary .icono { width: .95rem; height: .95rem; }
+.hilo:hover .insertar summary, .insertar summary:focus-visible, .insertar details[open] summary { opacity: 1; }
+.insertar summary:hover, .insertar details[open] summary { border-color: var(--acento); color: var(--acento); background: var(--acento-suave); }
+.insertar .agregar-opciones { justify-content: center; margin-top: .45rem; }
 details.agregar { margin-top: .8rem; scroll-margin-top: 5rem; }
 details.agregar summary { display: inline-flex; align-items: center; gap: .35rem; cursor: pointer; list-style: none; font-weight: 600;
   color: var(--acento); border: 1.5px dashed var(--acento); border-radius: var(--radio-chico); padding: .45rem .9rem; }

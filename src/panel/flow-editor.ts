@@ -200,6 +200,19 @@ export function applyFields(def: FlowDefinition, body: unknown): string[] {
   return problems;
 }
 
+/** Al revisar: las imágenes con el texto de abajo vacío se envían sin texto (se quita el texto vacío). */
+export function dropEmptyCaptions(def: FlowDefinition): void {
+  for (const seq of Object.values(def.sequences)) {
+    for (const step of seq.steps) {
+      if (isWaitStep(step) || step.send !== 'image' || !step.caption) continue;
+      const key = step.caption;
+      if ((def.texts[key] ?? '').trim()) continue;
+      delete step.caption;
+      dropOrphans(def, [key]);
+    }
+  }
+}
+
 /** Revisiones con mensajes claros antes del esquema (que habla de rutas técnicas). */
 export function friendlyProblems(def: FlowDefinition): string[] {
   const out: string[] = [];
@@ -433,7 +446,7 @@ export const PAID_SEQUENCE = 'si_paga';
  * Devuelve un problema si no se pudo, o el id de lo que conviene mostrar (para volver a esa altura).
  */
 export function applyAction(def: FlowDefinition, action: string, media: MediaFiles): { problem?: string; focus?: string } {
-  const [verb = '', a = '', b = ''] = action.split(':');
+  const [verb = '', a = '', b = '', c = ''] = action.split(':');
   if (verb === 'subir' || verb === 'bajar' || verb === 'duplicar' || verb === 'borrar') {
     const loc = locate(def, a);
     if (!loc) return { problem: 'Ese mensaje ya no está en el borrador.' };
@@ -474,6 +487,9 @@ export function applyAction(def: FlowDefinition, action: string, media: MediaFil
   if (verb === 'agregar') {
     const seq = def.sequences[a];
     if (!seq) return { problem: 'Esa secuencia ya no está en el borrador.' };
+    // "agregar:<secuencia>:<tipo>:<posición>" inserta antes del mensaje en esa posición; sin posición, al final.
+    const at = /^\d+$/.test(c) ? Math.min(Number(c), seq.steps.length) : seq.steps.length;
+    const put = (step: Step) => seq.steps.splice(at, 0, step);
     if (b === 'seguimiento') {
       const id = newId(def, 'seguimiento');
       def.texts[id] = NEW_TEXT;
@@ -482,20 +498,23 @@ export function applyAction(def: FlowDefinition, action: string, media: MediaFil
     }
     if (b === 'espera') {
       const id = newId(def, 'espera');
-      seq.steps.push({ id, wait_reply_s: 86_400, on_timeout: 'continue', reminders: [] });
+      put({ id, wait_reply_s: 86_400, on_timeout: 'continue', reminders: [] });
       return { focus: id };
     }
     const id = newId(def, 'mensaje');
     if (b === 'texto') {
       def.texts[id] = NEW_TEXT;
-      seq.steps.push({ id, send: 'text', text: id, pause_s: 2 });
+      put({ id, send: 'text', text: id, pause_s: 2 });
     } else if (b === 'audio') {
-      seq.steps.push({ id, send: 'voice', file: media.voice[0] ?? '', pause_s: 2 });
+      put({ id, send: 'voice', file: media.voice[0] ?? '', pause_s: 2 });
     } else if (b === 'imagen') {
-      seq.steps.push({ id, send: 'image', file: media.image[0] ?? '', pause_s: 2 });
+      // La imagen llega con su cuadro de texto listo (vacío: si queda vacío, se envía sin texto).
+      const caption = newId(def, `texto_${id}`);
+      def.texts[caption] = '';
+      put({ id, send: 'image', file: media.image[0] ?? '', caption, pause_s: 2 });
     } else if (b === 'pdf') {
       const file = media.document[0] ?? '';
-      seq.steps.push({ id, send: 'document', file, filename: file, pause_s: 2 });
+      put({ id, send: 'document', file, filename: file, pause_s: 2 });
     } else {
       return { problem: 'No se reconoce ese tipo de mensaje.' };
     }
