@@ -397,6 +397,18 @@ tr.fila-pierde td.num:last-child { color: var(--alerta); font-weight: 700; }
 .meta-ads-form small { font-weight: 400; }
 .meta-ads-cambiar { margin: .8rem 0; }
 .meta-ads-cambiar summary { font-weight: 600; color: var(--acento); }
+.meta-ads-facebook { margin: 1rem 0 .4rem; }
+.boton-facebook { padding: .6rem 1.2rem; }
+.meta-ads-manual { margin: 1rem 0 .4rem; }
+.meta-ads-manual summary { font-weight: 600; color: var(--acento); cursor: pointer; }
+.meta-ads-manual > :not(summary) { margin-top: .8rem; }
+.cuentas-meta { gap: .5rem; }
+.formulario .opcion-cuenta { flex-direction: row; align-items: flex-start; gap: .65rem; padding: .55rem .7rem; font-weight: 400;
+  border: 1px solid var(--borde); border-radius: var(--radio-chico); cursor: pointer; }
+.formulario .opcion-cuenta:has(input:checked) { border-color: var(--acento); }
+.opcion-cuenta input { width: auto; margin-top: .2rem; accent-color: var(--acento); }
+.opcion-cuenta span { display: flex; flex-direction: column; }
+.opcion-cuenta small { color: var(--sutil); }
 .numero-pagina { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr) minmax(260px, 340px); align-items: start; }
 .numero-pagina .tarjeta { margin: 0; }
 .estado-conexion h2 { display: flex; align-items: center; gap: .3rem; flex-wrap: wrap; }

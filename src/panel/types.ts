@@ -1,4 +1,4 @@
-import type { MetaAdsClient } from '../ads/types.js';
+import type { MetaAdsClient, MetaLogin } from '../ads/types.js';
 import type { Clock } from '../core/clock.js';
 import type { AiTester } from './ai-test.js';
 import type { Logger } from '../core/logger.js';
@@ -48,6 +48,8 @@ export type PanelOptions = {
   aiTester?: AiTester;
   /** Meta Ads (gasto en anuncios para el Resumen). Sin cliente, el panel no ofrece conectarlo. */
   metaAds?: MetaAdsClient;
+  /** «Conectar con Facebook» (app de Meta configurada en .env). Sin esto, solo se puede pegar un token. */
+  metaLogin?: MetaLogin;
   /** Muestra un aviso de "datos de demostración" en todas las páginas. */
   demo?: boolean;
 };

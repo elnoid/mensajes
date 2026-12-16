@@ -2,6 +2,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { MetaAdsError } from '../../src/ads/types.js';
+import { loginState } from '../../src/panel/routes/meta-ads.js';
 import { insertAdReferral } from '../../src/db/repos/ad-referrals.js';
 import { findContactByPhone, upsertContact } from '../../src/db/repos/contacts.js';
 import { listPanelAudit } from '../../src/db/repos/panel-auth.js';
@@ -159,5 +160,114 @@ describe('panel: Meta Ads', () => {
     expect(week.body).toContain('class="fila-pierde"');
     expect(week.body).toMatch(/El anuncio «Carrusel testimonios» gastó \$15\.000 desde el [^»]+ y vendió \$0 \(ROAS 0\): gasta más de lo que vende\./);
     expect(week.body).toContain('href="/c/ventas?periodo=7#anuncios">Ver anuncios</a>');
+  });
+  describe('Conectar con Facebook', () => {
+    const pendingFile = () => path.join(env.dataDir, 'cuentas', 'sin-duena', 'meta-pendiente.json');
+
+    /** Pulsa el botón y devuelve la dirección de vuelta que daría Facebook. */
+    async function approve(b: Browser) {
+      const go = await b.get('/c/ventas/meta-ads/facebook');
+      expect(go.statusCode).toBe(303);
+      const back = String(go.headers.location);
+      expect(back).toMatch(/^\/meta-ads\/retorno\?code=codigo-de-prueba&state=ventas\./);
+      return back;
+    }
+
+    it('con una sola cuenta en pesos conecta directo, sin pegar nada', async () => {
+      const { b } = await setup();
+      const page = await b.get('/c/ventas/meta-ads');
+      expect(page.body).toContain('<a class="boton primario boton-facebook" href="/c/ventas/meta-ads/facebook" hx-boost="false">Conectar con Facebook</a>');
+      expect(page.body).toContain('Conectar pegando un token');
+
+      const done = await b.get(await approve(b));
+      expect(done.headers.location).toBe('/c/ventas?aviso=meta_ads_conectada');
+      expect(JSON.parse(readFileSync(configFile(), 'utf8'))).toMatchObject({ cuenta: 'act_1234567', token: TOKEN });
+      expect(statSync(configFile()).mode & 0o777).toBe(0o600);
+      expect(existsSync(pendingFile())).toBe(false);
+      const audit = JSON.stringify(env.db.prepare('SELECT * FROM panel_audit').all());
+      expect(audit).toContain('facebook');
+      expect(audit).not.toContain(TOKEN);
+      expect((await b.get('/c/ventas')).body).toMatch(/Invertiste \(Meta\)<\/span><strong>\$10\.000<\/strong>/);
+    });
+
+    it('con varias cuentas deja elegir una (y pide la tasa si no está en pesos)', async () => {
+      const { b } = await setup();
+      env.metaAds.accounts = [
+        { ...env.metaAds.info },
+        { id: 'act_7654321', name: 'Tienda USD', currency: 'USD', timezone: 'America/Santiago', active: true },
+      ];
+      const back = await b.get(await approve(b));
+      expect(back.headers.location).toBe('/c/ventas/meta-ads/elegir');
+      expect(statSync(pendingFile()).mode & 0o777).toBe(0o600);
+      expect(existsSync(configFile())).toBe(false);
+
+      const choose = await b.get('/c/ventas/meta-ads/elegir');
+      expect(choose.body).toContain('Cuenta de prueba');
+      expect(choose.body).toContain('Tienda USD');
+      expect(choose.body).toContain('name="tasa"');
+      expect(choose.body).not.toContain(TOKEN);
+
+      const foreign = await b.post('/c/ventas/meta-ads/elegir', { cuenta: 'act_9999999' });
+      expect(foreign.statusCode).toBe(400);
+      expect(foreign.body).toContain('Elige una de las cuentas publicitarias.');
+      const noRate = await b.post('/c/ventas/meta-ads/elegir', { cuenta: 'act_7654321' });
+      expect(noRate.statusCode).toBe(400);
+      expect(noRate.body).toContain('Tu cuenta publicitaria usa USD');
+
+      const ok = await b.post('/c/ventas/meta-ads/elegir', { cuenta: 'act_7654321', tasa: '950' });
+      expect(ok.headers.location).toBe('/c/ventas?aviso=meta_ads_conectada');
+      expect(JSON.parse(readFileSync(configFile(), 'utf8'))).toMatchObject({ cuenta: 'act_7654321', nombre: 'Tienda USD', pesosPorUnidad: 950, token: TOKEN });
+      expect(existsSync(pendingFile())).toBe(false);
+      // Recargar la página de elegir ya conectada no muestra «vencido»
+      expect((await b.get('/c/ventas/meta-ads/elegir')).headers.location).toBe('/c/ventas/meta-ads');
+    });
+
+    it('la elección vence a los 30 minutos y se puede cancelar', async () => {
+      const { b } = await setup();
+      env.metaAds.accounts = [{ ...env.metaAds.info }, { ...env.metaAds.info, id: 'act_7654321', name: 'Otra' }];
+      await b.get(await approve(b));
+      expect((await b.post('/c/ventas/meta-ads/elegir/cancelar')).headers.location).toBe('/c/ventas/meta-ads');
+      expect(existsSync(pendingFile())).toBe(false);
+
+      await b.get(await approve(b));
+      env.clock.advance(31 * 60_000);
+      expect((await b.get('/c/ventas/meta-ads/elegir')).headers.location).toBe('/c/ventas/meta-ads?aviso=meta_ads_expirada');
+      expect((await b.post('/c/ventas/meta-ads/elegir', { cuenta: 'act_1234567' })).headers.location).toBe('/c/ventas/meta-ads?aviso=meta_ads_expirada');
+      expect(existsSync(configFile())).toBe(false);
+    });
+
+    it('cancelar en Facebook o un código vencido no conecta nada', async () => {
+      const { b } = await setup();
+      const back = await approve(b);
+      const state = new URL(back, 'http://x').searchParams.get('state')!;
+      const cancelled = await b.get(`/meta-ads/retorno?error=access_denied&state=${encodeURIComponent(state)}`);
+      expect(cancelled.headers.location).toBe('/c/ventas/meta-ads?aviso=meta_ads_cancelada');
+      const stale = await b.get(`/meta-ads/retorno?code=viejo&state=${encodeURIComponent(state)}`);
+      expect(stale.statusCode).toBe(400);
+      expect(stale.body).toContain('Facebook no aceptó la aprobación');
+      expect(existsSync(configFile())).toBe(false);
+    });
+
+    it('la vuelta de Facebook solo vale en la sesión que la pidió y para un número propio', async () => {
+      const { b } = await setup();
+      const back = await approve(b);
+      // Otra sesión (aunque sea de alguien con acceso) no puede usar esa vuelta.
+      const other = new Browser(env.app);
+      await other.login('anto');
+      expect((await other.get(back)).statusCode).toBe(400);
+      // Firma inventada o de otro número
+      expect((await b.get('/meta-ads/retorno?code=codigo-de-prueba&state=ventas.falsa')).statusCode).toBe(400);
+      expect((await b.get(`/meta-ads/retorno?code=codigo-de-prueba&state=${encodeURIComponent(loginState(b.csrf, 'otra'))}`)).statusCode).toBe(303);
+      // Una cuenta sin acceso a «ventas» no la conecta ni con una firma válida de su sesión
+      await addUser(env.db, 'leo', { conns: ['otra'] });
+      const leo = new Browser(env.app);
+      await leo.login('leo');
+      expect((await leo.get('/c/ventas/meta-ads/facebook')).statusCode).toBe(404);
+      const forged = await leo.get(`/meta-ads/retorno?code=codigo-de-prueba&state=${encodeURIComponent(loginState(leo.csrf, 'ventas'))}`);
+      expect(forged.statusCode).toBe(400);
+      expect(existsSync(configFile())).toBe(true); // solo la conexión de «otra», hecha por anto
+      // Sin sesión, pide iniciarla
+      expect((await new Browser(env.app).get(back)).headers.location).toMatch(/^\/login\?siguiente=/);
+    });
   });
 });

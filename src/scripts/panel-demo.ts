@@ -24,7 +24,7 @@ import { addTag } from '../db/repos/tags.js';
 import { accountDir, loadConnectionSetup, parseFlowFile } from '../flows/loader.js';
 import { insertAdReferral } from '../db/repos/ad-referrals.js';
 import { saveMetaConfig } from '../ads/config.js';
-import { FakeMetaAdsClient } from '../ads/fake-client.js';
+import { FakeMetaAdsClient, FakeMetaLogin } from '../ads/fake-client.js';
 import { dayKey } from '../panel/html.js';
 import { setSalesGoal } from '../db/repos/sales-goals.js';
 import { mediaFiles } from '../flows/schema.js';
@@ -394,6 +394,13 @@ for (let i = 0; i < 40; i++) {
     { day, adId: '9002', adName: 'Carrusel testimonios', campaignId: '7001', campaignName: 'Costura invierno', spend: 150 + ((i * 53) % 200) },
   );
 }
+// «Conectar con Facebook» simulado: vuelve al panel sin salir a Facebook y comparte dos cuentas
+// publicitarias (una en dólares, para ver la tasa de cambio). Se prueba con la cuenta de Vale.
+metaAds.accounts = [
+  metaAds.info,
+  { id: 'act_400500600', name: 'Tienda (dólares)', currency: 'USD', timezone: 'America/Santiago', active: true },
+];
+const metaLogin = new FakeMetaLogin(metaAds.validToken);
 saveMetaConfig(accountDir(dataDir, demo.id), {
   cuenta: 'act_100200300',
   token: metaAds.validToken,
@@ -451,6 +458,7 @@ const app = await startPanel({
   dataDir,
   aiAvailable: true,
   metaAds,
+  metaLogin,
   aiTester: { intents: new KeywordIntentClassifier(), when: new SimpleWhenParser(), replies: new DemoReplyWriter() },
   demo: true,
   host: config.panel.host,

@@ -5,7 +5,14 @@
  */
 
 /** Datos de la cuenta publicitaria (para verificar el token y saber su moneda y zona horaria). */
-export type AdAccountInfo = { id: string; name: string; currency: string; timezone: string };
+export type AdAccountInfo = {
+  id: string;
+  name: string;
+  currency: string;
+  timezone: string;
+  /** false si Meta la tiene desactivada o cerrada (no gasta). */
+  active?: boolean;
+};
 
 /** Gasto de un anuncio en un día (de la zona horaria de la cuenta publicitaria), en su moneda. */
 export type AdSpendRow = {
@@ -19,8 +26,21 @@ export type AdSpendRow = {
 
 export interface MetaAdsClient {
   account(adAccountId: string, token: string): Promise<AdAccountInfo>;
+  /** Cuentas publicitarias que el token puede leer (para elegir una tras «Conectar con Facebook»). */
+  adAccounts(token: string): Promise<AdAccountInfo[]>;
   /** Gasto por anuncio y día entre `since` y `until` (incluidos, "AAAA-MM-DD"). */
   dailyAdSpend(adAccountId: string, token: string, since: string, until: string): Promise<AdSpendRow[]>;
+}
+
+/**
+ * «Conectar con Facebook» (Inicio de sesión con Facebook para empresas): la persona aprueba en
+ * Facebook y vuelve al panel con un código, que se cambia por un token de solo lectura.
+ */
+export interface MetaLogin {
+  /** Dirección de Facebook donde se aprueba; `state` vuelve igual y protege contra falsificaciones. */
+  authorizeUrl(state: string): string;
+  /** Cambia el código que devolvió Facebook por el token de acceso. */
+  exchangeCode(code: string): Promise<string>;
 }
 
 /** Error de Meta explicado para mostrar en el panel (`kind` para decidir qué ofrecer). */

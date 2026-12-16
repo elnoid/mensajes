@@ -31,6 +31,8 @@ export const NOTICES: Record<string, { kind: 'ok' | 'error' | 'info'; text: stri
   },
   meta_ads_conectada: { kind: 'ok', text: 'Meta Ads conectado: el Resumen ya muestra la inversión, lo que te quedó y el ROAS.' },
   meta_ads_desconectada: { kind: 'ok', text: 'Meta Ads desconectado. El token se borró del servidor.' },
+  meta_ads_cancelada: { kind: 'info', text: 'No se conectó: cancelaste en Facebook.' },
+  meta_ads_expirada: { kind: 'error', text: 'Pasó demasiado tiempo desde que aprobaste en Facebook. Vuelve a pulsar «Conectar con Facebook».' },
   numero_creado: { kind: 'ok', text: 'Número agregado. Escanea el código QR con el teléfono para vincularlo.' },
   conectando: { kind: 'ok', text: 'Encendiendo el número…' },
   desvinculado: { kind: 'ok', text: 'WhatsApp desvinculado. Pulsa «Conectar» cuando quieras vincular un teléfono.' },
