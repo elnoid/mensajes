@@ -120,6 +120,57 @@ export const LIENZO_JS = String.raw`(function () {
     li.scrollIntoView({ block: 'nearest' });
   });
 
+  // «Subir archivo» sin recargar: se envía el formulario por detrás y se reemplaza solo ese mensaje
+  // (con el archivo nuevo elegido) y el borrador. Si algo falla, se muestra el error en el mensaje.
+  document.addEventListener('click', function (ev) {
+    var b = ev.target && ev.target.closest ? ev.target.closest('button[name="accion"][value^="cargar:"]') : null;
+    if (!b || !b.form || !window.fetch || !window.DOMParser) return;
+    var form = b.form, id = b.value.slice('cargar:'.length);
+    var archivo = form.querySelector('input[type="file"][name="subir:' + id + '"]');
+    ev.preventDefault();
+    if (!archivo || !archivo.files || !archivo.files.length) { if (archivo) archivo.click(); return; }
+    var datos = new FormData(form);
+    datos.set('accion', b.value);
+    form.querySelectorAll('input[type="file"]').forEach(function (f) { if (f !== archivo) datos.delete(f.name); });
+    var antes = b.innerHTML;
+    b.disabled = true;
+    b.textContent = 'Subiendo…';
+    function avisar(li, texto) {
+      var viejo = li.querySelector(':scope > .aviso-subida');
+      if (viejo) viejo.remove();
+      var d = document.createElement('div');
+      d.className = 'aviso aviso-error aviso-subida';
+      d.setAttribute('role', 'alert');
+      d.textContent = texto;
+      li.appendChild(d);
+    }
+    fetch(form.action, { method: 'POST', body: datos, credentials: 'same-origin' })
+      .then(function (r) { return r.text(); })
+      .then(function (texto) {
+        var doc = new DOMParser().parseFromString(texto, 'text/html');
+        var nuevo = doc.getElementById('p-' + id), actual = document.getElementById('p-' + id);
+        var borrador = doc.querySelector('input[name="borrador"]');
+        if (borrador && form.elements.borrador) form.elements.borrador.value = borrador.value;
+        if (nuevo && actual) {
+          actual.replaceWith(document.importNode(nuevo, true));
+          actual = document.getElementById('p-' + id);
+          marcarBordes(actual.parentNode);
+        } else {
+          b.disabled = false;
+          b.innerHTML = antes;
+        }
+        var alerta = doc.querySelector('[role="alert"]');
+        if (alerta && actual) avisar(actual, alerta.textContent.replace(/\s+/g, ' ').trim());
+        else if (!nuevo && actual) avisar(actual, 'No se pudo subir el archivo. Inténtalo de nuevo.');
+      })
+      .catch(function () {
+        b.disabled = false;
+        b.innerHTML = antes;
+        var li = document.getElementById('p-' + id);
+        if (li) avisar(li, 'No se pudo subir el archivo (¿sin conexión?). Inténtalo de nuevo.');
+      });
+  });
+
   function iniciar() {
     document.querySelectorAll('.hilo').forEach(function (ol) { if (ol.querySelector(':scope > li > input[name^="pos:"]')) marcarBordes(ol); });
     var lz = document.querySelector('[data-lienzo]');

@@ -131,10 +131,22 @@ test('flujos: agregar un mensaje y crear un flujo nuevo', async ({ page }) => {
   await page.locator('.lz-cajon.abierto').getByRole('link', { name: 'Listo' }).click();
   await page.locator('.lz-nodo', { hasText: 'Bolsos, Carteras' }).first().locator('.lz-abrir').click();
   const pdf = page.locator('#p-pdf_bolsos');
+  const ordenBloque = () => page.locator('.lz-cajon.abierto .paso-editor').evaluateAll((els) => els.map((e) => e.id));
+  const ordenAntes = await ordenBloque();
+  await page.evaluate(() => ((globalThis as unknown as { marca: number }).marca = 1));
+  // Un archivo que no es PDF: el error sale en el mismo mensaje, sin recargar
+  await pdf.locator('input[type=file]').setInputFiles({ name: 'foto.png', mimeType: 'image/png', buffer: Buffer.from('png') });
+  await pdf.getByRole('button', { name: 'Subir archivo' }).click();
+  await expect(page.locator('#p-pdf_bolsos .aviso-subida')).toBeVisible();
   await pdf.locator('input[type=file]').setInputFiles({ name: 'Bolsos Nuevos.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 e2e') });
   await pdf.getByRole('button', { name: 'Subir archivo' }).click();
   await expect(page.locator('select[name="archivo:pdf_bolsos"]')).toHaveValue('bolsos-nuevos.pdf');
   await expect(page.locator('input[name="nombre:pdf_bolsos"]')).toHaveValue('Bolsos Nuevos.pdf');
+  await expect(page.locator('#p-pdf_bolsos .aviso-subida')).toHaveCount(0);
+  // Sin recargar: la ventana del bloque sigue abierta y el orden no cambió
+  expect(await page.evaluate(() => (globalThis as unknown as { marca?: number }).marca)).toBe(1);
+  await expect(page.locator('.lz-cajon.abierto')).toHaveCount(1);
+  expect(await ordenBloque()).toEqual(ordenAntes);
   // El borrador sigue: el mensaje agregado antes no se perdió
   await expect(page.locator('textarea[name="texto:mensaje_1"]')).toHaveCount(1);
   // La ventana del bloque se cierra con Esc; la lista de antes sigue disponible
