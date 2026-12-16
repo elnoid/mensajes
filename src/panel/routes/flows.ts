@@ -201,7 +201,6 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
         aria-label="${title}: ${on ? 'encendido. Toca para apagarlo' : 'apagado. Toca para encenderlo'}"
         title="${on ? 'Toca para apagarlo' : 'Toca para encenderlo'}">
         <span class="interruptor-riel"><span class="interruptor-perilla"></span></span>
-        <span class="interruptor-texto">${on ? 'Encendido' : 'Apagado'}</span>
       </button>
     </form>`;
   };

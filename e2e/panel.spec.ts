@@ -148,7 +148,7 @@ test('flujos: agregar un mensaje y crear un flujo nuevo', async ({ page }) => {
   await page.getByRole('button', { name: 'Crear flujo' }).click();
   await expect(page.getByRole('status')).toContainText('Flujo creado');
   await expect(page.getByRole('heading', { name: 'Clases de tejido' })).toBeVisible();
-  await expect(page.locator('.encabezado')).toContainText('Apagado');
+  await expect(page.locator('.encabezado').getByRole('switch')).toHaveAttribute('aria-checked', 'false');
 });
 
 test('flujos de la cuenta: dónde funciona y «Todos mis números»', async ({ page }) => {
