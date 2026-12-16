@@ -18,7 +18,7 @@ async function setup() {
   const b = new Browser(env.app);
   await b.login('vale');
   const created = await b.post('/numeros/nuevo', { nombre: 'Tienda' });
-  expect(created.headers.location).toBe('/c/tienda?aviso=numero_creado');
+  expect(created.headers.location).toBe('/c/tienda/numero?aviso=numero_creado');
   return { b, vale };
 }
 
@@ -111,8 +111,8 @@ describe('Todos mis números', () => {
     expect(all.body).toContain(`href="/c/otra/chats/`);
 
     const resumen = await b.get('/c/ventas?numeros=todos');
-    expect(resumen.body).toContain('Tus números');
-    expect(resumen.body).toMatch(/Personas que escribieron<\/span><strong>2</);
+    expect(resumen.body).toMatch(/Llegaron<\/span><strong>2</);
+    expect((await b.get('/c/ventas')).body).toMatch(/Llegaron<\/span><strong>1</);
 
     const embudo = await b.get('/c/ventas/embudo?numeros=todos');
     expect(embudo.body).toContain('2 clientas iniciaron');

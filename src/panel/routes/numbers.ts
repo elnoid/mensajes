@@ -55,7 +55,7 @@ export function numberRoutes(app: FastifyInstance, ctx: PanelContext): void {
                   o pídele a la administradora que suba tu tope.</p>`
               : html`<ol class="pasos-solicitud">
                     <li><span>1</span>Le pones un nombre para reconocerlo (por ejemplo, «Ventas tejido»).</li>
-                    <li><span>2</span>Aparece un código QR en su resumen.</li>
+                    <li><span>2</span>Aparece un código QR en la página del número.</li>
                     <li><span>3</span><span>En el teléfono: WhatsApp › Dispositivos vinculados › Vincular un dispositivo, y escaneas el código.</span></li>
                   </ol>
                   ${o.error ? html`<p class="aviso aviso-error" role="alert">${icon('alerta')}${o.error}</p>` : ''}
@@ -88,7 +88,7 @@ export function numberRoutes(app: FastifyInstance, ctx: PanelContext): void {
     ensureLocalConfig(dataDir, result.id);
     logPanelAction(db, { userId: req.user!.id, connectionId: result.id, action: 'crear_numero', detail: { nombre: name }, at: ctx.now() });
     if (!(await startOrExplain(req, reply, result.id))) return reply;
-    return reply.redirect(`/c/${result.id}?aviso=numero_creado`, 303);
+    return reply.redirect(`/c/${result.id}/numero?aviso=numero_creado`, 303);
   });
 
   app.post('/c/:conn/conectar', async (req, reply) => {
@@ -97,7 +97,7 @@ export function numberRoutes(app: FastifyInstance, ctx: PanelContext): void {
     ensureLocalConfig(dataDir, conn);
     if (!(await startOrExplain(req, reply, conn))) return reply;
     logPanelAction(db, { userId: req.user!.id, connectionId: conn, action: 'conectar_numero', at: ctx.now() });
-    return reply.redirect(`/c/${conn}?aviso=conectando`, 303);
+    return reply.redirect(`/c/${conn}/numero?aviso=conectando`, 303);
   });
 
   /** Página de confirmación (sin scripts: un segundo paso con su propio botón). */
@@ -110,8 +110,8 @@ export function numberRoutes(app: FastifyInstance, ctx: PanelContext): void {
     const c = getConnection(db, conn)!;
     return ctx.render(req, reply, {
       title: o.title,
-      current: { id: conn, section: 'resumen' },
-      body: html`<p class="volver"><a href="/c/${conn}">${icon('volver')} Resumen</a></p>
+      current: { id: conn, section: 'numero' },
+      body: html`<p class="volver"><a href="/c/${conn}/numero">${icon('volver')} Número</a></p>
         <section class="tarjeta confirmar">
           <h1>${o.title}</h1>
           <p class="persona">${connectionMark(c, 'grande')}<span><strong>${c.name}</strong>
@@ -119,7 +119,7 @@ export function numberRoutes(app: FastifyInstance, ctx: PanelContext): void {
           <ul class="confirmar-lista">${o.points.map((p) => html`<li>${p}</li>`)}</ul>
           <form method="post" action="${o.action}" class="solicitud-acciones">
             ${csrfField(req.session!.csrf_token)}
-            <a class="boton" href="/c/${conn}">Cancelar</a>
+            <a class="boton" href="/c/${conn}/numero">Cancelar</a>
             <button class="peligro">${o.button}</button>
           </form>
         </section>`,
@@ -146,7 +146,7 @@ export function numberRoutes(app: FastifyInstance, ctx: PanelContext): void {
     if (!conn) return reply;
     await ctx.opts.live.unlink(conn);
     logPanelAction(db, { userId: req.user!.id, connectionId: conn, action: 'desvincular_numero', at: ctx.now() });
-    return reply.redirect(`/c/${conn}?aviso=desvinculado`, 303);
+    return reply.redirect(`/c/${conn}/numero?aviso=desvinculado`, 303);
   });
 
   app.get('/c/:conn/eliminar', (req, reply) => {
@@ -179,6 +179,6 @@ export function numberRoutes(app: FastifyInstance, ctx: PanelContext): void {
     const conn = requireConnection(ctx, req, reply);
     if (!conn) return reply;
     await simulate(conn);
-    return reply.redirect(`/c/${conn}?aviso=escaneo_simulado`, 303);
+    return reply.redirect(`/c/${conn}/numero?aviso=escaneo_simulado`, 303);
   });
 }

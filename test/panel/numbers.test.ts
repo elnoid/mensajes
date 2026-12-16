@@ -27,7 +27,7 @@ describe('panel: agregar números', () => {
 
     const res = await b.post('/numeros/nuevo', { nombre: '  Ventas Tejido  ' });
     expect(res.statusCode).toBe(303);
-    expect(res.headers.location).toBe('/c/ventas-tejido?aviso=numero_creado');
+    expect(res.headers.location).toBe('/c/ventas-tejido/numero?aviso=numero_creado');
     expect(getConnection(env.db, 'ventas-tejido')).toMatchObject({ name: 'Ventas Tejido', owner_id: leo.id, archived_at: null });
     expect(env.manager.isRunning('ventas-tejido')).toBe(true);
     const config = path.join(env.dataDir, 'conexiones', 'ventas-tejido', 'config.json');
@@ -77,15 +77,17 @@ describe('panel: desvincular, conectar y eliminar', () => {
     expect(confirm.body).toContain('Sí, desvincular');
     expect(env.manager.isRunning('otra')).toBe(true); // ver la confirmación no cambia nada
     const res = await b.post('/c/otra/desvincular');
-    expect(res.headers.location).toBe('/c/otra?aviso=desvinculado');
+    expect(res.headers.location).toBe('/c/otra/numero?aviso=desvinculado');
     expect(adapter.loggedOut).toBe(1);
     expect(env.manager.isRunning('otra')).toBe(false);
     expect(getConnection(env.db, 'otra')).toMatchObject({ status: 'stopped', self_phone: null, last_online_at: null });
-    const page = await b.get('/c/otra');
+    const page = await b.get('/c/otra/numero');
     expect(page.body).toContain('todavía no está vinculado');
     expect(page.body).toContain('action="/c/otra/conectar"');
+    // Sin conectar, la tarjeta de la lista lleva a la página del número (con el QR), no al resumen.
+    expect((await b.get('/')).body).toContain('href="/c/otra/numero"');
 
-    expect((await b.post('/c/otra/conectar')).headers.location).toBe('/c/otra?aviso=conectando');
+    expect((await b.post('/c/otra/conectar')).headers.location).toBe('/c/otra/numero?aviso=conectando');
     expect(env.manager.status('otra')).toBe('open');
   });
 
@@ -95,7 +97,7 @@ describe('panel: desvincular, conectar y eliminar', () => {
     const b = new Browser(env.app);
     await b.login('anto');
     await env.adapter('otra').simulateStatus('logged_out');
-    expect((await b.get('/c/otra')).body).toContain('Vincular de nuevo');
+    expect((await b.get('/c/otra/numero')).body).toContain('Vincular de nuevo');
     const old = env.adapter('otra');
     await b.post('/c/otra/conectar');
     expect(old.loggedOut).toBe(1);
@@ -151,9 +153,9 @@ describe('panel: desvincular, conectar y eliminar', () => {
     const b = new Browser(env.app);
     await b.login('anto');
     await env.adapter('otra').simulateQr('QR-DE-PRUEBA');
-    const page = await b.get('/c/otra');
+    const page = await b.get('/c/otra/numero');
     expect(page.body).toContain('Simular escaneo');
-    expect((await b.post('/c/otra/simular-escaneo')).headers.location).toBe('/c/otra?aviso=escaneo_simulado');
+    expect((await b.post('/c/otra/simular-escaneo')).headers.location).toBe('/c/otra/numero?aviso=escaneo_simulado');
     expect(env.manager.status('otra')).toBe('open');
   });
 });

@@ -1,18 +1,18 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import QRCode from 'qrcode';
 import { localDayAt, localParts } from '../../core/time.js';
-import { aiCostSince } from '../../db/repos/ai-calls.js';
+import { listFlowsWithOwnAiContext } from '../../db/repos/ai-contexts.js';
 import { type ConnectionRow, getConnection } from '../../db/repos/connections.js';
 import { countOwnedConnections, isAdmin, listPanelUsers, userConnectionIds } from '../../db/repos/panel-users.js';
-import { BoardDescriber } from '../board.js';
-import { avatar, chatCard } from '../cards.js';
+import { avatar } from '../cards.js';
 import { columnChart } from '../charts.js';
-import { type PanelContext, query } from '../context.js';
-import { dayKey, fmtDay, fmtShort, html, raw } from '../html.js';
+import type { PanelContext } from '../context.js';
+import { fmtDay, fmtShort, html, raw } from '../html.js';
 import { icon } from '../icons.js';
 import { connectionMark, csrfField, statusBadge } from '../layout.js';
 import { usageText } from './accounts.js';
-import { activityByDay, connectionSummary, listBoard } from '../queries.js';
+import { bucketer, parsePeriod } from '../period.js';
+import { connectionSummary, listBoard, type SalesPoint, salesByBucket, salesByFlow } from '../queries.js';
 import { scopeFor, scopeSelector, withScope } from '../scope.js';
 import { errorPage } from '../server.js';
 
@@ -77,9 +77,11 @@ export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void 
     const card = (c: ConnectionRow) => {
       const s = connectionSummary(db, c.id, now, localDayAt(now, 0, 0, 0, c.timezone));
       const { counts } = listBoard(db, c.id, {}, now, { perLane: 0 });
-      return html`<a class="tarjeta conexion" href="/c/${c.id}">
+      const status = ctx.connectionStatus(c.id);
+      // Un número sin conectar lleva a su página (con el QR); uno conectado, a su resumen de ventas.
+      return html`<a class="tarjeta conexion" href="/c/${c.id}${status === 'open' ? '' : '/numero'}">
         <span class="conexion-cabeza">${connectionMark(c, 'grande')}
-          <span><strong>${c.name}</strong>${statusBadge(ctx.connectionStatus(c.id))}</span></span>
+          <span><strong>${c.name}</strong>${statusBadge(status)}</span></span>
         <span class="conexion-datos">
           <span><strong>${s.startedToday}</strong> ${s.startedToday === 1 ? 'persona escribió' : 'personas escribieron'} hoy</span>
           <span><strong>${s.activeRuns}</strong> en el flujo</span>
@@ -147,143 +149,151 @@ export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void 
     });
   });
 
-  app.get('/c/:conn', async (req, reply) => {
+  app.get('/c/:conn', (req, reply) => {
     const conn = requireConnection(ctx, req, reply);
     if (!conn) return reply;
     const now = ctx.now();
     const c = getConnection(db, conn)!;
     const tz = c.timezone;
-    const dias = query(req, 'dias') === '30' ? 30 : 7;
+    const q = (req.query ?? {}) as Record<string, string | undefined>;
+    const p = parsePeriod({ periodo: q.periodo, desde: q.desde, hasta: q.hasta, dias: q.dias }, now, tz);
     const scope = scopeFor(ctx, req, conn);
-    const ids = scope.ids;
-    const names = new Map(scope.numbers.map((n) => [n.id, n.name]));
+    const { points, totals } = salesByBucket(db, scope.ids, p.from, p.to, p.buckets.length, bucketer(p, tz));
+    const flows = salesByFlow(db, scope.ids, p.from, p.to);
+    const withAi = new Set(listFlowsWithOwnAiContext(db, c.owner_id));
 
-    // Días locales del período (el último es hoy) y el período anterior, para comparar.
-    const dayList = Array.from({ length: dias }, (_, i) => localDayAt(now, i - dias + 1, 0, 0, tz));
-    const from = dayList[0]!;
-    const to = localDayAt(now, 1, 0, 0, tz);
-    const prevFrom = localDayAt(now, -2 * dias + 1, 0, 0, tz);
-    const dayOf = (iso: string) => dayKey(iso, tz);
-    const cur = activityByDay(db, ids, dayList.map((d) => dayKey(d, tz)), from, to, dayOf);
-    const prev = activityByDay(db, ids, [], prevFrom, from, dayOf).totals;
-
-    const s = connectionSummary(db, ids, now, localDayAt(now, 0, 0, 0, tz));
-    const { rows, counts } = listBoard(db, ids, {}, now, { carril: 'atencion', perLane: 3 });
-    const describer = new BoardDescriber(db, conn, now, tz);
-    const ai30 = ids
-      .map((id) => aiCostSince(db, id, new Date(now.getTime() - 30 * 86_400_000)))
-      .reduce((a, b) => ({ ...a, calls: a.calls + b.calls, costUsd: a.costUsd + b.costUsd }));
-    const chats = (q: string) => withScope(scope, `/c/${conn}/chats?${q}`);
-
-    const money = (n: number) => `$${n.toLocaleString('es-CL')}`;
-    const plural = (n: number, one: string, many: string) => `${n.toLocaleString('es-CL')} ${n === 1 ? one : many}`;
-    const delta = (a: number, b: number, fmt: (n: number) => string = String) => {
-      const d = a - b;
-      if (d === 0) return html`<small>igual que los ${dias} días anteriores</small>`;
-      return html`<small><span aria-hidden="true">${d > 0 ? '▲' : '▼'}</span> ${d > 0 ? '+' : '−'}${fmt(Math.abs(d))} vs. los ${dias} días anteriores</small>`;
-    };
-    const conversion = cur.totals.started > 0 ? Math.round((cur.totals.paid / cur.totals.started) * 100) : null;
-    const prevConversion = prev.started > 0 ? Math.round((prev.paid / prev.started) * 100) : null;
+    const money = (n: number) => `$${Math.round(n).toLocaleString('es-CL')}`;
+    const count = (n: number) => n.toLocaleString('es-CL');
+    const percent = (a: number, b: number) =>
+      b > 0 ? `${((a / b) * 100).toLocaleString('es-CL', { maximumFractionDigits: 1 })} %` : '—';
+    const here = (extra: string) => withScope(scope, `/c/${conn}${extra ? `?${extra}` : ''}`);
 
     const shortFmt = new Intl.DateTimeFormat('es-CL', { weekday: 'short', day: 'numeric', timeZone: tz });
-    const label = (d: Date, i: number) => {
-      if (dias === 7) return shortFmt.format(d).replace(/\./g, '').replace(',', '');
-      return i % 5 === (dias - 1) % 5 ? String(localParts(d, tz).day) : '';
-    };
-    const nowItem = (n: number, text: string, href: string, alerta = false) =>
-      html`<li><a href="${href}" class="${alerta && n > 0 ? 'alerta' : ''}"><strong>${n}</strong><span>${text}</span></a></li>`;
+    const short = (d: Date) => shortFmt.format(d).replace(/\./g, '').replace(',', '');
+    const two = (n: number) => String(n).padStart(2, '0');
+    const n = p.buckets.length;
+    const step = n <= 10 ? 1 : Math.ceil(n / 7);
+    const columnLabel = (d: Date, i: number) =>
+      p.byHour ? (i % 3 === 0 ? `${two(i)}h` : '') : step === 1 ? short(d) : (n - 1 - i) % step === 0 ? String(localParts(d, tz).day) : '';
+    const longLabel = (d: Date, i: number) => (p.byHour ? `${two(i)}:00 a ${two((i + 1) % 24)}:00` : fmtDay(d, now, tz));
+    const detail = (x: SalesPoint) =>
+      x.arrived === 0 && x.paid === 0
+        ? 'sin movimiento'
+        : `${count(x.arrived)} ${x.arrived === 1 ? 'llegó' : 'llegaron'} · ${count(x.paid)} ${x.paid === 1 ? 'compró' : 'compraron'}${x.paid ? ` · ${money(x.amount)}` : ''}`;
+    const best = totals.paid > 0 ? points.findIndex((x) => x.paid === Math.max(...points.map((y) => y.paid))) : -1;
+    const badge =
+      best < 0 ? undefined : p.byHour ? `Mejor hora: ${two(best)}:00` : `Mejor día: ${short(p.buckets[best]!)}`;
+
+    const periods: { key: string; label: string; query: string }[] = [
+      { key: 'hoy', label: 'Hoy', query: '' },
+      { key: 'ayer', label: 'Ayer', query: 'periodo=ayer' },
+      { key: '7', label: '7 días', query: 'periodo=7' },
+      { key: '30', label: '30 días', query: 'periodo=30' },
+    ];
+    const kpi = (label: string, value: string, note: string) =>
+      html`<div class="kpi"><span>${label}</span><strong>${value}</strong><small>${note}</small></div>`;
 
     return ctx.render(req, reply, {
       title: c.name,
       current: { id: conn, section: 'resumen' },
-      body: html`<div class="encabezado"><h1>Resumen</h1>
+      body: html`<div class="encabezado"><h1>Resumen de ventas</h1>
           <nav class="segmentos" aria-label="Período">
-            <a href="${withScope(scope, `/c/${conn}`)}" class="${dias === 7 ? 'activa' : ''}" ${dias === 7 ? html`aria-current="page"` : ''}>7 días</a>
-            <a href="${withScope(scope, `/c/${conn}?dias=30`)}" class="${dias === 30 ? 'activa' : ''}" ${dias === 30 ? html`aria-current="page"` : ''}>30 días</a>
-          </nav></div>
-        ${scopeSelector(ctx, req, scope, '', dias === 30 ? 'dias=30' : '')}
-        <div class="resumen">
-          <div class="resumen-principal">
-            <div class="kpis">
-              <div class="kpi"><span>Personas que escribieron</span><strong>${cur.totals.started}</strong>${delta(cur.totals.started, prev.started)}</div>
-              <div class="kpi"><span>Aportes confirmados</span><strong>${cur.totals.paid}</strong>
-                <small>${money(cur.totals.amount)} en total</small></div>
-              <div class="kpi"><span>Aportaron</span><strong>${conversion === null ? '—' : `${conversion} %`}</strong>
-                ${conversion !== null && prevConversion !== null
-                  ? delta(conversion, prevConversion, (n) => `${n} pts`)
-                  : html`<small>de las personas que escribieron</small>`}</div>
+            ${periods.map((x) => {
+              const on = p.key === x.key;
+              return html`<a href="${here(x.query)}" class="${on ? 'activa' : ''}" ${on ? html`aria-current="page"` : ''}>${x.label}</a>`;
+            })}
+          </nav>
+          <details class="rango" ${p.error ? 'open' : ''}>
+            <summary class="${p.key === 'rango' ? 'activa' : ''}">Rango</summary>
+            <form method="get" action="/c/${conn}" class="rango-form">
+              <input type="hidden" name="periodo" value="rango">
+              ${scope.all ? html`<input type="hidden" name="numeros" value="todos">` : ''}
+              <label>Desde <input type="date" name="desde" value="${p.desde}" required></label>
+              <label>Hasta <input type="date" name="hasta" value="${p.hasta}" required></label>
+              <button>Ver</button>
+            </form>
+          </details></div>
+        ${scopeSelector(ctx, req, scope, '', p.query)}
+        ${p.error ? html`<p class="aviso aviso-error" role="alert">${icon('alerta')}${p.error} Se muestra hoy.</p>` : ''}
+        <div class="ventas">
+          <section class="tarjeta ventas-principal" aria-label="Ventas del período">
+            <div>
+              <span class="sobretitulo">Te compraron · ${p.label}</span>
+              <strong class="monto">${money(totals.amount)}</strong>
+              <span class="sutil">${count(totals.paid)} de ${count(totals.arrived)} ${totals.arrived === 1 ? 'clienta' : 'clientas'} · ${percent(totals.paid, totals.arrived)} conv.</span>
             </div>
-            <section class="tarjeta grafico-tarjeta">
-              ${columnChart({
-                id: 'chats',
-                title: 'Mensajes diarios',
-                total: plural(cur.totals.started, 'persona', 'personas'),
-                valueLabel: 'Personas',
-                empty: 'Nadie escribió en este período.',
-                columns: cur.points.map((p, i) => ({
-                  label: label(dayList[i]!, i),
-                  longLabel: fmtDay(dayList[i]!, now, tz),
-                  value: p.started,
-                  detail: p.started ? plural(p.started, 'persona escribió', 'personas escribieron') : 'nadie escribió',
-                })),
-              })}
-            </section>
-            <section class="tarjeta grafico-tarjeta">
-              ${columnChart({
-                id: 'aportes',
-                title: 'Compras diarias',
-                total: `${plural(cur.totals.paid, 'aporte', 'aportes')} · ${money(cur.totals.amount)}`,
-                valueLabel: 'Aportes',
-                empty: 'Todavía no hay aportes confirmados en este período.',
-                columns: cur.points.map((p, i) => ({
-                  label: label(dayList[i]!, i),
-                  longLabel: fmtDay(dayList[i]!, now, tz),
-                  value: p.paid,
-                  detail: p.paid ? `${plural(p.paid, 'aporte', 'aportes')} · ${money(p.amount)}` : 'sin aportes',
-                })),
-              })}
-            </section>
+            <div class="conversion"><span>Conversión</span><strong>${percent(totals.paid, totals.arrived)}</strong></div>
+          </section>
+          <div class="kpis kpis-4">
+            ${kpi('Compraron', count(totals.paid), `${percent(totals.paid, totals.arrived)} de las que llegaron`)}
+            ${kpi('Llegaron', count(totals.arrived), 'entraron a un flujo')}
+            ${kpi('Ticket promedio', totals.paid ? money(totals.amount / totals.paid) : '—', 'por compra')}
+            ${kpi('Por clienta que llegó', totals.arrived ? money(totals.amount / totals.arrived) : '—', 'monto dividido por llegadas')}
           </div>
-          <aside class="resumen-lateral">
-            ${scope.all
-              ? html`<section class="tarjeta numeros-estado">
-                  <h2>Tus números</h2>
-                  <ul>${scope.numbers.map(
-                    (n) => html`<li><a href="/c/${n.id}">${connectionMark(n)}<span>${n.name}</span></a>
-                      ${statusBadge(ctx.connectionStatus(n.id))}</li>`,
-                  )}</ul>
-                </section>`
-              : html`${await statusFragment(ctx, req, conn)}
-                <section class="tarjeta numero-acciones">
-                  <h2>Ajustes del número</h2>
-                  <ul>
-                    <li><a href="/c/${conn}/desvincular">Desvincular WhatsApp</a><small>Cierra la sesión; los datos quedan.</small></li>
-                    <li><a class="peligro-enlace" href="/c/${conn}/eliminar">Eliminar número</a><small>Lo saca del panel y libera un lugar.</small></li>
-                  </ul>
-                </section>`}
-            <section class="tarjeta ahora-tarjeta">
-              <h2>Ahora</h2>
-              <ul class="ahora">
-                ${nowItem(counts.atencion, 'necesitan atención', chats('carril=atencion'), true)}
-                ${nowItem(s.activeRuns, 'en el flujo', chats('estado=en_flujo'))}
-                ${nowItem(s.waitingPayment, 'esperando aporte', chats('estado=esperando_pago'))}
-                ${nowItem(s.paused, 'con el bot pausado', chats('estado=pausado'))}
-              </ul>
-            </section>
-            <section class="tarjeta atencion">
-              <h2>Necesitan atención</h2>
-              ${rows.length === 0
-                ? html`<p class="vacio">Nada pendiente por ahora.</p>`
-                : html`<ul class="chats">${rows.map(
-                    (r) => html`<li>${chatCard(describer.describe(r), now, scope.all ? names.get(r.connection_id) : undefined)}</li>`,
-                  )}</ul>
-                    ${counts.atencion > rows.length
-                      ? html`<p><a href="${chats('carril=atencion')}">Ver las ${counts.atencion}</a></p>`
-                      : ''}`}
-            </section>
-            <p class="sutil pie-resumen">${plural(s.pendingJobs, 'envío programado', 'envíos programados')} · IA: US$
-              ${ai30.costUsd.toFixed(2)} en 30 días (${ai30.calls} llamadas)</p>
-          </aside>
+          <section class="tarjeta grafico-tarjeta">
+            ${columnChart({
+              id: 'ritmo',
+              title: p.byHour ? 'Ritmo de ventas por hora' : 'Ritmo de ventas por día',
+              total: `${count(totals.arrived)} ${totals.arrived === 1 ? 'llegó' : 'llegaron'} · ${count(totals.paid)} ${totals.paid === 1 ? 'compró' : 'compraron'}`,
+              valueLabel: 'Llegaron · compraron',
+              axisLabel: p.byHour ? 'Hora' : 'Día',
+              empty: 'Nadie llegó ni compró en este período.',
+              series: ['Llegaron', 'Compraron'],
+              badge,
+              columns: points.map((x, i) => ({
+                label: columnLabel(p.buckets[i]!, i),
+                longLabel: longLabel(p.buckets[i]!, i),
+                value: x.arrived,
+                value2: x.paid,
+                detail: detail(x),
+              })),
+            })}
+            <p class="sutil nota-grafico">Las compras se cuentan el día y la hora en que llegó el comprobante válido.</p>
+          </section>
+          <section class="tarjeta tabla-flujos">
+            <h2>Ventas por flujo</h2>
+            ${flows.length === 0
+              ? html`<p class="vacio">Ningún flujo tuvo llegadas ni compras en este período.</p>`
+              : html`<div class="tabla-scroll"><table>
+                  <thead><tr><th>Flujo</th><th class="num">Llegaron</th><th class="num">Compraron</th><th class="num">Conversión</th>
+                    <th class="num">Monto</th><th>IA</th></tr></thead>
+                  <tbody>${flows.map(
+                    (f) => html`<tr>
+                      <td>${f.name === null
+                        ? html`<span class="sutil">Sin flujo</span>`
+                        : html`<a href="/c/${conn}/flujos/${encodeURIComponent(f.name)}">${f.name}</a>`}</td>
+                      <td class="num">${count(f.arrived)}</td>
+                      <td class="num">${count(f.paid)}</td>
+                      <td class="num">${percent(f.paid, f.arrived)}</td>
+                      <td class="num">${money(f.amount)}</td>
+                      <td>${f.name !== null && withAi.has(f.name)
+                        ? html`<span class="etiqueta etiqueta-ia">${icon('ia')}Con IA</span>`
+                        : html`<span class="sutil">—</span>`}</td>
+                    </tr>`,
+                  )}</tbody>
+                </table></div>`}
+          </section>
+        </div>`,
+    });
+  });
+
+  app.get('/c/:conn/numero', async (req, reply) => {
+    const conn = requireConnection(ctx, req, reply);
+    if (!conn) return reply;
+    const c = getConnection(db, conn)!;
+    return ctx.render(req, reply, {
+      title: c.name,
+      current: { id: conn, section: 'numero' },
+      body: html`<div class="encabezado"><h1>Número</h1></div>
+        <div class="numero-pagina">
+          ${await statusFragment(ctx, req, conn)}
+          <section class="tarjeta numero-acciones">
+            <h2>Ajustes del número</h2>
+            <ul>
+              <li><a href="/c/${conn}/desvincular">Desvincular WhatsApp</a><small>Cierra la sesión; los datos quedan.</small></li>
+              <li><a class="peligro-enlace" href="/c/${conn}/eliminar">Eliminar número</a><small>Lo saca del panel y libera un lugar.</small></li>
+            </ul>
+          </section>
         </div>`,
     });
   });
