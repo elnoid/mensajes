@@ -476,6 +476,46 @@ describe('flujos: archivo frente a panel al arrancar', () => {
   });
 });
 
+describe('flujos: un flujo apagado sigue apagado aunque cambie su archivo', () => {
+  it('apagado en el panel: al reiniciar con un flows/costura.json distinto, la versión nueva queda apagada', async () => {
+    const { b, def } = await setup();
+    const page = (await b.get('/c/ventas/flujos/costura')).body;
+    // Apagado en el panel, con un texto distinto al del archivo (como una versión vieja)
+    await submitEditor(b, { estado: 'apagado', 'texto:bienvenida': `${def.texts.bienvenida} (viejo)` }, 'guardar', page);
+    expect(JSON.parse(getActiveFlow(env.db, null, 'costura')!.definition_json).enabled).toBe(false);
+    // Simula que el archivo cambió desde la última vez que se importó (como al bajar una actualización)
+    env.db.prepare(`UPDATE flows SET hash = 'archivo-anterior' WHERE source = 'archivo'`).run();
+
+    await env.manager.stop('ventas');
+    await env.manager.start('ventas');
+    const active = getActiveFlow(env.db, null, 'costura')!;
+    expect(active).toMatchObject({ version: 3, source: 'archivo' });
+    expect(JSON.parse(active.definition_json).enabled).toBe(false);
+    // …y el contenido nuevo del archivo sí entró (la espera de 10 min)
+    expect(active.definition_json).toContain('"wait_reply_s":600');
+
+    const a = env.adapter('ventas');
+    await a.simulateMessage({ contact: CLIENTA, text: 'Hola! Quiero coser 😊' });
+    await env.advance(60 * 60_000);
+    expect(a.sent.filter((m) => m.chatId === `${CLIENTA.lid}@lid`)).toEqual([]);
+
+    // Reiniciar de nuevo no crea más versiones
+    await env.manager.stop('ventas');
+    await env.manager.start('ventas');
+    expect(listFlowVersions(env.db, null, 'costura')).toHaveLength(3);
+  });
+
+  it('encendido: el archivo nuevo entra encendido como siempre', () => {
+    const file = costuraFlow();
+    const changed = JSON.stringify({ ...file.definition, triggers: ['quiero coser', 'otro'] });
+    const off = JSON.stringify({ ...JSON.parse(changed), enabled: false });
+    return setup().then(() => {
+      const res = syncFlowFromFile(env.db, null, 'ventas', 'costura', changed, 'h-nuevo', { json: off, hash: 'h-nuevo-off' });
+      expect(res).toMatchObject({ row: { version: 2, hash: 'h-nuevo' }, keptOff: false });
+    });
+  });
+});
+
 describe('panel: embudo', () => {
   it('cuenta cuántas clientas llegaron a cada paso y cómo terminaron', async () => {
     const { b } = await setup();

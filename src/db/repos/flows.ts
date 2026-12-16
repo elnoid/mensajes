@@ -98,16 +98,26 @@ export function syncFlowFromFile(
   name: string,
   definitionJson: string,
   hash: string,
-): { row: FlowRow; replacedPanel: boolean } {
+  /** El mismo archivo con "enabled": false: se usa si el flujo está apagado, para que el archivo no lo encienda. */
+  off?: { json: string; hash: string },
+): { row: FlowRow; replacedPanel: boolean; keptOff: boolean } {
   return db.transaction(() => {
     addFlowTarget(db, owner, name, connectionId);
     const active = getActiveFlow(db, owner, name);
     const lastFile = db
       .prepare(`SELECT * FROM flows WHERE owner_id IS ? AND name = ? AND source = 'archivo' ORDER BY version DESC LIMIT 1`)
       .get(owner, name) as FlowRow | undefined;
-    if (active && (active.hash === hash || lastFile?.hash === hash)) return { row: active, replacedPanel: false };
-    const row = insertVersion(db, owner, name, definitionJson, hash, 'archivo', null);
-    return { row, replacedPanel: active?.source === 'panel' };
+    const known = [hash, off?.hash].filter(Boolean);
+    if (active && (known.includes(active.hash) || (lastFile && known.includes(lastFile.hash)))) {
+      return { row: active, replacedPanel: false, keptOff: false };
+    }
+    // Un flujo apagado (en el panel o en su versión anterior) sigue apagado aunque cambie el archivo.
+    const wasOff = active ? (JSON.parse(active.definition_json) as { enabled?: boolean }).enabled === false : false;
+    const keptOff = Boolean(wasOff && off && off.hash !== hash);
+    const row = keptOff
+      ? insertVersion(db, owner, name, off!.json, off!.hash, 'archivo', null)
+      : insertVersion(db, owner, name, definitionJson, hash, 'archivo', null);
+    return { row, replacedPanel: active?.source === 'panel', keptOff };
   })();
 }
 

@@ -66,7 +66,7 @@ import { applyQuiet, isQuiet, type QuietHours, quietEnd } from '../scheduler/qui
 import { Scheduler } from '../scheduler/scheduler.js';
 import type { ChatPresence, IncomingMessage, OutgoingMedia } from '../whatsapp/adapter.js';
 import { chatJidFor, selfChatJid } from '../whatsapp/jid.js';
-import { type ConnectionSetup, flowVariables } from './loader.js';
+import { type ConnectionSetup, flowVariables, parseFlowDefinition } from './loader.js';
 import { isClearNo, matchesTrigger, mightBeNo } from './normalize.js';
 import { describeWhen } from './when-text.js';
 import { type FlowDefinition, type IntentActionDef, isWaitStep, renderText, type SendStepDef } from './schema.js';
@@ -163,7 +163,9 @@ export class FlowEngine {
     // Flujos de archivo que lista config.json: se importan a la cuenta dueña del número y quedan marcados en él.
     const owner = flowOwnerOf(db, connectionId);
     for (const f of setup.flows) {
-      const { row, replacedPanel } = syncFlowFromFile(db, owner, connectionId, f.definition.name, f.json, f.hash);
+      const off = parseFlowDefinition({ ...f.definition, enabled: false }).flow;
+      const { row, replacedPanel, keptOff } = syncFlowFromFile(db, owner, connectionId, f.definition.name, f.json, f.hash, off);
+      if (keptOff) this.rt.log.warn({ flujo: row.name, version: row.version }, 'flows/<nombre>.json cambió: versión nueva, pero sigue apagado');
       if (replacedPanel) {
         this.rt.log.warn({ flujo: row.name, version: row.version }, 'flows/<nombre>.json cambió: reemplaza la versión editada en el panel');
       }
