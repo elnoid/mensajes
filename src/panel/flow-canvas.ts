@@ -15,8 +15,7 @@ export type CanvasParts = {
   hidden: Html;
   startFields: Html;
   stepItem: (step: Step, i: number, n: number) => Html;
-  insertHere: (seq: string, pos: number, suffix?: string) => Html;
-  addAtEnd: (seq: string, pos: number, suffix?: string) => Html;
+  addBar: (seq: string, pos: number, anchor: string) => Html;
   followupCard: (seq: string, list: { id: string; text: string; delay_min: number }[]) => Html;
   bankCard: Html;
   flowBank: string;
@@ -174,7 +173,7 @@ export function canvasForm(p: CanvasParts): Html {
           drawerId(g),
           'reloj',
           'Espera su respuesta',
-          html`<ol class="hilo">${p.insertHere(seq, g.from)}${p.stepItem(st, g.from, n)}${lastOfSeq ? p.insertHere(seq, n) : ''}</ol>`,
+          html`<ol class="hilo">${p.stepItem(st, g.from, n)}</ol>`,
         );
         return;
       }
@@ -205,9 +204,10 @@ export function canvasForm(p: CanvasParts): Html {
         drawerId(g),
         'chats',
         title,
-        html`${isPaidStart ? html`<p class="sutil">Se envía cuando la clienta manda un comprobante válido.</p>` : ''}
-          <ol class="hilo">${steps.map((st, k) => html`${p.insertHere(seq, g.from + k)}${p.stepItem(st, g.from + k, n)}`)}
-            ${lastOfSeq ? p.addAtEnd(seq, n) : p.addAtEnd(seq, g.to, '-fin')}</ol>`,
+        html`${p.addBar(seq, g.to, `${drawerId(g)}-fin`)}
+          ${isPaidStart ? html`<p class="sutil">Se envía cuando la clienta manda un comprobante válido.</p>` : ''}
+          <ol class="hilo">${steps.map((st, k) => p.stepItem(st, g.from + k, n))}</ol>
+          <span class="lz-fin-ancla" id="${drawerId(g)}-fin"></span>`,
         isPaidStart
           ? html`<button class="enlace peligro-texto" name="accion" value="quitar_secuencia:${seq}" formaction="${action}">Quitar «${sequenceTitle(draft, seq)}»</button>`
           : '',

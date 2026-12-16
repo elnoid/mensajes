@@ -340,9 +340,9 @@ describe('panel: armar flujos', () => {
     expect(readFlowBank(accountDir(env.dataDir, null), 'costura')).toBe('');
   });
 
-  it('el «+» entre mensajes agrega el bloque justo ahí', async () => {
+  it('en la vista de lista, el «+» entre mensajes agrega el bloque justo ahí', async () => {
     const { b, def } = await setup();
-    const page = (await b.get('/c/ventas/flujos/costura')).body;
+    const page = (await b.get('/c/ventas/flujos/costura?modo=lista')).body;
     const ids = def.sequences.inicio!.steps.map((st) => st.id);
     expect(page).toContain('value="agregar:inicio:texto:1"');
     expect(page.indexOf('id="p-insertar-inicio-1"')).toBeLessThan(page.indexOf(`id="p-${ids[1]}"`));
@@ -689,6 +689,27 @@ describe('panel: editor en lienzo', () => {
     const apagado = await submitEditor(b, { estado: 'apagado' }, 'guardar', fresh);
     expect(apagado.statusCode).toBe(200);
     expect(apagado.body).toContain('Flujo guardado (versión 3). Ojo: El flujo quedará apagado');
+  });
+
+  it('la ventana de un bloque tiene la barra para agregar al final, sin «+» entre mensajes, y cada tipo con su clase de color', async () => {
+    const { b, def } = await setup();
+    const page = (await b.get('/c/ventas/flujos/costura')).body;
+    const ids = def.sequences.inicio!.steps.map((st) => st.id);
+    const espera = ids.indexOf('espera_respuesta');
+    const cajon = page.slice(page.indexOf('id="cajon-inicio-0"'), page.indexOf('</aside>', page.indexOf('id="cajon-inicio-0"')));
+    expect(cajon).toContain('class="lz-agregar-barra"');
+    expect(cajon).toContain(`value="agregar:inicio:texto:${espera}" formaction="/c/ventas/flujos/costura/revisar#cajon-inicio-0-fin"`);
+    expect(cajon).toContain('value="agregar:inicio:pdf:');
+    expect(cajon).not.toContain('class="insertar');
+    expect(cajon).toContain('class="paso-editor paso-voice"');
+    expect(cajon).toContain('class="paso-editor paso-image"');
+    expect(page).not.toMatch(/<\/span> antes<\/span>/);
+
+    const added = await submitEditor(b, {}, `agregar:inicio:pdf:${espera}`, page);
+    const borrador = JSON.parse(hidden(added.body, 'borrador')) as FlowDefinition;
+    const steps = borrador.sequences.inicio!.steps;
+    expect(steps.map((st) => st.id).slice(espera - 1, espera + 2)).toEqual([ids[espera - 1], 'mensaje_1', 'espera_respuesta']);
+    expect(steps[espera]).toMatchObject({ send: 'document' });
   });
 
   it('sirve los scripts del lienzo y del modo oscuro sin iniciar sesión', async () => {

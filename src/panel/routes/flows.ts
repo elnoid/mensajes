@@ -304,6 +304,8 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
     notice?: { kind: 'ok' | 'info' | 'error'; text: string };
   };
 
+  const STEP_ICON: Record<string, IconName> = { text: 'chats', voice: 'microfono', image: 'imagen', document: 'archivo' };
+
   const guidedForm = (o: EditorOpts, csrf: string, draft: FlowDefinition, media: MediaFiles): Html => {
     const action = `/c/${o.conn}/flujos/${o.name}/revisar`;
     const mediaUrl = (file: string) => `/c/${o.conn}/media/${encodeURIComponent(file)}`;
@@ -339,14 +341,19 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
           ([k, label]) => html`<button name="accion" value="agregar:${seq}:${k}:${pos}" formaction="${action}#p-insertar-${seq}-${pos}">${label}</button>`,
         )}</div>
       </details></li>`;
-    /** Al final de un bloque del lienzo: los tipos a la vista, para agregar al final de ese bloque. */
-    const addAtEnd = (seq: string, pos: number, suffix = ''): Html =>
-      html`<li class="insertar insertar-final" id="p-insertar-${seq}-${pos}${suffix}">
-        <span class="sutil">Agregar al final de este bloque</span>
-        <div class="agregar-opciones">${ADD_KINDS.map(
-          ([k, label]) => html`<button name="accion" value="agregar:${seq}:${k}:${pos}" formaction="${action}#p-insertar-${seq}-${pos}">${label}</button>`,
-        )}</div>
-      </li>`;
+    const ADD_ICON: Record<(typeof ADD_KINDS)[number][0], IconName> = {
+      texto: 'chats',
+      audio: 'microfono',
+      imagen: 'imagen',
+      pdf: 'archivo',
+      espera: 'reloj',
+    };
+    /** Barra fija arriba de la ventana de un bloque del lienzo: agrega al final de ese bloque. */
+    const addBar = (seq: string, pos: number, anchor: string): Html =>
+      html`<div class="lz-agregar-barra" role="group" aria-label="Agregar al final de este bloque">${ADD_KINDS.map(
+        ([k, label]) => html`<button class="agregar-${k}" name="accion" value="agregar:${seq}:${k}:${pos}" formaction="${action}#${anchor}">
+          ${icon(ADD_ICON[k])} ${label === 'Esperar respuesta' ? 'Espera' : label}</button>`,
+      )}</div>`;
 
     const stepItem = (step: Step, i: number, n: number): Html => {
       const kind = stepKind(step);
@@ -408,8 +415,8 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
           <label class="nombre-pdf">Nombre que verá la clienta <input name="nombre:${step.id}" value="${step.filename}"></label>`;
       }
       return html`<li class="paso-editor paso-${kind}" id="p-${step.id}">
-        <div class="paso-barra"><span class="tipo tipo-${kind}">${STEP_KIND[kind]}</span>
-          <span class="tiempo">Espera ${timeInput(`pausa:${step.id}`, step.pause_s, PAUSE_UNITS, 'Pausa antes de enviar')} antes</span>
+        <div class="paso-barra"><span class="tipo tipo-${kind}">${icon(STEP_ICON[kind] ?? 'chats')} ${STEP_KIND[kind]}</span>
+          <span class="tiempo">Espera ${timeInput(`pausa:${step.id}`, step.pause_s, PAUSE_UNITS, 'Pausa antes de enviar')}</span>
           ${moveButtons(step.id, i, n, 'el mensaje')}</div>
         ${body}
       </li>`;
@@ -480,8 +487,7 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
         hidden: hiddenFields,
         startFields,
         stepItem,
-        insertHere,
-        addAtEnd,
+        addBar,
         followupCard,
         bankCard,
         flowBank,

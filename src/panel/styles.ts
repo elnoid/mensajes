@@ -873,6 +873,32 @@ body.lz-con-cajon { overflow: hidden; }
   .lz-cajon { width: 100vw; height: 100dvh; max-height: none; border: 0; border-radius: 0; padding-bottom: env(safe-area-inset-bottom); }
   .barra-editor-acciones { margin-left: 0; }
 }
+/* Ventana de un bloque: barra fija para agregar y cada tipo de mensaje con su color */
+:root { --c-texto: #3b82f6; --c-audio: #8b5cf6; --c-imagen: #10b981; --c-pdf: #ef4444; --c-espera: #f59e0b; }
+.lz-agregar-barra { position: sticky; top: -1rem; z-index: 3; display: flex; flex-wrap: wrap; gap: .45rem; margin: -1rem -1rem .9rem;
+  padding: .75rem 1rem; background: var(--tarjeta); border-bottom: 1px solid var(--borde); }
+.lz-agregar-barra button { display: inline-flex; align-items: center; gap: .35rem; padding: .42rem .75rem; font-size: .85rem; font-weight: 600;
+  border-radius: 10px; }
+.lz-agregar-barra .icono { width: 1rem; height: 1rem; }
+.lz-agregar-barra .agregar-texto .icono { color: var(--c-texto); }
+.lz-agregar-barra .agregar-audio .icono { color: var(--c-audio); }
+.lz-agregar-barra .agregar-imagen .icono { color: var(--c-imagen); }
+.lz-agregar-barra .agregar-pdf .icono { color: var(--c-pdf); }
+.lz-agregar-barra .agregar-espera .icono { color: var(--c-espera); }
+.lz-cajon-cuerpo .hilo { background: none; padding: 0; gap: .9rem; }
+.lz-cajon-cuerpo .paso-editor { --c: var(--c-texto); align-self: stretch; padding: .65rem .8rem .8rem; border: 1.5px solid var(--c);
+  border-left-width: 5px; border-radius: 14px; background: var(--tarjeta); scroll-margin-top: 4.5rem; }
+.lz-cajon-cuerpo .paso-voice { --c: var(--c-audio); }
+.lz-cajon-cuerpo .paso-image { --c: var(--c-imagen); }
+.lz-cajon-cuerpo .paso-document { --c: var(--c-pdf); }
+.lz-cajon-cuerpo .paso-espera { --c: var(--c-espera); }
+.lz-cajon-cuerpo .paso-editor > .paso-barra .tipo { background: none; padding: 0; color: var(--c); font-size: .85rem; font-weight: 700; }
+.lz-cajon-cuerpo .paso-editor .burbuja-editor { border-radius: 10px; }
+.lz-fin-ancla { display: block; scroll-margin-top: 4.5rem; }
+@media (max-width: 760px) {
+  .lz-agregar-barra { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .lz-agregar-barra button { flex: none; }
+}
 ${CHART_CSS}
 `;
 

@@ -121,12 +121,11 @@ test('flujos: un error no se guarda; un cambio válido crea una versión nueva y
 test('flujos: agregar un mensaje y crear un flujo nuevo', async ({ page }) => {
   await login(page);
   await page.goto('/c/costura/flujos/costura');
-  // En el panel del primer bloque, la barra «+» entre dos mensajes agrega uno ahí mismo
+  // En la ventana del primer bloque, la barra fija de arriba agrega al final del bloque
   await page.locator('.lz-nodo', { hasText: 'Somos Anto y Leo' }).first().locator('.lz-abrir').click();
-  const cajon = page.locator('.lz-cajon.abierto');
-  await cajon.locator('.insertar summary').nth(1).click();
-  await cajon.locator('.insertar details[open]').getByRole('button', { name: 'Mensaje', exact: true }).click();
+  await page.locator('.lz-cajon.abierto .lz-agregar-barra').getByRole('button', { name: 'Mensaje', exact: true }).click();
   await expect(page.locator('textarea[name="texto:mensaje_1"]')).toBeVisible();
+  await expect(page.locator('.lz-cajon.abierto .paso-editor').last()).toHaveAttribute('id', 'p-mensaje_1');
   await expect(page.locator('textarea[name="texto:mensaje_1"]')).toHaveValue('Escribe aquí tu mensaje ✍️');
 
   await page.locator('.lz-cajon.abierto').getByRole('link', { name: 'Listo' }).click();
