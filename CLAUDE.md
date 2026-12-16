@@ -14,6 +14,7 @@ Plataforma personal de WhatsApp (Baileys + TypeScript + SQLite + Claude). Decisi
 - `npm run panel:usuario -- --usuario <u> --nombre "<N>" [--admin] [--numeros a,b] [--sin-ia]` — crea una cuenta del panel ya aprobada (`--admin`: administradora; `--numeros`: queda dueña de esos números; `--sin-ia`: sin permiso para usar la IA; con un usuario existente, `--numeros` le asigna números, `--sin-ia`/`--con-ia` cambian el permiso de IA y `--clave-nueva` cambia la clave)
 - `npm run panel:demo [-- --puerto 3001]` — panel con datos simulados (WhatsApp falso, base en memoria; `demo` = administradora con IA simulada y prompt en el flujo de costura, `vale` = cuenta normal sin prompts, ambas con clave `demo-panel-2026`)
 - `npm run e2e` — e2e del panel con Playwright sobre `panel:demo`
+- `bash deploy/instalar.sh` — en el servidor (Ubuntu, usuario `ubuntu`): instala o actualiza todo (sistema, swap, firewall, Node 22, Caddy con HTTPS en `<ip>.sslip.io` o `DOMINIO`, deploy key de GitHub, compila, datos de `~/datos.tgz` sin `auth_state`, `.env`, servicio `mensajes` de systemd)
 - En Windows/PowerShell usar `npm.cmd` en vez de `npm`
 - `npm run check` — lint + typecheck + tests (debe pasar antes de cada commit)
 - `npm test` — tests (vitest)

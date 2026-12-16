@@ -151,6 +151,7 @@ Mixtas: algunas de la dueña, otras de personas de confianza que entran al panel
 - Prueba local de 1 a 2 días (iteración 5b) antes del servidor.
 - VPS: Vultr Santiago u OVHcloud VPS-1 (EE.UU. Este, o zona local Santiago si existe); mínimo 1 GB + swap, recomendado 2 GB, Ubuntu LTS, systemd, Caddy (HTTPS Let's Encrypt), dominio propio a comprar, ufw, SSH solo con llave.
 - Migración local → servidor: copiar `data/app.db` y `data/media/`; escanear QR nuevo en el servidor (no copiar `auth_state/`; nunca dos instancias con la misma sesión).
+- **Instalador** (2026-12-16): `deploy/instalar.sh` deja el servidor listo en una corrida (OVH VPS-1 con Ubuntu 26.04 LTS): hora de Chile, swap 2 GB, ufw (SSH, 80, 443), Node 22 (NodeSource o el de Ubuntu), deploy key de solo lectura (espera a que se agregue en GitHub), `npm ci` + `npm run build`, datos desde `~/datos.tgz` (sin `data/auth_state`; si ya hay `data/app.db` no los toca), `.env` con `PANEL_HTTPS=1` (pide la clave de Anthropic sin mostrarla), servicio `mensajes` (systemd, `node dist/index.js`) y Caddy con HTTPS en `<ip-con-guiones>.sslip.io` mientras no haya dominio (`DOMINIO=` para usar uno propio). Corrido de nuevo, actualiza y reinicia.
 - Respaldos diarios cifrados con restic a Backblaze B2 o Cloudflare R2, retención 14 días (base de datos, media y credenciales de sesión).
 - El número de ventas se conecta solo en el servidor (iteración 7).
 
