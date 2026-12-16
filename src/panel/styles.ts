@@ -387,6 +387,9 @@ details[open] { padding-top: .4rem; }
 .roas-bajo strong { color: var(--alerta); }
 .kpi-negativo strong { color: var(--alerta); }
 .texto-alerta { color: var(--alerta); }
+.nota-tabla { font-size: .85rem; margin: -.3rem 0 .6rem; }
+.campana { display: block; color: var(--sutil); font-size: .78rem; }
+tr.fila-pierde td.num:last-child { color: var(--alerta); font-weight: 700; }
 .meta-ads { max-width: 760px; }
 .meta-ads .tarjeta { margin: 0; }
 .meta-ads h2 { margin-top: 0; }

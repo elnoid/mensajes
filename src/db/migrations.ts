@@ -445,4 +445,23 @@ export const migrations: string[] = [
   );
   CREATE UNIQUE INDEX ad_spend_days_unique ON ad_spend_days(COALESCE(owner_id, 0), ad_account, day);
   `,
+  // 13: anuncio de Meta del que llegó cada clienta (mensajes de «Click to WhatsApp»): con él el Resumen
+  // reparte las ventas por anuncio y calcula el ROAS de cada uno. Se guarda desde esta versión; las
+  // clientas anteriores quedan «sin anuncio».
+  `
+  CREATE TABLE ad_referrals (
+    id            INTEGER PRIMARY KEY,
+    connection_id TEXT NOT NULL REFERENCES connections(id),
+    contact_id    INTEGER NOT NULL REFERENCES contacts(id),
+    wa_message_id TEXT NOT NULL,
+    ad_id         TEXT NOT NULL,
+    ad_title      TEXT,
+    source_url    TEXT,
+    ctwa_clid     TEXT,
+    at            TEXT NOT NULL
+  );
+  CREATE UNIQUE INDEX ad_referrals_message ON ad_referrals(connection_id, wa_message_id);
+  CREATE INDEX ad_referrals_contact ON ad_referrals(connection_id, contact_id, at);
+  CREATE INDEX ad_referrals_at ON ad_referrals(connection_id, at);
+  `,
 ];

@@ -1,8 +1,10 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import QRCode from 'qrcode';
+import { adRows, LOSING_DAYS, LOSING_MIN_TRACKED_DAYS, losingAds, salesByAd, spendByAd } from '../../ads/attribution.js';
 import { readMetaConfig } from '../../ads/config.js';
 import { adSpendForDays, type SpendResult } from '../../ads/spend.js';
 import { localDayAt, localParts } from '../../core/time.js';
+import { firstAdReferralAt } from '../../db/repos/ad-referrals.js';
 import { listFlowsWithOwnAiContext } from '../../db/repos/ai-contexts.js';
 import { type ConnectionRow, getConnection } from '../../db/repos/connections.js';
 import { logPanelAction } from '../../db/repos/panel-auth.js';
@@ -254,9 +256,17 @@ export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void 
     const metaCfg = ctx.opts.metaAds ? readMetaConfig(accountDir(ctx.opts.dataDir ?? 'data', c.owner_id)) : null;
     const periodDays = p.byHour ? [dayKey(p.from, tz)] : p.buckets.map((d) => dayKey(d, tz));
     const todayKey = dayKey(today.from, tz);
+    // Aviso de anuncio que pierde: últimos 7 días, pero solo desde el día siguiente al primer anuncio guardado
+    // (antes no se sabía de qué anuncio venía cada clienta y sus ventas no se contarían).
+    const tracked = firstAdReferralAt(db, accountIds);
+    const trackFrom = tracked ? localDayAt(tracked, 1, 0, 0, tz) : null;
+    const weekFrom = parsePeriod({ periodo: '7' }, now, tz).from;
+    const lossFrom = trackFrom && trackFrom > weekFrom ? trackFrom : weekFrom;
+    const lossReady = trackFrom !== null && now.getTime() - trackFrom.getTime() >= LOSING_MIN_TRACKED_DAYS * 86_400_000;
+    const lossDays = lossReady ? parsePeriod({ periodo: '7' }, now, tz).buckets.filter((d) => d >= lossFrom).map((d) => dayKey(d, tz)) : [];
     let spend: SpendResult | null = null;
     if (metaCfg && ctx.opts.metaAds) {
-      const all = [...new Set([...periodDays, todayKey])];
+      const all = [...new Set([...periodDays, todayKey, ...lossDays])];
       const yesterday = dayKey(parsePeriod({ periodo: 'ayer' }, now, tz).from, tz);
       spend = await adSpendForDays(db, ctx.opts.metaAds, metaCfg, c.owner_id, all, yesterday, now);
     }
@@ -269,6 +279,29 @@ export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void 
     const allNumbers = accountIds.length > 1 && !scope.all ? ` de tus ${accountIds.length} números` : '';
     if (spend?.error && (spend.error.kind === 'token' || spend.error.kind === 'permiso')) {
       alerts.unshift({ kind: 'meta_ads', text: spend.error.message, href: `/c/${conn}/meta-ads`, action: 'Revisar la conexión' });
+    }
+    // Ventas por anuncio (de todos los números: el gasto es de toda la cuenta publicitaria).
+    const ads = adRows(salesByAd(db, accountIds, p.from, p.to), spend && metaCfg ? spendByAd(db, metaCfg, c.owner_id, periodDays) : null);
+    const showAds = ads.some((r) => r.adId !== null);
+    if (spend && metaCfg && lossDays.length > 0) {
+      const losing = losingAds(adRows(salesByAd(db, accountIds, lossFrom, today.to), spendByAd(db, metaCfg, c.owner_id, lossDays)));
+      const since = lossFrom > weekFrom ? `desde el ${fmtDay(lossFrom, now, tz)}` : `en los últimos ${LOSING_DAYS} días`;
+      for (const a of losing.slice(0, 2)) {
+        alerts.push({
+          kind: 'anuncio_pierde',
+          text: `El anuncio «${a.name}» gastó ${pesos(a.spend!)} ${since} y vendió ${pesos(a.amount)} (ROAS ${fmtRoas(a.amount / a.spend!)}): gasta más de lo que vende.`,
+          href: withScope(scope, `/c/${conn}?periodo=7#anuncios`),
+          action: 'Ver anuncios',
+        });
+      }
+      if (losing.length > 2) {
+        alerts.push({
+          kind: 'anuncio_pierde',
+          text: `Y ${losing.length - 2} ${losing.length - 2 === 1 ? 'anuncio más' : 'anuncios más'} con ROAS menor que 1.`,
+          href: withScope(scope, `/c/${conn}?periodo=7#anuncios`),
+          action: 'Ver anuncios',
+        });
+      }
     }
 
     const money = (n: number) => `${n < 0 ? '−' : ''}$${Math.abs(Math.round(n)).toLocaleString('es-CL')}`;
@@ -387,6 +420,30 @@ export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void 
             })}
             <p class="sutil nota-grafico">Las compras se cuentan el día y la hora en que llegó el comprobante válido.</p>
           </section>
+          ${showAds
+            ? html`<section id="anuncios" class="tarjeta tabla-flujos">
+                <h2>Ventas por anuncio</h2>
+                <p class="sutil nota-tabla">Una venta es del último anuncio desde el que escribió la clienta en los 28 días antes de pagar.
+                  Incluye${allNumbers ? allNumbers.replace(' de', '') : ' todos tus números'}; las clientas que escribieron antes de que el panel
+                  guardara el anuncio quedan «sin anuncio».</p>
+                <div class="tabla-scroll"><table>
+                  <thead><tr><th>Anuncio</th>${spend ? html`<th class="num">Gasto</th>` : ''}<th class="num">Llegaron</th>
+                    <th class="num">Compraron</th><th class="num">Monto</th>${spend ? html`<th class="num">ROAS</th>` : ''}</tr></thead>
+                  <tbody>${ads.map(
+                    (a) => html`<tr class="${a.roas !== null && a.roas < 1 && (a.spend ?? 0) > 0 ? 'fila-pierde' : ''}">
+                      <td>${a.adId === null
+                        ? html`<span class="sutil">Sin anuncio</span>`
+                        : html`${a.name}${a.campaign ? html`<small class="campana">${a.campaign}</small>` : ''}`}</td>
+                      ${spend ? html`<td class="num">${a.spend === null ? '—' : money(a.spend)}</td>` : ''}
+                      <td class="num">${a.adId === null ? '—' : count(a.arrived)}</td>
+                      <td class="num">${count(a.paid)}</td>
+                      <td class="num">${money(a.amount)}</td>
+                      ${spend ? html`<td class="num">${a.roas === null ? '—' : `${fmtRoas(a.roas)}x`}</td>` : ''}
+                    </tr>`,
+                  )}</tbody>
+                </table></div>
+              </section>`
+            : ''}
           <section class="tarjeta tabla-flujos">
             <h2>Ventas por flujo</h2>
             ${flows.length === 0

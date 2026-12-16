@@ -22,6 +22,7 @@ import { findContactByPhone } from '../db/repos/contacts.js';
 import { createPanelUser, setConnectionOwner } from '../db/repos/panel-users.js';
 import { addTag } from '../db/repos/tags.js';
 import { accountDir, loadConnectionSetup, parseFlowFile } from '../flows/loader.js';
+import { insertAdReferral } from '../db/repos/ad-referrals.js';
 import { saveMetaConfig } from '../ads/config.js';
 import { FakeMetaAdsClient } from '../ads/fake-client.js';
 import { dayKey } from '../panel/html.js';
@@ -351,6 +352,17 @@ const contact = (c: { ref: ContactRef }) => findContactByPhone(db, CONN, c.ref.p
 addTag(db, CONN, contact(ana).id, 'clienta frecuente', clock.now());
 addTag(db, CONN, contact(gabi).id, 'consulta', clock.now());
 setPause(db, CONN, contact(gabi).id, new Date(realNow.getTime() + 20 * H), 'panel: demo', clock.now());
+
+// Anuncio de origen (Click to WhatsApp) de varias clientas, en su primer mensaje.
+for (const [c, ad] of [[ana, '9001'], [bea, '9001'], [carla, '9002'], [dani, '9001'], [eli, '9002'], [hilda, '9001'], [jose, '9002'], [lore, '9001']] as const) {
+  const id = contact(c).id;
+  const first = db.prepare('SELECT wa_message_id, wa_timestamp FROM messages WHERE connection_id = ? AND contact_id = ? ORDER BY wa_timestamp LIMIT 1').get(CONN, id) as
+    | { wa_message_id: string; wa_timestamp: string }
+    | undefined;
+  if (!first) continue;
+  const title = ad === '9001' ? 'Aprende a coser desde cero' : 'Lo que dicen nuestras alumnas';
+  insertAdReferral(db, { connectionId: CONN, contactId: id, waMessageId: first.wa_message_id, ad: { id: ad, title }, at: new Date(first.wa_timestamp) });
+}
 
 // ── Desde aquí el tiempo es el real ──
 clock.goLive();

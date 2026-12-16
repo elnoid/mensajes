@@ -9,6 +9,12 @@ export type { ContactRef };
 
 export type MessageType = 'text' | 'image' | 'document' | 'audio' | 'video' | 'sticker' | 'other';
 
+/**
+ * Anuncio de origen de un mensaje (Click to WhatsApp): la clienta tocó «Enviar mensaje» en un anuncio
+ * de Facebook o Instagram. `id` es el id del anuncio en Meta (el mismo que da Meta Ads por anuncio).
+ */
+export type AdReferral = { id: string; title?: string; url?: string; clid?: string };
+
 export type IncomingMessage = {
   connectionId: string;
   /** Id del mensaje en WhatsApp (único por conexión). */
@@ -33,6 +39,8 @@ export type IncomingMessage = {
   fileName?: string;
   pushName?: string;
   timestamp: Date;
+  /** Anuncio del que viene el mensaje (solo el primero de una conversación iniciada desde un anuncio). */
+  ad?: AdReferral;
 };
 
 export type IncomingCall = {

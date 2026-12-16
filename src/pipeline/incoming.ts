@@ -1,3 +1,4 @@
+import { insertAdReferral } from '../db/repos/ad-referrals.js';
 import { isPaused } from '../db/repos/chat-state.js';
 import { getConnection } from '../db/repos/connections.js';
 import { type ContactRow, upsertContact } from '../db/repos/contacts.js';
@@ -57,6 +58,9 @@ export async function handleIncoming(
   });
   if (!inserted) return 'duplicate';
   if (msg.fromMe) return 'human';
+  if (msg.ad) {
+    insertAdReferral(rt.db, { connectionId: rt.connectionId, contactId: contact.id, waMessageId: msg.id, ad: msg.ad, at: msg.timestamp });
+  }
 
   if (msg.offline) {
     const conn = getConnection(rt.db, rt.connectionId);

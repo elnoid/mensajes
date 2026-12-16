@@ -2,7 +2,8 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { MetaAdsError } from '../../src/ads/types.js';
-import { findContactByPhone } from '../../src/db/repos/contacts.js';
+import { insertAdReferral } from '../../src/db/repos/ad-referrals.js';
+import { findContactByPhone, upsertContact } from '../../src/db/repos/contacts.js';
 import { listPanelAudit } from '../../src/db/repos/panel-auth.js';
 import { insertPayment } from '../../src/db/repos/payments.js';
 import { dayKey } from '../../src/panel/html.js';
@@ -119,5 +120,44 @@ describe('panel: Meta Ads', () => {
     expect((await leo.get('/c/ventas/meta-ads')).statusCode).toBe(404);
     expect((await leo.post('/c/ventas/meta-ads', { cuenta: '1234567', token: TOKEN })).statusCode).toBe(404);
     expect((await leo.post('/c/ventas/meta-ads/quitar')).statusCode).toBe(404);
+  });
+
+  it('guarda de qué anuncio llegó cada clienta y muestra ventas, gasto y ROAS por anuncio; avisa si uno pierde', async () => {
+    env = await panelWithBot();
+    await addUser(env.db, 'anto');
+    await env.adapter('ventas').simulateMessage({ contact: CLIENTA, text: 'Hola! Quiero coser', pushName: 'Ana', ad: { id: '9001', title: 'Clases de costura' } });
+    await env.advance(60_000);
+    const ana = findContactByPhone(env.db, 'ventas', CLIENTA.phone)!;
+    expect(env.db.prepare('SELECT ad_id, ad_title FROM ad_referrals WHERE contact_id = ?').get(ana.id)).toEqual({
+      ad_id: '9001',
+      ad_title: 'Clases de costura',
+    });
+    insertPayment(env.db, { connectionId: 'ventas', contactId: ana.id, flowRunId: null, waMessageId: 'p1', amount: 30000, status: 'valid', at: env.clock.now() });
+    const b = new Browser(env.app);
+    await b.login('anto');
+
+    // Sin Meta Ads: ventas por anuncio, sin gasto ni ROAS
+    const plain = await b.get('/c/ventas');
+    expect(plain.body).toContain('Ventas por anuncio');
+    expect(plain.body).toContain('Clases de costura');
+    expect(plain.body).not.toMatch(/<th class="num">ROAS<\/th>/);
+
+    // Con Meta Ads: un anuncio que vende y otro que solo gasta (desde hace 5 días, con atribución guardada)
+    const now = env.clock.now().getTime();
+    const day = (d: number) => dayKey(new Date(now - d * 86_400_000), 'America/Santiago');
+    const bea = upsertContact(env.db, 'ventas', { phone: '56933333333' });
+    insertAdReferral(env.db, { connectionId: 'ventas', contactId: bea.id, waMessageId: 'r-bea', ad: { id: '9002', title: 'Carrusel' }, at: new Date(now - 5 * 86_400_000) });
+    env.metaAds.rows = [
+      { day: day(0), adId: '9001', adName: 'Video tutorial', campaignId: '7', campaignName: 'Invierno', spend: 10000 },
+      { day: day(1), adId: '9002', adName: 'Carrusel testimonios', campaignId: '7', campaignName: 'Invierno', spend: 8000 },
+      { day: day(2), adId: '9002', adName: 'Carrusel testimonios', campaignId: '7', campaignName: 'Invierno', spend: 7000 },
+    ];
+    await b.post('/c/ventas/meta-ads', { cuenta: '1234567', token: TOKEN });
+    const week = await b.get('/c/ventas?periodo=7');
+    expect(week.body).toMatch(/Carrusel testimonios<small class="campana">Invierno<\/small><\/td>\s*<td class="num">\$15\.000<\/td>/);
+    expect(week.body).toMatch(/Video tutorial<small class="campana">Invierno<\/small><\/td>\s*<td class="num">\$10\.000<\/td>\s*<td class="num">1<\/td>\s*<td class="num">1<\/td>\s*<td class="num">\$30\.000<\/td>\s*<td class="num">3x<\/td>/);
+    expect(week.body).toContain('class="fila-pierde"');
+    expect(week.body).toMatch(/El anuncio «Carrusel testimonios» gastó \$15\.000 desde el [^»]+ y vendió \$0 \(ROAS 0\): gasta más de lo que vende\./);
+    expect(week.body).toContain('href="/c/ventas?periodo=7#anuncios">Ver anuncios</a>');
   });
 });
