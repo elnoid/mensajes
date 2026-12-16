@@ -161,6 +161,9 @@ export function places(def: FlowDefinition): Map<string, string> {
 const has = (body: unknown, name: string): boolean => isObj(body) && Object.prototype.hasOwnProperty.call(body, name);
 
 /** Aplica al borrador lo que se escribió en el formulario. Devuelve los problemas (no bloquean las acciones). */
+/** Etiqueta de quien dijo que no en una espera. */
+export const NO_TAG = 'dijo que no';
+
 export function applyFields(def: FlowDefinition, body: unknown): string[] {
   const problems: string[] = [];
   const where = places(def);
@@ -188,6 +191,10 @@ export function applyFields(def: FlowDefinition, body: unknown): string[] {
         time(`espera:${step.id}`, step.id, LONG_UNITS, (s) => (step.wait_reply_s = Math.round(s)));
         const t = field(body, `alvencer:${step.id}`);
         if (t === 'continue' || t === 'end') step.on_timeout = t;
+        if (has(body, `sino_campo:${step.id}`)) {
+          if (field(body, `sino:${step.id}`) === '1') step.on_no = { tag: step.on_no?.tag ?? NO_TAG };
+          else delete step.on_no;
+        }
         for (const r of step.reminders) time(`demora:${r.id}`, r.id, LONG_UNITS, (s) => (r.delay_min = s / 60));
       } else {
         time(`pausa:${step.id}`, step.id, PAUSE_UNITS, (s) => (step.pause_s = s));
@@ -498,7 +505,7 @@ export function applyAction(def: FlowDefinition, action: string, media: MediaFil
     }
     if (b === 'espera') {
       const id = newId(def, 'espera');
-      put({ id, wait_reply_s: 86_400, on_timeout: 'continue', reminders: [] });
+      put({ id, wait_reply_s: 600, on_timeout: 'continue', reminders: [], on_no: { tag: NO_TAG } });
       return { focus: id };
     }
     const id = newId(def, 'mensaje');
@@ -654,7 +661,9 @@ function describe(def: FlowDefinition): Map<string, { label: string; value: stri
       if (isWaitStep(step)) {
         out.set(`espera:${step.id}`, {
           label: `Espera · ${w}`,
-          value: `${fmtDuration(step.wait_reply_s)}; si no responde: ${step.on_timeout === 'end' ? 'termina el flujo' : 'sigue'}`,
+          value:
+            `${fmtDuration(step.wait_reply_s)}; si no responde: ${step.on_timeout === 'end' ? 'termina el flujo' : 'sigue'}` +
+            `; si dice que no: ${step.on_no ? 'se corta el flujo' : 'sigue'}`,
         });
         for (const r of step.reminders) out.set(`demora:${r.id}`, { label: `Cuándo · ${where.get(r.id)!}`, value: fmtDuration(r.delay_min * 60) });
       } else {

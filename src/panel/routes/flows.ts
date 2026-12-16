@@ -63,6 +63,7 @@ import {
 } from '../flow-editor.js';
 import { fmtDateTime, type Html, html } from '../html.js';
 import { icon, type IconName } from '../icons.js';
+import { canvasForm, type EditorView } from '../flow-canvas.js';
 import { csrfField } from '../layout.js';
 import { errorPage } from '../server.js';
 import { loadSession } from '../session.js';
@@ -281,6 +282,8 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
     name: string;
     base: FlowRow;
     advanced: boolean;
+    /** Editor guiado: «lienzo» (bloques conectados, por defecto) o «lista» (mensajes uno bajo otro). */
+    view?: EditorView;
     draft?: FlowDefinition;
     problems?: string[];
     jsonText?: string;
@@ -316,13 +319,21 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
       ['espera', 'Esperar respuesta'],
     ] as const;
     /** «+» entre dos mensajes: agrega el bloque elegido justo en esa posición. */
-    const insertHere = (seq: string, pos: number): Html =>
-      html`<li class="insertar" id="p-insertar-${seq}-${pos}"><details>
+    const insertHere = (seq: string, pos: number, suffix = ''): Html =>
+      html`<li class="insertar" id="p-insertar-${seq}-${pos}${suffix}"><details>
         <summary title="Agregar aquí" aria-label="Agregar un bloque aquí">${icon('mas')}</summary>
         <div class="agregar-opciones">${ADD_KINDS.map(
           ([k, label]) => html`<button name="accion" value="agregar:${seq}:${k}:${pos}" formaction="${action}#p-insertar-${seq}-${pos}">${label}</button>`,
         )}</div>
       </details></li>`;
+    /** Al final de un bloque del lienzo: los tipos a la vista, para agregar al final de ese bloque. */
+    const addAtEnd = (seq: string, pos: number, suffix = ''): Html =>
+      html`<li class="insertar insertar-final" id="p-insertar-${seq}-${pos}${suffix}">
+        <span class="sutil">Agregar al final de este bloque</span>
+        <div class="agregar-opciones">${ADD_KINDS.map(
+          ([k, label]) => html`<button name="accion" value="agregar:${seq}:${k}:${pos}" formaction="${action}#p-insertar-${seq}-${pos}">${label}</button>`,
+        )}</div>
+      </li>`;
 
     const stepItem = (step: Step, i: number, n: number): Html => {
       const kind = stepKind(step);
@@ -335,6 +346,9 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
               <option value="continue" ${step.on_timeout !== 'end' ? 'selected' : ''}>sigue con el siguiente mensaje</option>
               <option value="end" ${step.on_timeout === 'end' ? 'selected' : ''}>termina el flujo</option>
             </select></p>
+          <input type="hidden" name="sino_campo:${step.id}" value="1">
+          <label class="casilla espera-no"><input type="checkbox" name="sino:${step.id}" value="1" ${step.on_no ? 'checked' : ''}>
+            <span>Si responde que no («no», «no gracias», «ahora no»…), se corta el flujo y no se le envía nada más.</span></label>
           ${step.reminders.length
             ? html`<ol class="recordatorios">${step.reminders.map(
                 (r, j) => html`<li id="p-${r.id}">
@@ -430,13 +444,7 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
       </section>`;
     const endText = { completed: 'Al terminar, el flujo se cierra.', waiting_payment: 'Al terminar, queda esperando su comprobante.', paid: 'Al terminar, queda como pagada.' };
 
-    return html`<form method="post" action="${action}" class="editor-flujo" enctype="multipart/form-data">
-      ${csrfField(csrf)}<input type="hidden" name="base" value="${o.base.version}">
-      <input type="hidden" name="borrador" value="${JSON.stringify(draft)}">
-      <button class="oculto" name="accion" value="actualizar" tabindex="-1" aria-hidden="true">Actualizar</button>
-      <section class="tarjeta inicio-flujo">
-        <h2>Cómo empieza</h2>
-        <div class="inicio-campos">
+    const startFields: Html = html`<div class="inicio-campos">
           <label>Frases que lo inician <small>Una por línea. Empieza si el mensaje la contiene, sin importar mayúsculas ni tildes.</small>
             <textarea name="disparadores" rows="${Math.max(2, draft.triggers.length + 1)}">${draft.triggers.join('\n')}</textarea></label>
           <label>Estado <small>Apagado no inicia con nadie nuevo; las que ya empezaron siguen.</small>
@@ -444,7 +452,42 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
               <option value="encendido" ${draft.enabled !== false ? 'selected' : ''}>Encendido</option>
               <option value="apagado" ${draft.enabled === false ? 'selected' : ''}>Apagado</option>
             </select></label>
-        </div>
+        </div>`;
+    const hiddenFields: Html = html`${csrfField(csrf)}<input type="hidden" name="base" value="${o.base.version}">
+      <input type="hidden" name="borrador" value="${JSON.stringify(draft)}">
+      <input type="hidden" name="vista" value="${o.view ?? 'lienzo'}">
+      <button class="oculto" name="accion" value="actualizar" tabindex="-1" aria-hidden="true">Actualizar</button>`;
+    const saveBar: Html = html`<div class="barra-guardar">
+        <button class="primario" name="accion" value="revisar">Revisar cambios</button>
+        <a href="/c/${o.conn}/flujos/${o.name}${o.view === 'lista' ? '?modo=lista' : ''}">Descartar cambios</a>
+      </div>`;
+
+    if (o.view !== 'lista') {
+      return canvasForm({
+        draft,
+        action,
+        media,
+        mediaUrl,
+        hidden: hiddenFields,
+        saveBar,
+        startFields,
+        stepItem,
+        insertHere,
+        addAtEnd,
+        followupCard,
+        bankCard,
+        flowBank,
+        generalBank: generalBank && !generalBank.includes(PLACEHOLDER) ? generalBank : '',
+        intentTexts: intentTexts.map((t) => ({ label: t.label, field: bubble(t.key, t.label) })),
+        addKinds: ADD_KINDS,
+      });
+    }
+
+    return html`<form method="post" action="${action}" class="editor-flujo" enctype="multipart/form-data">
+      ${hiddenFields}
+      <section class="tarjeta inicio-flujo">
+        <h2>Cómo empieza</h2>
+        ${startFields}
       </section>
       ${orderedSequences(draft).map((seq) => {
         const s = draft.sequences[seq]!;
@@ -486,10 +529,7 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
             ${intentTexts.map((t) => html`<label class="respuesta-auto">${t.label} ${bubble(t.key, t.label)}</label>`)}
           </details>`
         : ''}
-      <div class="barra-guardar">
-        <button class="primario" name="accion" value="revisar">Revisar cambios</button>
-        <a href="/c/${o.conn}/flujos/${o.name}">Descartar cambios</a>
-      </div>
+      ${saveBar}
     </form>`;
   };
 
@@ -512,25 +552,8 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
           <button class="primario">Revisar cambios</button>
         </form>`
       : guidedForm(o, csrf, draft, media);
-    return ctx.render(req, reply, {
-      ...(o.bankSaved ? { notice: { kind: 'ok' as const, text: 'Listo: los comprobantes de este flujo se revisan con estos datos desde ahora.' } } : {}),
-      title: flowTitle(o.name, saved),
-      current: { id: o.conn, section: 'flujos' },
-      body: html`<p class="volver"><a href="/c/${o.conn}/flujos">${icon('volver')} Flujos</a></p>
-        <div class="encabezado"><h1>${flowTitle(o.name, saved)}</h1>${stateBadge(saved)}
-          <span class="sutil">Versión activa: ${o.base.version}</span></div>
-        <nav class="pestanas-chicas" aria-label="Modo de edición">
-          <a href="/c/${o.conn}/flujos/${o.name}" class="${o.advanced ? '' : 'activa'}">Mensajes</a>
-          <a href="/c/${o.conn}/flujos/${o.name}?modo=avanzado" class="${o.advanced ? 'activa' : ''}">Avanzado (JSON)</a>
-        </nav>
-        ${o.problems?.length
-          ? html`<div class="aviso aviso-error" role="alert"><strong>No se guardó: corrige esto primero.</strong>
-              <ul>${o.problems.map((p) => html`<li>${p}</li>`)}</ul></div>`
-          : ''}
-        <div class="columnas columnas-editor">
-          <div class="editor-principal">${form}</div>
-          <aside class="lateral">
-            <section class="tarjeta donde" id="donde">
+    const lienzo = !o.advanced && o.view !== 'lista';
+    const dondeCard: Html = html`<section class="tarjeta donde" id="donde">
               <h2>Dónde funciona</h2>
               <p class="ayuda">Marca los números de tu cuenta donde este flujo responde. Todos usan la misma versión.</p>
               <form method="post" action="/c/${o.conn}/flujos/${o.name}/donde" class="formulario">
@@ -545,9 +568,8 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
                 )}</ul>
                 <button>Guardar dónde funciona</button>
               </form>
-            </section>
-            ${aiCard(o.conn, o.owner, o.name)}
-            <section class="tarjeta versiones">
+            </section>`;
+    const versionsCard: Html = html`<section class="tarjeta versiones">
               <h2>Versiones</h2>
               ${latest
                 ? html`<div class="version-actual">
@@ -574,8 +596,48 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
                     )}</ul>
                   </details>`
                 : ''}
-            </section>
-          </aside>
+            </section>`;
+    const sideDrawer = (id: string, iconName: IconName, title: string, body: Html): Html =>
+      html`<aside class="lz-cajon lz-cajon-lateral" id="${id}" aria-label="${title}">
+        <div class="lz-cajon-cabeza"><span class="lz-icono">${icon(iconName)}</span><h2>${title}</h2>
+          <a class="boton-icono lz-cerrar" href="#lienzo" title="Cerrar" aria-label="Cerrar el panel">${icon('cerrar')}</a></div>
+        <div class="lz-cajon-cuerpo">${body}</div>
+      </aside>`;
+    const mode = o.advanced ? 'avanzado' : (o.view ?? 'lienzo');
+    return ctx.render(req, reply, {
+      ...(o.bankSaved ? { notice: { kind: 'ok' as const, text: 'Listo: los comprobantes de este flujo se revisan con estos datos desde ahora.' } } : {}),
+      title: flowTitle(o.name, saved),
+      current: { id: o.conn, section: 'flujos' },
+      body: html`<p class="volver"><a href="/c/${o.conn}/flujos">${icon('volver')} Flujos</a></p>
+        <div class="encabezado"><h1>${flowTitle(o.name, saved)}</h1>${stateBadge(saved)}
+          <span class="sutil">Versión activa: ${o.base.version}</span></div>
+        <div class="barra-editor">
+          <nav class="pestanas-chicas" aria-label="Modo de edición">
+            <a href="/c/${o.conn}/flujos/${o.name}" class="${mode === 'lienzo' ? 'activa' : ''}">Lienzo</a>
+            <a href="/c/${o.conn}/flujos/${o.name}?modo=lista" class="${mode === 'lista' ? 'activa' : ''}">Lista</a>
+            <a href="/c/${o.conn}/flujos/${o.name}?modo=avanzado" class="${mode === 'avanzado' ? 'activa' : ''}">Avanzado (JSON)</a>
+          </nav>
+          ${lienzo
+            ? html`<span class="barra-editor-acciones">
+                <a class="boton boton-chico" href="#cajon-ia">${icon('ia')} IA del flujo</a>
+                <a class="boton boton-chico" href="#cajon-donde">${icon('telefono')} Dónde funciona</a>
+                <a class="boton boton-chico" href="#cajon-versiones">${icon('reloj')} Versiones</a>
+              </span>`
+            : ''}
+        </div>
+        ${o.problems?.length
+          ? html`<div class="aviso aviso-error" role="alert"><strong>No se guardó: corrige esto primero.</strong>
+              <ul>${o.problems.map((p) => html`<li>${p}</li>`)}</ul></div>`
+          : ''}
+        ${lienzo
+          ? html`${form}
+              ${sideDrawer('cajon-donde', 'telefono', 'Dónde funciona', dondeCard)}
+              ${sideDrawer('cajon-ia', 'ia', 'IA del flujo', aiCard(o.conn, o.owner, o.name))}
+              ${sideDrawer('cajon-versiones', 'reloj', 'Versiones', versionsCard)}`
+          : html`<div class="columnas columnas-editor">
+              <div class="editor-principal">${form}</div>
+              <aside class="lateral">${dondeCard}${aiCard(o.conn, o.owner, o.name)}${versionsCard}</aside>
+            </div>`}
         </div>`,
     });
   };
@@ -589,6 +651,7 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
       name: found.name,
       base: found.active,
       advanced: query(req, 'modo') === 'avanzado',
+      view: query(req, 'modo') === 'lista' ? 'lista' : 'lienzo',
     });
   });
 
@@ -619,6 +682,7 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
     if (!found) return reply;
     const { conn, owner, name, active } = found;
     const advanced = field(req.body, 'modo') === 'avanzado';
+    const view: EditorView = field(req.body, 'vista') === 'lista' ? 'lista' : 'lienzo';
     const baseRow = getFlowVersion(db, owner, name, Number(field(req.body, 'base'))) ?? active;
     const base = JSON.parse(baseRow.definition_json) as FlowDefinition;
 
@@ -641,13 +705,13 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
       const accion = field(req.body, 'accion');
       if (accion && accion !== 'revisar') {
         if (accion === 'cuenta_pago') {
-          return editor(req, reply, { conn, owner, name, base: baseRow, advanced: false, draft, problems: pre, bankSaved });
+          return editor(req, reply, { conn, owner, name, base: baseRow, advanced: false, view, draft, problems: pre, bankSaved });
         }
         if (accion !== 'actualizar' && accion !== 'editar') {
           const r = applyAction(draft, accion, listMedia(mediaDirOf(conn)));
           if (r.problem) pre.push(r.problem);
         }
-        return editor(req, reply, { conn, owner, name, base: baseRow, advanced: false, draft, problems: pre });
+        return editor(req, reply, { conn, owner, name, base: baseRow, advanced: false, view, draft, problems: pre });
       }
       dropEmptyCaptions(draft);
       pre.push(...friendlyProblems(draft));
@@ -662,6 +726,7 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
         name,
         base: baseRow,
         advanced,
+        view,
         problems: v.problems,
         ...(advanced ? { jsonText: field(req.body, 'json') } : draft ? { draft } : {}),
       });
@@ -699,7 +764,7 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
               ? html`<a href="/c/${conn}/flujos/${name}?modo=avanzado">Cancelar</a>`
               : html`<form method="post" action="/c/${conn}/flujos/${name}/revisar" class="en-linea">
                   ${csrfField(csrf)}<input type="hidden" name="base" value="${baseRow.version}">
-                  <input type="hidden" name="borrador" value="${v.json!}">
+                  <input type="hidden" name="borrador" value="${v.json!}"><input type="hidden" name="vista" value="${view}">
                   <button name="accion" value="editar">Volver a editar</button>
                 </form>`}
           </div>

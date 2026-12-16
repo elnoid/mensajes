@@ -25,7 +25,7 @@ function hidden(body: string, name: string): string {
 
 /** Lo que enviaría el navegador con el formulario del editor tal como está en la página (sin el botón). */
 function editorForm(body: string): Record<string, string> {
-  const start = body.indexOf('class="editor-flujo"');
+  const start = body.indexOf('class="editor-flujo');
   const form = body.slice(start, body.indexOf('</form>', start));
   const out: Record<string, string> = {};
   for (const [tag] of form.matchAll(/<input[^>]*>/g)) {
@@ -257,10 +257,15 @@ describe('panel: armar flujos', () => {
 
   it('datos de la cuenta del flujo: van antes de «cuando paga», se guardan fuera del flujo y sin perder el borrador', async () => {
     const { b, def } = await setup();
+    const lista = (await b.get('/c/ventas/flujos/costura?modo=lista')).body;
+    const card = lista.indexOf('id="cuenta-pago"');
+    expect(card).toBeGreaterThan(lista.indexOf('id="secuencia-inicio"'));
+    expect(card).toBeLessThan(lista.indexOf('id="secuencia-si_paga"'));
+    // En el lienzo, van en el panel del bloque «Espera el comprobante».
     const page = (await b.get('/c/ventas/flujos/costura')).body;
-    const card = page.indexOf('id="cuenta-pago"');
-    expect(card).toBeGreaterThan(page.indexOf('id="secuencia-inicio"'));
-    expect(card).toBeLessThan(page.indexOf('id="secuencia-si_paga"'));
+    const cajon = page.indexOf('id="cajon-comprobante"');
+    expect(cajon).toBeGreaterThan(0);
+    expect(page.indexOf('id="cuenta-pago"')).toBeGreaterThan(cajon);
     expect(page).toContain('Vacío: se usan los datos generales de la cuenta (banco.txt).');
 
     const cuenta = 'Banco de Chile · Cuenta Vista\r\nN° 99887766\r\nRUT 11.111.111-1';
@@ -494,6 +499,77 @@ describe('panel: embudo', () => {
     expect(res.body).toContain('dijo que no');
     expect(res.body).toContain('Secuencia principal');
     expect(res.body).not.toContain('<code>');
+  });
+});
+
+describe('panel: editor en lienzo', () => {
+  it('muestra los bloques unidos, con un panel lateral por bloque, y la lista sigue disponible', async () => {
+    const { b } = await setup();
+    const res = await b.get('/c/ventas/flujos/costura');
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toContain('data-lienzo');
+    expect(res.body).toContain('class="lz-nodo lz-inicio');
+    expect(res.body).toContain('id="cajon-inicio"');
+    expect(res.body).toContain('Espera su respuesta');
+    expect(res.body).toContain('Dice que no');
+    expect(res.body).toContain('id="cajon-comprobante"');
+    // cada puerto apunta a un bloque que existe en la página
+    for (const [, destino] of res.body.matchAll(/class="lz-puerto[^"]*" data-a="([^"]+)"/g)) {
+      expect(res.body).toContain(`id="${destino}"`);
+    }
+    // cada bloque que se abre tiene su panel
+    for (const [, cajon] of res.body.matchAll(/class="lz-abrir" href="#([^"]+)"/g)) {
+      expect(res.body).toContain(`id="${cajon}"`);
+    }
+    expect(res.body).toContain('href="/c/ventas/flujos/costura?modo=lista"');
+    expect(res.body).toContain('/static/lienzo.js');
+    expect(res.body).toContain('data-tema-boton');
+    expect(res.body).not.toMatch(/ style="/);
+
+    const lista = await b.get('/c/ventas/flujos/costura?modo=lista');
+    expect(lista.body).not.toContain('data-lienzo');
+    expect(lista.body).toContain('name="texto:bienvenida"');
+    expect(lista.body).toContain('name="vista" value="lista"');
+  });
+
+  it('el mismo formulario del lienzo guarda: editar un texto y desmarcar «si dice que no, se corta»', async () => {
+    const { b, def } = await setup();
+    const page = (await b.get('/c/ventas/flujos/costura')).body;
+    expect(page).toMatch(/name="sino:espera_respuesta" value="1" checked/);
+    const form = editorForm(page);
+    expect(form.vista).toBe('lienzo');
+    delete form['sino:espera_respuesta'];
+    const review = await b.post('/c/ventas/flujos/costura/revisar', {
+      ...form,
+      'texto:bienvenida': `${def.texts.bienvenida} (lienzo)`,
+      accion: 'revisar',
+    });
+    expect(review.statusCode).toBe(200);
+    const json = JSON.parse(hidden(review.body, 'json')) as FlowDefinition;
+    const espera = json.sequences.inicio!.steps.find((s) => s.id === 'espera_respuesta') as { on_no?: unknown };
+    expect(espera.on_no).toBeUndefined();
+    expect(json.texts.bienvenida).toContain('(lienzo)');
+    expect(review.body).toContain('name="vista" value="lienzo"');
+  });
+
+  it('agregar una espera nueva desde el lienzo la deja cortando con un «no»', async () => {
+    const { b } = await setup();
+    const page = (await b.get('/c/ventas/flujos/costura')).body;
+    const res = await submitEditor(b, {}, 'agregar:inicio:espera', page);
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toContain('data-lienzo');
+    const borrador = JSON.parse(hidden(res.body, 'borrador')) as FlowDefinition;
+    const nueva = borrador.sequences.inicio!.steps.at(-1) as { wait_reply_s?: number; on_timeout?: string; on_no?: { tag?: string } };
+    expect(nueva).toMatchObject({ wait_reply_s: 600, on_timeout: 'continue', on_no: { tag: 'dijo que no' } });
+  });
+
+  it('sirve los scripts del lienzo y del modo oscuro sin iniciar sesión', async () => {
+    env = await panelWithBot();
+    for (const url of ['/static/lienzo.js', '/static/tema.js']) {
+      const res = await env.app.inject({ method: 'GET', url });
+      expect(res.statusCode).toBe(200);
+      expect(res.headers['content-type']).toContain('javascript');
+    }
   });
 });
 

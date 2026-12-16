@@ -1,3 +1,4 @@
+import { LIENZO_JS, TEMA_JS } from './client.js';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import formbody from '@fastify/formbody';
@@ -23,7 +24,17 @@ const HTMX = readFileSync(require.resolve('htmx.org/dist/htmx.min.js'));
 const FONT = readFileSync(require.resolve('@fontsource-variable/figtree/files/figtree-latin-wght-normal.woff2'));
 
 /** Rutas que no piden sesión. */
-const PUBLIC = new Set(['/login', '/registro', '/salud', '/static/htmx.min.js', '/static/panel.css', '/static/figtree.woff2', '/favicon.ico']);
+const PUBLIC = new Set([
+  '/login',
+  '/registro',
+  '/salud',
+  '/static/htmx.min.js',
+  '/static/panel.css',
+  '/static/figtree.woff2',
+  '/static/tema.js',
+  '/static/lienzo.js',
+  '/favicon.ico',
+]);
 
 const SECURITY_HEADERS: Record<string, string> = {
   'content-security-policy':
@@ -108,6 +119,12 @@ export async function buildPanel(opts: PanelOptions): Promise<FastifyInstance> {
   );
   app.get('/static/panel.css', (_req, reply) =>
     reply.type('text/css; charset=utf-8').header('cache-control', 'public, max-age=3600').send(CSS),
+  );
+  app.get('/static/tema.js', (_req, reply) =>
+    reply.type('text/javascript; charset=utf-8').header('cache-control', 'public, max-age=3600').send(TEMA_JS),
+  );
+  app.get('/static/lienzo.js', (_req, reply) =>
+    reply.type('text/javascript; charset=utf-8').header('cache-control', 'public, max-age=3600').send(LIENZO_JS),
   );
   app.get('/static/figtree.woff2', (_req, reply) =>
     reply.type('font/woff2').header('cache-control', 'public, max-age=604800').send(FONT),

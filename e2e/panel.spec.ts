@@ -90,7 +90,11 @@ test('embudo por paso', async ({ page }) => {
 test('flujos: un error no se guarda; un cambio válido crea una versión nueva y se puede volver atrás', async ({ page }) => {
   await login(page);
   await page.goto('/c/costura/flujos/costura');
+  // El lienzo: se toca el bloque y se abre su panel lateral
+  await expect(page.locator('.lz-lienzo.listo')).toBeVisible();
+  await page.locator('.lz-nodo', { hasText: 'Somos Anto y Leo' }).first().locator('.lz-abrir').click();
   const bienvenida = page.locator('textarea[name="texto:bienvenida"]');
+  await expect(bienvenida).toBeVisible();
   const original = await bienvenida.inputValue();
 
   await bienvenida.fill('');
@@ -106,6 +110,7 @@ test('flujos: un error no se guarda; un cambio válido crea una versión nueva y
   await expect(page.locator('.version-actual')).toContainText('Versión 2');
 
   page.once('dialog', (d) => void d.accept());
+  await page.getByRole('link', { name: 'Versiones' }).click();
   await page.getByText('Versiones anteriores (1)').click();
   await page.locator('.historial li', { hasText: 'Versión 1' }).getByRole('button', { name: 'activar' }).click();
   await expect(page.getByRole('status')).toContainText('Versión activada');
@@ -115,19 +120,26 @@ test('flujos: un error no se guarda; un cambio válido crea una versión nueva y
 test('flujos: agregar un mensaje y crear un flujo nuevo', async ({ page }) => {
   await login(page);
   await page.goto('/c/costura/flujos/costura');
-  const principal = page.locator('#secuencia-inicio');
-  await principal.getByText('Agregar', { exact: true }).click();
-  await principal.getByRole('button', { name: 'Mensaje', exact: true }).click();
+  // En el panel del primer bloque, la barra «+» entre dos mensajes agrega uno ahí mismo
+  await page.locator('.lz-nodo', { hasText: 'Somos Anto y Leo' }).first().locator('.lz-abrir').click();
+  const cajon = page.locator('.lz-cajon.abierto');
+  await cajon.locator('.insertar summary').nth(1).click();
+  await cajon.locator('.insertar details[open]').getByRole('button', { name: 'Mensaje', exact: true }).click();
   await expect(page.locator('textarea[name="texto:mensaje_1"]')).toBeVisible();
   await expect(page.locator('textarea[name="texto:mensaje_1"]')).toHaveValue('Escribe aquí tu mensaje ✍️');
 
+  await page.locator('.lz-cajon.abierto').getByRole('link', { name: 'Listo' }).click();
+  await page.locator('.lz-nodo', { hasText: 'Bolsos, Carteras' }).first().locator('.lz-abrir').click();
   const pdf = page.locator('#p-pdf_bolsos');
   await pdf.locator('input[type=file]').setInputFiles({ name: 'Bolsos Nuevos.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 e2e') });
   await pdf.getByRole('button', { name: 'Subir archivo' }).click();
   await expect(page.locator('select[name="archivo:pdf_bolsos"]')).toHaveValue('bolsos-nuevos.pdf');
   await expect(page.locator('input[name="nombre:pdf_bolsos"]')).toHaveValue('Bolsos Nuevos.pdf');
   // El borrador sigue: el mensaje agregado antes no se perdió
-  await expect(page.locator('textarea[name="texto:mensaje_1"]')).toBeVisible();
+  await expect(page.locator('textarea[name="texto:mensaje_1"]')).toHaveCount(1);
+  // La lista de antes sigue disponible
+  await page.getByRole('link', { name: 'Lista', exact: true }).click();
+  await expect(page.locator('#secuencia-inicio')).toBeVisible();
 
   await page.goto('/c/costura/flujos');
   await page.getByLabel('Nombre').fill('Clases de tejido');
@@ -141,6 +153,7 @@ test('flujos: agregar un mensaje y crear un flujo nuevo', async ({ page }) => {
 test('flujos de la cuenta: dónde funciona y «Todos mis números»', async ({ page }) => {
   await login(page);
   await page.goto('/c/costura/flujos/costura');
+  await page.getByRole('link', { name: 'Dónde funciona' }).click();
   const donde = page.locator('#donde');
   // Costura lo pide en su configuración del servidor: siempre marcado
   await expect(donde.getByLabel(/Costura \(demo\)/)).toBeChecked();
@@ -257,6 +270,7 @@ test('IA dentro de cada flujo: prompt, versiones, momentos y límite', async ({ 
   await page.goto('/c/costura');
   await expect(page.getByRole('navigation', { name: 'Secciones' }).getByRole('link', { name: 'IA' })).toHaveCount(0);
   await page.goto('/c/costura/flujos/costura');
+  await page.getByRole('link', { name: 'IA del flujo' }).click();
   const card = page.locator('#ia');
   await expect(card).toContainText('Prompt guardado (versión 2).');
   await expect(card).toContainText('Responde en 6 de 7 momentos.');

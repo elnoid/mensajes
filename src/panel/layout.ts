@@ -1,5 +1,6 @@
 import type { PanelUserRow } from '../db/repos/panel-users.js';
 import { type Html, html } from './html.js';
+import { LIENZO_JS_VERSION, TEMA_JS_VERSION } from './client.js';
 import { CSS_VERSION } from './styles.js';
 import { colorIndex, icon, type IconName, initials } from './icons.js';
 
@@ -79,6 +80,8 @@ export function page(o: PageOptions): string {
                 ? html`<span class="contador">${o.pendingRequests}</span>`
                 : ''}</a>`
             : ''}
+          <button type="button" class="boton-icono tema-boton" data-tema-boton title="Modo claro u oscuro"
+            aria-label="Cambiar entre modo claro y oscuro">${icon('luna', 'i-luna')}${icon('sol', 'i-sol')}</button>
           <span class="nombre ocultar-movil">${o.user.name}</span>
           <form method="post" action="/logout">${csrfField(o.csrf)}<button class="boton-icono" title="Salir">${icon('salir')}<span class="ocultar-movil">Salir</span></button></form>
         </div>
@@ -93,7 +96,9 @@ export function page(o: PageOptions): string {
 <title>${o.title} · mensajes</title>
 <link rel="preload" href="/static/figtree.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/panel.css?v=${CSS_VERSION}">
+<script src="/static/tema.js?v=${TEMA_JS_VERSION}"></script>
 <script src="/static/htmx.min.js" defer></script>
+<script src="/static/lienzo.js?v=${LIENZO_JS_VERSION}" defer></script>
 </head>
 <body class="${current ? 'con-secciones' : ''}">
 ${o.demo ? html`<div class="demo">Datos de demostración: nada de esto es real ni se envía a WhatsApp.</div>` : ''}
