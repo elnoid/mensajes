@@ -92,7 +92,7 @@ export function page(o: PageOptions): string {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false,"historyCacheSize":0}'>
+<meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false,"historyCacheSize":0,"responseHandling":[{"code":"204","swap":false},{"code":"...","swap":true}]}'>
 <title>${o.title} · mensajes</title>
 <link rel="preload" href="/static/figtree.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/panel.css?v=${CSS_VERSION}">
@@ -100,7 +100,7 @@ export function page(o: PageOptions): string {
 <script src="/static/htmx.min.js" defer></script>
 <script src="/static/lienzo.js?v=${LIENZO_JS_VERSION}" defer></script>
 </head>
-<body class="${current ? 'con-secciones' : ''}">
+<body hx-boost="true">
 ${o.demo ? html`<div class="demo">Datos de demostración: nada de esto es real ni se envía a WhatsApp.</div>` : ''}
 ${header}
 <main>

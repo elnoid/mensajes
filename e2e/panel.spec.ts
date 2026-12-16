@@ -8,6 +8,12 @@ async function login(page: Page, user = USER, password = PASSWORD): Promise<void
   await page.getByLabel('Usuario').fill(user);
   await page.getByLabel('Clave').fill(password);
   await page.getByRole('button', { name: 'Entrar' }).click();
+  await listo(page);
+}
+
+/** El panel cambia de página sin recargar (hx-boost): espera a que termine el pedido en curso. */
+async function listo(page: Page): Promise<void> {
+  await expect(page.locator('.htmx-request')).toHaveCount(0);
 }
 
 test.describe.configure({ mode: 'serial' });
@@ -352,15 +358,18 @@ test('Probar la IA: conversación de prueba sin enviar nada por WhatsApp', async
   await expect(page.getByRole('heading', { name: 'Probar la IA' })).toBeVisible();
   await page.locator('#donde').getByLabel('Empieza la prueba').selectOption('costura|waiting_payment');
   await page.locator('#donde').getByRole('button', { name: 'Empezar' }).click();
+  await listo(page);
   await expect(page.locator('#conversacion')).toContainText('Ahora te enviamos todo');
 
   await page.getByLabel('Mensaje de la clienta').fill('¿Hacen envíos del libro impreso?');
   await page.getByRole('button', { name: 'Enviar como clienta' }).click();
+  await listo(page);
   await expect(page.locator('#conversacion .por-ai').last()).toContainText('Déjame revisarlo');
   await expect(page.locator('#conversacion')).toContainText('Te avisaría en tu chat «Yo»');
 
   await page.getByLabel('Mensaje de la clienta').fill('ya pagué');
   await page.getByRole('button', { name: 'Enviar como clienta' }).click();
+  await listo(page);
   await expect(page.locator('#conversacion')).toContainText('El bot entendió que dice que ya pagó');
 });
 
@@ -395,4 +404,31 @@ test('flujos: subir y bajar mensajes no recarga la página y el orden se guarda'
   // Al volver, la ventana del bloque se reabre sola, con el orden guardado
   await expect(page.locator('.lz-cajon.abierto')).toHaveId('cajon-inicio-0');
   expect(await page.locator('.lz-cajon.abierto .paso-editor').evaluateAll((els) => els.map((e) => e.id))).toEqual([antes[1], antes[0], ...antes.slice(2)]);
+});
+
+test('cambiar de sección no recarga la página', async ({ page }) => {
+  await login(page);
+  await page.goto('/c/costura');
+  const marca = () => page.evaluate(() => (globalThis as unknown as { marca?: number }).marca);
+  await page.evaluate(() => ((globalThis as unknown as { marca: number }).marca = 1));
+  const secciones = page.getByRole('navigation', { name: 'Secciones' });
+  await secciones.getByRole('link', { name: 'Embudo' }).click();
+  await expect(page).toHaveURL(/\/c\/costura\/embudo$/);
+  await expect(secciones.getByRole('link', { name: 'Embudo' })).toHaveAttribute('aria-current', 'page');
+  await secciones.getByRole('link', { name: 'Flujos' }).click();
+  await expect(page).toHaveURL(/\/c\/costura\/flujos$/);
+  await expect(page).toHaveTitle(/Flujos/);
+  // El lienzo del editor también se arma al llegar sin recargar
+  await page.locator('a.flujo-enlace[href$="/flujos/costura"]').click();
+  await expect(page.locator('.lz-lienzo.listo')).toBeVisible();
+  await page.locator('.lz-nodo', { hasText: 'Somos Anto y Leo' }).first().locator('.lz-abrir').click();
+  await expect(page.locator('.lz-cajon.abierto')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await secciones.getByRole('link', { name: 'Chats' }).click();
+  await expect(page.locator('ul.chats > li').first()).toBeVisible();
+  // Atrás también funciona sin recargar
+  await page.goBack();
+  await listo(page);
+  await expect(page.locator('.lz-lienzo.listo')).toBeVisible();
+  expect(await marca()).toBe(1);
 });

@@ -106,7 +106,7 @@ export async function buildPanel(opts: PanelOptions): Promise<FastifyInstance> {
       }
     }
     if (PUBLIC.has(url) || req.user) return;
-    if (req.method === 'GET' && !req.headers['hx-request']) {
+    if (req.method === 'GET' && (!req.headers['hx-request'] || req.headers['hx-boosted'])) {
       const next = url === '/' ? '' : `?siguiente=${encodeURIComponent(req.url)}`;
       return reply.redirect(`/login${next}`, 303);
     }

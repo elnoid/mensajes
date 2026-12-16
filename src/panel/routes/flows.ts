@@ -589,7 +589,7 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
                 ? html`<div class="version-actual">
                     <span><span><strong>Versión ${latest.version}</strong>${latest.active ? html`<span class="etiqueta etiqueta-flujo">activa</span>` : ''}</span>
                       <span class="sutil">${authorName(latest)} · ${fmtDateTime(latest.created_at)}</span></span>
-                    <a class="boton boton-chico" href="/c/${o.conn}/flujos/${o.name}/versiones/${latest.version}/json" download>${icon('descargar')} Exportar</a>
+                    <a class="boton boton-chico" href="/c/${o.conn}/flujos/${o.name}/versiones/${latest.version}/json" download hx-boost="false">${icon('descargar')} Exportar</a>
                   </div>`
                 : ''}
               ${older.length
@@ -599,7 +599,7 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
                         <span><strong>Versión ${v.version}</strong> ${v.active ? html`<span class="etiqueta etiqueta-flujo">activa</span>` : ''}</span>
                         <span class="sutil">${authorName(v)} · ${fmtDateTime(v.created_at)}</span>
                         <span class="historial-acciones">
-                          <a href="/c/${o.conn}/flujos/${o.name}/versiones/${v.version}/json" download>exportar</a>
+                          <a href="/c/${o.conn}/flujos/${o.name}/versiones/${v.version}/json" download hx-boost="false">exportar</a>
                           ${v.active
                             ? ''
                             : html`<form method="post" action="/c/${o.conn}/flujos/${o.name}/versiones/${v.version}/activar" class="en-linea"
@@ -642,7 +642,7 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
                       <a class="boton boton-chico" href="#cajon-versiones">${icon('reloj')} Versiones</a>`
                   : ''}
                 <a class="boton boton-chico descartar" href="/c/${o.conn}/flujos/${o.name}${o.view === 'lista' ? '?modo=lista' : ''}">Descartar</a>
-                <button class="primario boton-chico" form="editor-flujo" name="accion" value="guardar">${icon('check')} Guardar cambios</button>
+                <button type="submit" class="primario boton-chico" form="editor-flujo" name="accion" value="guardar">${icon('check')} Guardar cambios</button>
               </span>`}
         </div>
         ${o.problems?.length

@@ -111,7 +111,7 @@ small { display: block; font-size: .82rem; }
   .marca, .ocultar-movil { display: none; }
   .cabecera { gap: .5rem; }
   .selector-nombre { max-width: 52vw; }
-  body.con-secciones main { padding-bottom: calc(5rem + env(safe-area-inset-bottom)); }
+  body:has(.secciones) main { padding-bottom: calc(5rem + env(safe-area-inset-bottom)); }
   .secciones { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: grid; grid-template-columns: repeat(5, 1fr);
     background: var(--tarjeta); border-top: 1px solid var(--borde); padding: .25rem .25rem max(.35rem, env(safe-area-inset-bottom)); }
   .secciones a { flex-direction: column; gap: .1rem; font-size: .72rem; padding: .35rem 0; border-radius: 10px; }

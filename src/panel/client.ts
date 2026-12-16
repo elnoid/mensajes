@@ -174,7 +174,6 @@ export const LIENZO_JS = String.raw`(function () {
   function iniciar() {
     document.querySelectorAll('.hilo').forEach(function (ol) { if (ol.querySelector(':scope > li > input[name^="pos:"]')) marcarBordes(ol); });
     var lz = document.querySelector('[data-lienzo]');
-    window.addEventListener('hashchange', abrirDesdeAncla);
     abrirDesdeAncla();
     abrirAlVolver();
     if (!lz) return;
@@ -317,9 +316,21 @@ export const LIENZO_JS = String.raw`(function () {
     else { dibujar(); verTodo(); }
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(dibujar);
     lz.querySelectorAll('img').forEach(function (img) { if (!img.complete) img.addEventListener('load', dibujar); });
-    window.addEventListener('resize', aplicar);
+    alCambiarTamano = aplicar;
     lz.classList.add('listo');
   }
+
+  var alCambiarTamano = null;
+  window.addEventListener('resize', function () { if (alCambiarTamano) alCambiarTamano(); });
+  window.addEventListener('hashchange', abrirDesdeAncla);
+  // El panel cambia de página sin recargar (hx-boost): al llegar contenido nuevo al <body>, se arma de nuevo.
+  function alCambiarPagina(ev) {
+    if (ev.detail && ev.detail.target !== document.body && ev.type !== 'htmx:historyRestore') return;
+    alCambiarTamano = null;
+    iniciar();
+  }
+  document.addEventListener('htmx:afterSettle', alCambiarPagina);
+  document.addEventListener('htmx:historyRestore', alCambiarPagina);
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar);
   else iniciar();

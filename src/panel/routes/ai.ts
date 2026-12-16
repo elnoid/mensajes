@@ -130,7 +130,7 @@ export function aiRoutes(app: FastifyInstance, ctx: PanelContext): void {
               <span><strong>Versión ${v.version}</strong> ${v.active ? html`<span class="etiqueta etiqueta-flujo">activa</span>` : ''}</span>
               <span class="sutil">${authorName(v)} · ${fmtDateTime(v.created_at)}</span>
               <span class="historial-acciones">
-                <a href="${t.base}/contexto/versiones/${v.version}/md" download>descargar</a>
+                <a href="${t.base}/contexto/versiones/${v.version}/md" download hx-boost="false">descargar</a>
                 ${v.active
                   ? ''
                   : html`<form method="post" action="${t.base}/contexto/versiones/${v.version}/activar" class="en-linea"

@@ -97,6 +97,24 @@ describe('panel: login y sesión', () => {
     const res = await new Browser(env.app).post('/login', { usuario: 'anto', clave: CLAVE, siguiente: '//malo.example/x' });
     expect(res.headers.location).toBe('/');
   });
+
+  it('se navega sin recargar (hx-boost); sin sesión, un cambio de página va al login conservando adónde iba', async () => {
+    env = await panelWithBot();
+    await addUser(env.db, 'anto');
+    const b = new Browser(env.app);
+    const res = await b.get('/c/ventas/embudo', { 'hx-request': 'true', 'hx-boosted': 'true' });
+    expect(res.statusCode).toBe(303);
+    expect(res.headers.location).toBe('/login?siguiente=%2Fc%2Fventas%2Fembudo');
+    const parcial = await b.get('/c/ventas/embudo', { 'hx-request': 'true' });
+    expect(parcial.statusCode).toBe(401);
+    expect(parcial.headers['hx-redirect']).toBe('/login');
+
+    await b.login('anto');
+    const pagina = await b.get('/c/ventas');
+    expect(pagina.body).toContain('<body hx-boost="true">');
+    // Los errores (4xx) también se muestran al navegar sin recargar
+    expect(pagina.body).toContain('"responseHandling":[{"code":"204","swap":false},{"code":"...","swap":true}]');
+  });
 });
 
 describe('panel: cuentas con aprobación', () => {
