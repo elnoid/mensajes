@@ -23,6 +23,12 @@ export const NOTICES: Record<string, { kind: 'ok' | 'error' | 'info'; text: stri
   contexto_activado: { kind: 'ok', text: 'Versión activada: la IA la usa desde la próxima respuesta.' },
   contexto_sin_cambios: { kind: 'info', text: 'No hubo cambios: el prompt sigue igual.' },
   momentos_guardados: { kind: 'ok', text: 'Listo: la IA responde en los momentos marcados.' },
+  meta_guardada: { kind: 'ok', text: 'Meta guardada: el Resumen muestra cuánto llevas hoy.' },
+  meta_quitada: { kind: 'ok', text: 'Meta quitada.' },
+  meta_invalida: {
+    kind: 'error',
+    text: 'Escribe la meta como un número mayor que cero: pesos o ventas sin decimales, ROAS con hasta dos decimales (por ejemplo, 2,5).',
+  },
   numero_creado: { kind: 'ok', text: 'Número agregado. Escanea el código QR con el teléfono para vincularlo.' },
   conectando: { kind: 'ok', text: 'Encendiendo el número…' },
   desvinculado: { kind: 'ok', text: 'WhatsApp desvinculado. Pulsa «Conectar» cuando quieras vincular un teléfono.' },

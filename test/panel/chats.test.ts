@@ -145,6 +145,50 @@ describe('panel: exportar', () => {
   });
 });
 
+describe('panel: meta del día y avisos del resumen', () => {
+  it('guardar, medir, cambiar y quitar la meta del día; otra cuenta no puede tocarla', async () => {
+    const { b, ana } = await conClientas();
+    expect((await b.get('/c/ventas')).body).toContain('Ponte una meta para hoy');
+
+    const saved = await b.post('/c/ventas/meta', { tipo: 'monto', valor: '$20.000' });
+    expect(saved.headers.location).toBe('/c/ventas?aviso=meta_guardada#meta');
+    insertPayment(env.db, { connectionId: 'ventas', contactId: ana.id, flowRunId: null, waMessageId: 'p1', amount: 15000, status: 'valid', at: env.clock.now() });
+    const page = await b.get('/c/ventas?periodo=30'); // la meta mide hoy, aunque se mire otro período
+    expect(page.body).toContain('<strong>$20.000 vendidos</strong>');
+    expect(page.body).toContain('<strong>Llevas $15.000</strong> (75 %)');
+    expect(page.body).toContain('faltan $5.000');
+    expect(page.body).toContain('aria-valuenow="75"');
+
+    await b.post('/c/ventas/meta', { tipo: 'ventas', valor: '1' });
+    expect((await b.get('/c/ventas')).body).toContain('Meta cumplida');
+    await b.post('/c/ventas/meta', { tipo: 'roas', valor: '2,5' });
+    expect((await b.get('/c/ventas')).body).toContain('<strong>ROAS 2,5</strong>');
+    expect((await b.get('/c/ventas')).body).toContain('se mide con lo que gastas en Meta Ads');
+
+    expect((await b.post('/c/ventas/meta', { tipo: 'monto', valor: 'mucho' })).headers.location).toBe('/c/ventas?aviso=meta_invalida#meta');
+    expect((await b.post('/c/ventas/meta', { tipo: 'otra', valor: '5' })).headers.location).toBe('/c/ventas?aviso=meta_invalida#meta');
+    expect((await b.get('/c/ventas')).body).toContain('<strong>ROAS 2,5</strong>');
+
+    expect((await b.post('/c/ventas/meta/quitar')).headers.location).toBe('/c/ventas?aviso=meta_quitada');
+    expect((await b.get('/c/ventas')).body).toContain('Ponte una meta para hoy');
+    expect(listPanelAudit(env.db, 'ventas').map((a) => a.action)).toEqual(expect.arrayContaining(['meta_del_dia', 'meta_quitada']));
+
+    await addUser(env.db, 'leo', { conns: ['otra'] });
+    const leo = new Browser(env.app);
+    await leo.login('leo');
+    expect((await leo.post('/c/ventas/meta', { tipo: 'ventas', valor: '3' })).statusCode).toBe(404);
+  });
+
+  it('avisa arriba del resumen cuando un número de la cuenta se desconecta', async () => {
+    const { b } = await conClientas();
+    expect((await b.get('/c/ventas')).body).not.toContain('está desconectado');
+    await env.adapter('otra').simulateStatus('logged_out');
+    const page = await b.get('/c/ventas');
+    expect(page.body).toContain('«otra» está desconectado: el bot no responde a nadie en ese número.');
+    expect(page.body).toContain('<a href="/c/otra/numero">Conectar</a>');
+  });
+});
+
 describe('panel: conexión y QR', () => {
   it('muestra el estado en vivo y el QR cuando WhatsApp lo pide', async () => {
     const { b, a } = await conClientas();

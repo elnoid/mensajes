@@ -408,4 +408,17 @@ export const migrations: string[] = [
   UPDATE connections SET ai_enabled = 1;
   DELETE FROM ai_stages_off WHERE stage = 'sin_flujo';
   `,
+  // 11: meta del día de cada cuenta en el Resumen de ventas (owner null = números sin dueña): un monto
+  // en pesos, una cantidad de ventas o un ROAS mínimo (este último se mide con el gasto de Meta Ads).
+  `
+  CREATE TABLE sales_goals (
+    id         INTEGER PRIMARY KEY,
+    owner_id   INTEGER REFERENCES panel_users(id),
+    kind       TEXT NOT NULL CHECK (kind IN ('monto', 'ventas', 'roas')),
+    value      REAL NOT NULL CHECK (value > 0),
+    updated_at TEXT NOT NULL DEFAULT ${NOW},
+    updated_by INTEGER REFERENCES panel_users(id)
+  );
+  CREATE UNIQUE INDEX sales_goals_owner ON sales_goals(COALESCE(owner_id, 0));
+  `,
 ];

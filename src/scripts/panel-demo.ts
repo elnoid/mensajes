@@ -22,6 +22,7 @@ import { findContactByPhone } from '../db/repos/contacts.js';
 import { createPanelUser, setConnectionOwner } from '../db/repos/panel-users.js';
 import { addTag } from '../db/repos/tags.js';
 import { loadConnectionSetup, parseFlowFile } from '../flows/loader.js';
+import { setSalesGoal } from '../db/repos/sales-goals.js';
 import { mediaFiles } from '../flows/schema.js';
 import { hashPassword } from '../panel/passwords.js';
 import { liveFromManager, startPanel } from '../panel/start.js';
@@ -363,6 +364,8 @@ savePanelAiContext(
   demo.id,
 );
 setAiStage(db, demo.id, 'costura', 'completed', false);
+// Meta del día de la cuenta demo (el Resumen muestra cuánto lleva hoy).
+setSalesGoal(db, demo.id, { kind: 'monto', value: 10000 }, demo.id, clock.now());
 for (let i = 0; i < 36; i++) {
   insertAiCall(db, {
     connectionId: i % 6 === 0 ? 'respaldo' : CONN,

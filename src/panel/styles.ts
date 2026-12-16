@@ -360,6 +360,26 @@ details[open] { padding-top: .4rem; }
 .tabla-flujos p.vacio { margin: 0; }
 .etiqueta-ia { display: inline-flex; align-items: center; gap: .25rem; background: var(--acento-suave); color: var(--acento); }
 .etiqueta-ia svg { width: .85rem; height: .85rem; }
+.avisos-ventas { list-style: none; margin: 0 0 1rem; padding: 0; display: flex; flex-direction: column; gap: .5rem; }
+.avisos-ventas .aviso { margin: 0; align-items: center; flex-wrap: wrap; }
+.avisos-ventas .aviso span { flex: 1 1 16rem; }
+.avisos-ventas .aviso a { color: inherit; font-weight: 700; white-space: nowrap; }
+.meta h2 { margin: 0; font-size: 1rem; }
+.meta > p.sutil { margin: .4rem 0 .8rem; font-size: .9rem; }
+.meta-cabeza { display: flex; align-items: baseline; flex-wrap: wrap; gap: .3rem .7rem; }
+.meta-cabeza strong { font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+.meta-avance { margin-top: .7rem; }
+.meta-avance .pista { height: .7rem; }
+.meta-avance p { margin: .5rem 0 0; font-variant-numeric: tabular-nums; }
+.relleno.cumplida { background: var(--ok); }
+.meta-cumplida { display: inline-flex; align-items: center; gap: .25rem; color: var(--ok); font-weight: 700; }
+.meta-cumplida svg { width: 1rem; height: 1rem; }
+.meta-editar { margin-top: .7rem; }
+.meta-editar summary { font-weight: 600; font-size: .88rem; color: var(--acento); }
+.meta-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .6rem; margin-top: .6rem; }
+.meta-form label { display: flex; flex-direction: column; gap: .2rem; font-size: .82rem; color: var(--sutil); font-weight: 600; }
+.meta-form input { width: 10rem; }
+.meta-quitar { margin-top: .6rem; font-size: .85rem; }
 .numero-pagina { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr) minmax(260px, 340px); align-items: start; }
 .numero-pagina .tarjeta { margin: 0; }
 .estado-conexion h2 { display: flex; align-items: center; gap: .3rem; flex-wrap: wrap; }

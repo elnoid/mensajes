@@ -3,11 +3,14 @@ import QRCode from 'qrcode';
 import { localDayAt, localParts } from '../../core/time.js';
 import { listFlowsWithOwnAiContext } from '../../db/repos/ai-contexts.js';
 import { type ConnectionRow, getConnection } from '../../db/repos/connections.js';
+import { logPanelAction } from '../../db/repos/panel-auth.js';
 import { countOwnedConnections, isAdmin, listPanelUsers, userConnectionIds } from '../../db/repos/panel-users.js';
+import { GOAL_KINDS, type GoalKind, getSalesGoal, isGoalKind, parseGoalValue, type SalesGoal, setSalesGoal } from '../../db/repos/sales-goals.js';
+import { salesAlerts } from '../alerts.js';
 import { avatar } from '../cards.js';
 import { columnChart } from '../charts.js';
-import type { PanelContext } from '../context.js';
-import { fmtDay, fmtShort, html, raw } from '../html.js';
+import { field, type PanelContext } from '../context.js';
+import { fmtDay, fmtShort, type Html, html, raw } from '../html.js';
 import { icon } from '../icons.js';
 import { connectionMark, csrfField, statusBadge } from '../layout.js';
 import { usageText } from './accounts.js';
@@ -62,6 +65,65 @@ async function statusFragment(ctx: PanelContext, req: FastifyRequest, conn: stri
       <dt>Última actividad</dt><dd>${fmtShort(row.last_online_at, ctx.now())}</dd>
     </dl>
   </div>`;
+}
+
+const GOAL_LABEL: Record<GoalKind, string> = { monto: 'Monto en pesos', ventas: 'Cantidad de ventas', roas: 'ROAS mínimo' };
+
+const pesos = (n: number) => `$${Math.round(n).toLocaleString('es-CL')}`;
+
+/** Meta escrita como se lee: "$150.000 vendidos", "20 ventas", "ROAS 2,5". */
+export function goalText(g: SalesGoal): string {
+  if (g.kind === 'monto') return `${pesos(g.value)} vendidos`;
+  if (g.kind === 'ventas') return `${g.value.toLocaleString('es-CL')} ${g.value === 1 ? 'venta' : 'ventas'}`;
+  return `ROAS ${g.value.toLocaleString('es-CL', { maximumFractionDigits: 2 })}`;
+}
+
+/** Valor de la meta como se escribe en el formulario ("150.000", "20", "2,5"). */
+const goalInput = (g: SalesGoal | null) => (g ? g.value.toLocaleString('es-CL', { maximumFractionDigits: 2 }) : '');
+
+/** Tarjeta «Meta del día»: avance de hoy en todos los números de la cuenta, y el formulario para cambiarla. */
+function goalCard(req: FastifyRequest, conn: string, goal: SalesGoal | null, today: SalesPoint, numbers: number): Html {
+  const csrf = csrfField(req.session?.csrf_token);
+  const form = html`<form method="post" action="/c/${conn}/meta" class="meta-form">${csrf}
+      <label>Tipo de meta <select name="tipo">
+        ${GOAL_KINDS.map((k) => html`<option value="${k}" ${goal?.kind === k ? 'selected' : ''}>${GOAL_LABEL[k]}</option>`)}
+      </select></label>
+      <label>Meta por día <input name="valor" required inputmode="decimal" autocomplete="off" value="${goalInput(goal)}"
+        placeholder="Ej.: 150.000"></label>
+      <button class="primario">Guardar meta</button>
+    </form>`;
+  const where = numbers > 1 ? ` en tus ${numbers} números` : '';
+  if (!goal) {
+    return html`<section id="meta" class="tarjeta meta">
+      <h2>Meta del día</h2>
+      <p class="sutil">Ponte una meta para hoy: un monto en pesos, una cantidad de ventas o un ROAS mínimo. Se mide${where} y
+        vuelve a cero cada día.</p>
+      ${form}
+    </section>`;
+  }
+  let progress: Html;
+  if (goal.kind === 'roas') {
+    progress = html`<p class="sutil">El ROAS se mide con lo que gastas en Meta Ads: aparece cuando el panel esté conectado a tu cuenta publicitaria.</p>`;
+  } else {
+    const done = goal.kind === 'monto' ? today.amount : today.paid;
+    const pct = Math.min(100, Math.round((done / goal.value) * 100));
+    const left = goal.value - done;
+    const fmt = (n: number) => (goal.kind === 'monto' ? pesos(n) : `${n.toLocaleString('es-CL')} ${n === 1 ? 'venta' : 'ventas'}`);
+    progress = html`<div class="meta-avance">
+        <span class="pista" role="progressbar" aria-label="Avance de la meta" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}">
+          <span class="relleno ancho-${pct}${left <= 0 ? ' cumplida' : ''}"></span></span>
+        <p><strong>Llevas ${fmt(done)}</strong> (${pct} %) ·
+          ${left <= 0 ? html`<span class="meta-cumplida">${icon('check')}Meta cumplida</span>` : `faltan ${fmt(left)}`}</p>
+      </div>`;
+  }
+  return html`<section id="meta" class="tarjeta meta">
+    <div class="meta-cabeza"><h2>Meta del día</h2><strong>${goalText(goal)}</strong><span class="sutil">hoy${where}</span></div>
+    ${progress}
+    <details class="meta-editar"><summary>Cambiar meta</summary>
+      ${form}
+      <form method="post" action="/c/${conn}/meta/quitar" class="meta-quitar">${csrf}<button class="enlace">Quitar la meta</button></form>
+    </details>
+  </section>`;
 }
 
 export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void {
@@ -161,6 +223,12 @@ export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void 
     const { points, totals } = salesByBucket(db, scope.ids, p.from, p.to, p.buckets.length, bucketer(p, tz));
     const flows = salesByFlow(db, scope.ids, p.from, p.to);
     const withAi = new Set(listFlowsWithOwnAiContext(db, c.owner_id));
+    // Meta y avisos: de toda la cuenta y de este momento, sin importar el período ni el número elegido.
+    const accountIds = scope.numbers.map((x) => x.id);
+    const goal = getSalesGoal(db, c.owner_id);
+    const today = parsePeriod({}, now, tz);
+    const todayTotals = salesByBucket(db, accountIds, today.from, today.to, 1, () => 0).totals;
+    const alerts = salesAlerts(db, scope.numbers, (id) => ctx.connectionStatus(id), now, conn);
 
     const money = (n: number) => `$${Math.round(n).toLocaleString('es-CL')}`;
     const count = (n: number) => n.toLocaleString('es-CL');
@@ -215,6 +283,11 @@ export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void 
           </details></div>
         ${scopeSelector(ctx, req, scope, '', p.query)}
         ${p.error ? html`<p class="aviso aviso-error" role="alert">${icon('alerta')}${p.error} Se muestra hoy.</p>` : ''}
+        ${alerts.length === 0
+          ? ''
+          : html`<ul class="avisos-ventas" aria-label="Avisos">${alerts.map(
+              (a) => html`<li class="aviso aviso-error">${icon('alerta')}<span>${a.text}</span><a href="${a.href}">${a.action}</a></li>`,
+            )}</ul>`}
         <div class="ventas">
           <section class="tarjeta ventas-principal" aria-label="Ventas del período">
             <div>
@@ -224,6 +297,7 @@ export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void 
             </div>
             <div class="conversion"><span>Conversión</span><strong>${percent(totals.paid, totals.arrived)}</strong></div>
           </section>
+          ${goalCard(req, conn, goal, todayTotals, accountIds.length)}
           <div class="kpis kpis-4">
             ${kpi('Compraron', count(totals.paid), `${percent(totals.paid, totals.arrived)} de las que llegaron`)}
             ${kpi('Llegaron', count(totals.arrived), 'entraron a un flujo')}
@@ -275,6 +349,26 @@ export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void 
           </section>
         </div>`,
     });
+  });
+
+  app.post('/c/:conn/meta', (req, reply) => {
+    const conn = requireConnection(ctx, req, reply);
+    if (!conn) return reply;
+    const owner = getConnection(db, conn)!.owner_id;
+    const kind = field(req.body, 'tipo');
+    const value = isGoalKind(kind) ? parseGoalValue(kind, field(req.body, 'valor')) : null;
+    if (!isGoalKind(kind) || value === null) return reply.redirect(`/c/${conn}?aviso=meta_invalida#meta`, 303);
+    setSalesGoal(db, owner, { kind, value }, req.user!.id, ctx.now());
+    logPanelAction(db, { userId: req.user!.id, connectionId: conn, action: 'meta_del_dia', detail: { tipo: kind, valor: value }, at: ctx.now() });
+    return reply.redirect(`/c/${conn}?aviso=meta_guardada#meta`, 303);
+  });
+
+  app.post('/c/:conn/meta/quitar', (req, reply) => {
+    const conn = requireConnection(ctx, req, reply);
+    if (!conn) return reply;
+    setSalesGoal(db, getConnection(db, conn)!.owner_id, null, req.user!.id, ctx.now());
+    logPanelAction(db, { userId: req.user!.id, connectionId: conn, action: 'meta_quitada', at: ctx.now() });
+    return reply.redirect(`/c/${conn}?aviso=meta_quitada`, 303);
   });
 
   app.get('/c/:conn/numero', async (req, reply) => {
