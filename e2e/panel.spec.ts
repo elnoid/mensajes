@@ -166,7 +166,7 @@ test('flujos de la cuenta: dónde funciona y «Todos mis números»', async ({ p
   await expect(page.locator('#donde').getByLabel(/Respaldo \(demo\)/)).toBeChecked();
 
   await page.goto('/c/respaldo/flujos');
-  await expect(page.locator('a.flujo-tarjeta[href="/c/respaldo/flujos/costura"]')).toContainText('Respaldo (demo)');
+  await expect(page.locator('.flujo-tarjeta', { has: page.locator('a[href="/c/respaldo/flujos/costura"]') })).toContainText('Respaldo (demo)');
 
   await page.goto('/c/costura/chats');
   await page.getByRole('navigation', { name: 'Números' }).getByRole('link', { name: 'Todos mis números' }).click();
@@ -349,4 +349,17 @@ test('Probar la IA: conversación de prueba sin enviar nada por WhatsApp', async
   await page.getByLabel('Mensaje de la clienta').fill('ya pagué');
   await page.getByRole('button', { name: 'Enviar como clienta' }).click();
   await expect(page.locator('#conversacion')).toContainText('El bot entendió que dice que ya pagó');
+});
+
+test('flujos: el interruptor de la lista apaga y enciende con un clic', async ({ page }) => {
+  await login(page);
+  await page.goto('/c/costura/flujos');
+  const sw = page.getByRole('switch', { name: /^Costura: encendido/ });
+  await expect(sw).toHaveAttribute('aria-checked', 'true');
+  await sw.click();
+  await expect(page.getByRole('status')).toContainText('Flujo apagado');
+  await expect(page.getByRole('switch', { name: /^Costura: apagado/ })).toHaveAttribute('aria-checked', 'false');
+  await page.getByRole('switch', { name: /^Costura: apagado/ }).click();
+  await expect(page.getByRole('status')).toContainText('Flujo encendido');
+  await expect(page.getByRole('switch', { name: /^Costura: encendido/ })).toBeVisible();
 });

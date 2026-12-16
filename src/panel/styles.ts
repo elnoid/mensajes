@@ -437,7 +437,30 @@ table.embudo td:first-child { overflow-wrap: anywhere; }
 .volver a:hover { color: var(--texto); }
 .flujos-lista { list-style: none; margin: 0 0 1rem; padding: 0; display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
 .flujos-lista .tarjeta { margin: 0; height: 100%; }
-a.flujo-tarjeta { display: flex; flex-direction: column; gap: .55rem; }
+.flujo-tarjeta { position: relative; display: flex; flex-direction: column; gap: .55rem; }
+.flujo-tarjeta:hover { border-color: var(--acento); }
+.flujo-enlace { color: var(--texto); text-decoration: none; min-width: 0; }
+.flujo-enlace::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.flujo-tarjeta .interruptor-form { position: relative; z-index: 1; }
+/* Interruptor encendido (verde) / apagado (rojo) */
+.interruptor-form { margin: 0; display: inline-flex; }
+button.interruptor { display: inline-flex; align-items: center; gap: .5rem; padding: .25rem .7rem .25rem .3rem; border-radius: 999px;
+  border: 1px solid transparent; font-weight: 700; font-size: .85rem; cursor: pointer; white-space: nowrap; }
+.interruptor-riel { position: relative; width: 2.6rem; height: 1.45rem; border-radius: 999px; flex: none; transition: background .2s; }
+.interruptor-perilla { position: absolute; top: .18rem; left: .18rem; width: 1.09rem; height: 1.09rem; border-radius: 50%; background: #fff;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 30%); transition: transform .2s; }
+button.interruptor.encendido { background: #dcfce7; color: #15803d; border-color: #86efac; }
+button.interruptor.encendido .interruptor-riel { background: #16a34a; }
+button.interruptor.encendido .interruptor-perilla { transform: translateX(1.15rem); }
+button.interruptor.apagado { background: #fee2e2; color: #b91c1c; border-color: #fca5a5; }
+button.interruptor.apagado .interruptor-riel { background: #dc2626; }
+:root[data-tema="oscuro"] button.interruptor.encendido { background: #14301f; color: #86efac; border-color: #166534; }
+:root[data-tema="oscuro"] button.interruptor.apagado { background: #3a1616; color: #fca5a5; border-color: #7f1d1d; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-tema="claro"]) button.interruptor.encendido { background: #14301f; color: #86efac; border-color: #166534; }
+  :root:not([data-tema="claro"]) button.interruptor.apagado { background: #3a1616; color: #fca5a5; border-color: #7f1d1d; }
+}
+.encabezado .interruptor-form { align-self: center; }
 .flujo-tarjeta-cabeza { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
 .flujo-tarjeta-cabeza strong { font-size: 1.1rem; }
 .flujo-tarjeta .sutil { font-size: .85rem; }

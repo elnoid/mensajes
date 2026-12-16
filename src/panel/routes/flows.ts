@@ -190,10 +190,21 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
     </section>`;
   };
 
-  const stateBadge = (def: FlowDefinition | null): Html =>
-    def?.enabled === false
-      ? html`<span class="etiqueta etiqueta-gris">Apagado</span>`
-      : html`<span class="etiqueta etiqueta-ok">Encendido</span>`;
+
+  /** Interruptor rojo/verde: un clic enciende o apaga el flujo (guarda una versión nueva). */
+  const toggle = (conn: string, name: string, def: FlowDefinition | null, csrf: string, back: 'lista' | 'editor'): Html => {
+    const on = def?.enabled !== false;
+    const title = flowTitle(name, def);
+    return html`<form method="post" action="/c/${conn}/flujos/${name}/estado" class="interruptor-form">
+      ${csrfField(csrf)}<input type="hidden" name="encender" value="${on ? '0' : '1'}"><input type="hidden" name="volver" value="${back}">
+      <button class="interruptor ${on ? 'encendido' : 'apagado'}" role="switch" aria-checked="${on ? 'true' : 'false'}"
+        aria-label="${title}: ${on ? 'encendido. Toca para apagarlo' : 'apagado. Toca para encenderlo'}"
+        title="${on ? 'Toca para apagarlo' : 'Toca para encenderlo'}">
+        <span class="interruptor-riel"><span class="interruptor-perilla"></span></span>
+        <span class="interruptor-texto">${on ? 'Encendido' : 'Apagado'}</span>
+      </button>
+    </form>`;
+  };
 
   // ───────────────────────────── lista y creación ─────────────────────────────
 
@@ -215,8 +226,9 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
               const here = targets.includes(conn);
               const def = a ? (JSON.parse(a.definition_json) as FlowDefinition) : null;
               const count = def ? Object.values(def.sequences).reduce((s, q) => s + q.steps.filter((x) => !isWaitStep(x)).length, 0) : 0;
-              return html`<li><a class="tarjeta flujo-tarjeta" href="/c/${conn}/flujos/${n}">
-                <span class="flujo-tarjeta-cabeza"><strong>${flowTitle(n, def)}</strong>${stateBadge(def)}</span>
+              return html`<li class="tarjeta flujo-tarjeta">
+                <span class="flujo-tarjeta-cabeza"><a class="flujo-enlace" href="/c/${conn}/flujos/${n}"><strong>${flowTitle(n, def)}</strong></a>
+                  ${toggle(conn, n, def, csrf, 'lista')}</span>
                 <span class="frases">${def?.triggers.map((t) => html`<span class="frase">«${t}»</span>`) ?? ''}</span>
                 <span class="donde-lista">${icon('telefono')}${targets.length === 0
                   ? html`<span class="sutil">No funciona en ningún número</span>`
@@ -224,11 +236,11 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
                   ${here || targets.length === 0 ? '' : html`<span class="sutil">· no en este número</span>`}</span>
                 <span class="sutil">${count} ${count === 1 ? 'mensaje' : 'mensajes'} · versión ${a?.version ?? '?'} ·
                   ${a ? `${authorName(a)}, ${fmtDateTime(a.created_at)}` : ''}</span>
-              </a></li>`;
+              </li>`;
             })}</ul>`}
         <section class="tarjeta crear-flujo">
           <h2>Crear un flujo</h2>
-          <p class="ayuda">Parte con un saludo y apagado: no responde a nadie hasta que lo enciendas en el editor. Queda marcado
+          <p class="ayuda">Parte con un saludo y apagado: no responde a nadie hasta que lo enciendas con su interruptor. Queda marcado
             para funcionar en este número; en el editor puedes sumar otros.</p>
           ${o.problems?.length
             ? html`<div class="aviso aviso-error" role="alert"><ul>${o.problems.map((p) => html`<li>${p}</li>`)}</ul></div>`
@@ -606,7 +618,8 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
       title: flowTitle(o.name, saved),
       current: { id: o.conn, section: 'flujos' },
       body: html`<p class="volver"><a href="/c/${o.conn}/flujos">${icon('volver')} Flujos</a></p>
-        <div class="encabezado"><h1>${flowTitle(o.name, saved)}</h1>${stateBadge(saved)}
+        <div class="encabezado"><h1>${flowTitle(o.name, saved)}</h1>
+          ${toggle(o.conn, o.name, JSON.parse(getActiveFlow(db, o.owner, o.name)?.definition_json ?? 'null') as FlowDefinition | null, csrf, 'editor')}
           <span class="sutil">Versión activa: ${o.base.version}</span></div>
         <div class="barra-editor">
           <nav class="pestanas-chicas" aria-label="Modo de edición">
@@ -890,6 +903,34 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
     const row = commitFlow(req, conn, owner, name, base, v);
     if (!row) return reply.redirect(`/c/${conn}/flujos/${name}?aviso=sin_cambios`, 303);
     return reply.redirect(`/c/${conn}/flujos/${name}?aviso=flujo_guardado`, 303);
+  });
+
+  // Interruptor de la lista y del editor: guarda la versión activa con "enabled" cambiado.
+  app.post('/c/:conn/flujos/:name/estado', (req, reply) => {
+    const found = flowFor(req, reply);
+    if (!found) return reply;
+    const { conn, owner, name, active } = found;
+    const on = field(req.body, 'encender') === '1';
+    const back = field(req.body, 'volver') === 'editor' ? `/c/${conn}/flujos/${name}` : `/c/${conn}/flujos`;
+    const base = JSON.parse(active.definition_json) as FlowDefinition;
+    const next: FlowDefinition = { ...base };
+    if (on) delete next.enabled;
+    else next.enabled = false;
+    // Encender revisa lo mismo que guardar (archivos, datos y frases que choquen); apagar siempre se puede.
+    let checked: Validation;
+    if (on) checked = validate(conn, owner, name, next, base);
+    else {
+      const { flow } = parseFlowDefinition(next);
+      checked = flow
+        ? { problems: [], warnings: [], definition: flow.definition, json: flow.json, hash: flow.hash }
+        : { problems: ['el flujo no es válido'], warnings: [] };
+    }
+    if (checked.problems.length > 0 || !checked.json) {
+      return errorPage(ctx, req, reply, 422, `No se pudo cambiar «${flowTitle(name, base)}»: ${checked.problems.join('; ')}`);
+    }
+    const row = commitFlow(req, conn, owner, name, base, checked);
+    if (!row) return reply.redirect(`${back}?aviso=sin_cambios`, 303);
+    return reply.redirect(`${back}?aviso=${on ? 'flujo_encendido' : 'flujo_apagado'}`, 303);
   });
 
   app.post('/c/:conn/flujos/:name/versiones/:version/activar', (req, reply) => {

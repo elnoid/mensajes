@@ -13,6 +13,8 @@ export const NOTICES: Record<string, { kind: 'ok' | 'error' | 'info'; text: stri
   etiqueta_quitada: { kind: 'ok', text: 'Etiqueta quitada.' },
   flujo_guardado: { kind: 'ok', text: 'Flujo guardado: las clientas nuevas reciben esta versión.' },
   flujo_activado: { kind: 'ok', text: 'Versión activada: las clientas nuevas reciben esta versión.' },
+  flujo_encendido: { kind: 'ok', text: 'Flujo encendido: las clientas que escriban su frase lo empiezan a recibir.' },
+  flujo_apagado: { kind: 'ok', text: 'Flujo apagado: no empieza con nadie nuevo (las que ya iban siguen).' },
   flujo_creado: { kind: 'ok', text: 'Flujo creado. Está apagado: enciéndelo cuando esté listo.' },
   donde_guardado: { kind: 'ok', text: 'Listo: el flujo funciona en los números marcados.' },
   sin_cambios: { kind: 'info', text: 'No hubo cambios: el flujo sigue igual.' },

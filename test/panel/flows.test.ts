@@ -175,6 +175,52 @@ describe('panel: editar flujos', () => {
     await leo.login('leo');
     expect((await leo.get('/c/ventas/flujos/costura')).statusCode).toBe(404);
     expect((await leo.post('/c/ventas/flujos/costura/versiones/1/activar')).statusCode).toBe(404);
+    expect((await leo.post('/c/ventas/flujos/costura/estado', { encender: '0' })).statusCode).toBe(404);
+    expect(JSON.parse(getActiveFlow(env.db, null, 'costura')!.definition_json).enabled).toBeUndefined();
+  });
+});
+
+describe('panel: interruptor encendido/apagado', () => {
+  it('en la lista de flujos un clic lo apaga (rojo) y otro lo enciende (verde); el bot lo respeta', async () => {
+    const { b } = await setup();
+    const lista = await b.get('/c/ventas/flujos');
+    expect(lista.body).toMatch(/class="interruptor encendido" role="switch" aria-checked="true"/);
+    expect(lista.body).toContain('action="/c/ventas/flujos/costura/estado"');
+
+    const off = await b.post('/c/ventas/flujos/costura/estado', { encender: '0', volver: 'lista' });
+    expect(off.headers.location).toBe('/c/ventas/flujos?aviso=flujo_apagado');
+    const v2 = getActiveFlow(env.db, null, 'costura')!;
+    expect(v2).toMatchObject({ version: 2, source: 'panel' });
+    expect(JSON.parse(v2.definition_json).enabled).toBe(false);
+    const apagada = await b.get('/c/ventas/flujos?aviso=flujo_apagado');
+    expect(apagada.body).toMatch(/class="interruptor apagado" role="switch" aria-checked="false"/);
+    expect(apagada.body).toContain('Flujo apagado');
+
+    const a = env.adapter('ventas');
+    await a.simulateMessage({ contact: CLIENTA, text: 'Quiero coser' });
+    await env.advance(60_000);
+    expect(a.sent.filter((m) => m.chatId === `${CLIENTA.lid}@lid`)).toEqual([]);
+
+    // Desde el editor vuelve al editor
+    const on = await b.post('/c/ventas/flujos/costura/estado', { encender: '1', volver: 'editor' });
+    expect(on.headers.location).toBe('/c/ventas/flujos/costura?aviso=flujo_encendido');
+    expect(JSON.parse(getActiveFlow(env.db, null, 'costura')!.definition_json).enabled).toBeUndefined();
+    await a.simulateMessage({ contact: CLIENTA2, text: 'Quiero coser' });
+    await env.advance(60_000);
+    expect(a.sent.some((m) => m.chatId === `${CLIENTA2.lid}@lid`)).toBe(true);
+
+    // Apretar dos veces lo mismo no crea versiones de más
+    await b.post('/c/ventas/flujos/costura/estado', { encender: '1', volver: 'lista' });
+    expect(listFlowVersions(env.db, null, 'costura')).toHaveLength(3);
+  });
+
+  it('no enciende un flujo cuya frase choca con otro encendido en el mismo número', async () => {
+    const { b } = await setup();
+    await b.post('/c/ventas/flujos/nuevo', { nombre: 'Copia', frase: 'quiero coser' });
+    const res = await b.post('/c/ventas/flujos/copia/estado', { encender: '1', volver: 'lista' });
+    expect(res.statusCode).toBe(422);
+    expect(res.body).toContain('No se pudo cambiar «Copia»');
+    expect(JSON.parse(getActiveFlow(env.db, null, 'copia')!.definition_json).enabled).toBe(false);
   });
 });
 
