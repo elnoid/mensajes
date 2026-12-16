@@ -311,7 +311,8 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
     const mediaUrl = (file: string) => `/c/${o.conn}/media/${encodeURIComponent(file)}`;
     const btn = (verb: string, id: string, label: string, name: IconName, disabled = false, anchor = id) =>
       html`<button class="boton-icono" name="accion" value="${verb}:${id}" formaction="${action}#p-${anchor}" title="${label}"
-        aria-label="${label}" ${disabled ? 'disabled' : ''}>${icon(name)}</button>`;
+        aria-label="${label}" ${verb === 'subir' ? html`data-mover="arriba"` : verb === 'bajar' ? html`data-mover="abajo"` : ''}
+        ${disabled ? 'disabled' : ''}>${icon(name)}</button>`;
     const moveButtons = (id: string, i: number, n: number, what: string, dup = true) =>
       html`<span class="paso-acciones">
         ${btn('subir', id, `Subir ${what}`, 'arriba', i === 0)}${btn('bajar', id, `Bajar ${what}`, 'abajo', i === n - 1)}
@@ -321,7 +322,7 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
       html`<span class="subir">
         <label><span class="oculto">Subir un archivo nuevo</span>
           <input type="file" name="subir:${id}" accept="${uploadAccept(kind)}"></label>
-        <button name="accion" value="subir:${id}" formaction="${action}#p-${id}">${icon('subir')} Subir archivo</button>
+        <button name="accion" value="cargar:${id}" formaction="${action}#p-${id}">${icon('subir')} Subir archivo</button>
       </span>`;
     const bubble = (key: string, label: string, placeholder = '') =>
       html`<textarea name="texto:${key}" class="burbuja-editor" rows="${rowsFor(draft.texts[key] ?? '')}" aria-label="${label}"
@@ -350,15 +351,15 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
     };
     /** Barra fija arriba de la ventana de un bloque del lienzo: agrega al final de ese bloque. */
     const addBar = (seq: string, pos: number, anchor: string): Html =>
-      html`<div class="lz-agregar-barra" role="group" aria-label="Agregar al final de este bloque">${ADD_KINDS.map(
+      html`<div class="lz-agregar-barra" role="group" aria-label="Agregar al final de este bloque">${ADD_KINDS.filter(([k]) => k !== 'espera').map(
         ([k, label]) => html`<button class="agregar-${k}" name="accion" value="agregar:${seq}:${k}:${pos}" formaction="${action}#${anchor}">
-          ${icon(ADD_ICON[k])} ${label === 'Esperar respuesta' ? 'Espera' : label}</button>`,
+          ${icon(ADD_ICON[k])} ${label}</button>`,
       )}</div>`;
 
     const stepItem = (step: Step, i: number, n: number): Html => {
       const kind = stepKind(step);
       if (isWaitStep(step)) {
-        return html`<li class="paso-editor paso-espera" id="p-${step.id}">
+        return html`<li class="paso-editor paso-espera" id="p-${step.id}"><input type="hidden" name="pos:${step.id}" value="${i}">
           <div class="paso-barra"><span class="tipo tipo-espera">${icon('reloj')} Esperar respuesta</span>${moveButtons(step.id, i, n, 'la espera')}</div>
           <p class="espera-linea">Espera hasta ${timeInput(`espera:${step.id}`, step.wait_reply_s, LONG_UNITS, 'Tiempo máximo de espera')}
             que responda. Si no responde:
@@ -414,7 +415,7 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
           </div>
           <label class="nombre-pdf">Nombre que verá la clienta <input name="nombre:${step.id}" value="${step.filename}"></label>`;
       }
-      return html`<li class="paso-editor paso-${kind}" id="p-${step.id}">
+      return html`<li class="paso-editor paso-${kind}" id="p-${step.id}"><input type="hidden" name="pos:${step.id}" value="${i}">
         <div class="paso-barra"><span class="tipo tipo-${kind}">${icon(STEP_ICON[kind] ?? 'chats')} ${STEP_KIND[kind]}</span>
           <span class="tiempo">Espera ${timeInput(`pausa:${step.id}`, step.pause_s, PAUSE_UNITS, 'Pausa antes de enviar')}</span>
           ${moveButtons(step.id, i, n, 'el mensaje')}</div>
@@ -743,7 +744,8 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
         if (accion === 'cuenta_pago') {
           return editor(req, reply, { conn, owner, name, base: baseRow, advanced: false, view, draft, problems: pre, bankSaved });
         }
-        if (accion !== 'actualizar' && accion !== 'editar') {
+        // «Subir archivo» (cargar:<id>) solo sube: el archivo ya se aplicó arriba.
+        if (accion !== 'actualizar' && accion !== 'editar' && !accion.startsWith('cargar:')) {
           const r = applyAction(draft, accion, listMedia(mediaDirOf(conn)));
           if (r.problem) pre.push(r.problem);
         }

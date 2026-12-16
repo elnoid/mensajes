@@ -392,7 +392,7 @@ describe('panel: armar flujos', () => {
     const form = editorForm(page);
     const pdf = Buffer.from('%PDF-1.4 guía de prueba');
 
-    const res = await b.postFiles('/c/ventas/flujos/costura/revisar', { ...form, accion: 'subir:pdf_18_proyectos' }, {
+    const res = await b.postFiles('/c/ventas/flujos/costura/revisar', { ...form, accion: 'cargar:pdf_18_proyectos' }, {
       'subir:pdf_18_proyectos': { filename: 'Guía Nº 2 (final).PDF', data: pdf },
     });
     expect(res.statusCode).toBe(200);
@@ -401,24 +401,28 @@ describe('panel: armar flujos', () => {
     expect(res.body).toContain('<option value="guia-n-2-final.pdf" selected>');
     expect(res.body).toContain('value="Guía Nº 2 (final).PDF"'); // nombre que verá la clienta
     expect(listFlowVersions(env.db, null, 'costura')).toHaveLength(1); // no se guarda hasta revisar
+    // «Subir archivo» solo sube: el PDF no cambia de lugar
+    const ids = (b: string) => JSON.parse(hidden(b, 'borrador')).sequences.inicio.steps.map((st: { id: string }) => st.id);
+    expect(ids(res.body)).toEqual(ids(page));
+    expect(page).toContain('value="cargar:pdf_18_proyectos"');
 
     // Otro archivo distinto con el mismo nombre no pisa el anterior
-    const otro = await b.postFiles('/c/ventas/flujos/costura/revisar', { ...editorForm(res.body), accion: 'subir:pdf_bolsos' }, {
+    const otro = await b.postFiles('/c/ventas/flujos/costura/revisar', { ...editorForm(res.body), accion: 'cargar:pdf_bolsos' }, {
       'subir:pdf_bolsos': { filename: 'guia n 2 final.pdf', data: Buffer.from('%PDF-1.4 otra') },
     });
     expect(otro.body).toContain('<option value="guia-n-2-final-2.pdf" selected>');
 
     // Tipo equivocado o contenido que no corresponde: no se guarda
-    const malo = await b.postFiles('/c/ventas/flujos/costura/revisar', { ...form, accion: 'subir:audio_apertura' }, {
+    const malo = await b.postFiles('/c/ventas/flujos/costura/revisar', { ...form, accion: 'cargar:audio_apertura' }, {
       'subir:audio_apertura': { filename: 'audio.mp3', data: Buffer.from('ID3 mp3') },
     });
     expect(malo.body).toContain('no se pudo convertir el audio');
     expect(existsSync(path.join(mediaDir, 'audio.ogg'))).toBe(false);
-    const video = await b.postFiles('/c/ventas/flujos/costura/revisar', { ...form, accion: 'subir:audio_apertura' }, {
+    const video = await b.postFiles('/c/ventas/flujos/costura/revisar', { ...form, accion: 'cargar:audio_apertura' }, {
       'subir:audio_apertura': { filename: 'audio.exe', data: Buffer.from('MZ') },
     });
     expect(video.body).toContain('las notas de voz tienen que ser .mp3, .m4a, .wav, .aac, .ogg u .opus');
-    const falso = await b.postFiles('/c/ventas/flujos/costura/revisar', { ...form, accion: 'subir:imagen_entrega' }, {
+    const falso = await b.postFiles('/c/ventas/flujos/costura/revisar', { ...form, accion: 'cargar:imagen_entrega' }, {
       'subir:imagen_entrega': { filename: 'foto.jpg', data: Buffer.from('<html>no es imagen</html>') },
     });
     expect(falso.body).toContain('Las imágenes tienen que ser');
@@ -443,7 +447,7 @@ describe('panel: armar flujos', () => {
     const mp3 = readFileSync(path.join(tmp, 'tono.mp3'));
     rmSync(tmp, { recursive: true, force: true });
 
-    const res = await b.postFiles('/c/ventas/flujos/costura/revisar', { ...form, accion: 'subir:audio_apertura' }, {
+    const res = await b.postFiles('/c/ventas/flujos/costura/revisar', { ...form, accion: 'cargar:audio_apertura' }, {
       'subir:audio_apertura': { filename: 'Saludo Inicial.mp3', data: mp3 },
     });
     expect(res.statusCode).toBe(200);
@@ -453,7 +457,7 @@ describe('panel: armar flujos', () => {
     expect(ogg.subarray(0, 200).includes('OpusHead')).toBe(true);
     expect(existsSync(path.join(mediaDir, 'saludo-inicial.mp3'))).toBe(false);
 
-    const deWav = await b.postFiles('/c/ventas/flujos/costura/revisar', { ...editorForm(res.body), accion: 'subir:audio_apertura' }, {
+    const deWav = await b.postFiles('/c/ventas/flujos/costura/revisar', { ...editorForm(res.body), accion: 'cargar:audio_apertura' }, {
       'subir:audio_apertura': { filename: 'grabación.wav', data: wav },
     });
     expect(deWav.body).toContain('<option value="grabacion.ogg" selected>');
@@ -463,10 +467,10 @@ describe('panel: armar flujos', () => {
     const { b } = await setup();
     const form = editorForm((await b.get('/c/ventas/flujos/costura')).body);
     const file = { 'subir:pdf_bolsos': { filename: 'x.pdf', data: Buffer.from('%PDF-1.4 x') } };
-    const anon = await b.postFiles('/c/ventas/flujos/costura/revisar', { ...form, accion: 'subir:pdf_bolsos' }, file, { cookie: false });
+    const anon = await b.postFiles('/c/ventas/flujos/costura/revisar', { ...form, accion: 'cargar:pdf_bolsos' }, file, { cookie: false });
     expect(anon.statusCode).toBe(401);
     b.csrf = 'otro';
-    const forged = await b.postFiles('/c/ventas/flujos/costura/revisar', { ...form, accion: 'subir:pdf_bolsos' }, file);
+    const forged = await b.postFiles('/c/ventas/flujos/costura/revisar', { ...form, accion: 'cargar:pdf_bolsos' }, file);
     expect(forged.statusCode).toBe(403);
     expect(existsSync(path.join(env.dataDir, 'cuentas', 'sin-duena', 'media', 'x.pdf'))).toBe(false);
   });
@@ -710,6 +714,31 @@ describe('panel: editor en lienzo', () => {
     const steps = borrador.sequences.inicio!.steps;
     expect(steps.map((st) => st.id).slice(espera - 1, espera + 2)).toEqual([ids[espera - 1], 'mensaje_1', 'espera_respuesta']);
     expect(steps[espera]).toMatchObject({ send: 'document' });
+  });
+
+  it('subir y bajar mensajes en la página: el orden llega con «pos:<id>» y se guarda con el resto', async () => {
+    const { b, def } = await setup();
+    const page = (await b.get('/c/ventas/flujos/costura')).body;
+    expect(page).toContain('data-mover="arriba"');
+    const ids = def.sequences.inicio!.steps.map((st) => st.id);
+    expect(page).toContain(`name="pos:${ids[0]}" value="0"`);
+    // Lo que hace el navegador al apretar «subir» en el segundo mensaje: intercambia las posiciones
+    const res = await submitEditor(b, { [`pos:${ids[0]}`]: '1', [`pos:${ids[1]}`]: '0' }, 'guardar', page);
+    expect(res.statusCode).toBe(303);
+    const v2 = JSON.parse(getActiveFlow(env.db, null, 'costura')!.definition_json) as FlowDefinition;
+    expect(v2.sequences.inicio!.steps.map((st) => st.id).slice(0, 3)).toEqual([ids[1], ids[0], ids[2]]);
+    // Posiciones repetidas o incompletas no cambian nada
+    const fresh = (await b.get('/c/ventas/flujos/costura')).body;
+    const same = await submitEditor(b, { [`pos:${ids[0]}`]: '1', [`pos:${ids[1]}`]: '1' }, 'guardar', fresh);
+    expect(same.headers.location).toContain('aviso=sin_cambios');
+  });
+
+  it('la barra de la ventana de un bloque no tiene «Espera»', async () => {
+    const { b } = await setup();
+    const page = (await b.get('/c/ventas/flujos/costura')).body;
+    const barra = page.slice(page.indexOf('class="lz-agregar-barra"'), page.indexOf('</div>', page.indexOf('class="lz-agregar-barra"')));
+    expect(barra).toContain('PDF');
+    expect(barra).not.toContain(':espera:');
   });
 
   it('sirve los scripts del lienzo y del modo oscuro sin iniciar sesión', async () => {

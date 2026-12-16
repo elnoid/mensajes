@@ -203,6 +203,16 @@ export function applyFields(def: FlowDefinition, body: unknown): string[] {
       }
     }
     for (const f of seq.followups) time(`demora:${f.id}`, f.id, LONG_UNITS, (s) => (f.delay_min = s / 60));
+    // Orden cambiado en la página sin recargar (flechas): "pos:<id>" trae la posición de cada paso.
+    const pos = seq.steps.map((st) => Number(field(body, `pos:${st.id}`)));
+    if (
+      seq.steps.length > 1 &&
+      seq.steps.every((st) => has(body, `pos:${st.id}`)) &&
+      pos.every((p) => Number.isInteger(p)) &&
+      new Set(pos).size === pos.length
+    ) {
+      seq.steps = seq.steps.map((st, i) => ({ st, p: pos[i]! })).sort((a, b) => a.p - b.p).map((x) => x.st);
+    }
   }
   return problems;
 }

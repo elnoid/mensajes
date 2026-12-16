@@ -84,7 +84,44 @@ export const LIENZO_JS = String.raw`(function () {
     cerrar();
   });
 
+  // Subir y bajar mensajes sin recargar: se mueven en la página y se anota la posición en "pos:<id>";
+  // el orden se guarda con «Guardar cambios» (o con cualquier otro botón del editor).
+  function posDe(li) { return li && li.querySelector(':scope > input[name^="pos:"]'); }
+  function vecino(li, dir) {
+    var x = dir === 'arriba' ? li.previousElementSibling : li.nextElementSibling;
+    while (x && !posDe(x)) x = dir === 'arriba' ? x.previousElementSibling : x.nextElementSibling;
+    return x;
+  }
+  function marcarBordes(lista) {
+    var pasos = [].filter.call(lista.children, function (li) { return posDe(li); });
+    pasos.forEach(function (li, k) {
+      var arriba = li.querySelector(':scope > .paso-barra [data-mover="arriba"]');
+      var abajo = li.querySelector(':scope > .paso-barra [data-mover="abajo"]');
+      if (arriba) arriba.disabled = k === 0;
+      if (abajo) abajo.disabled = k === pasos.length - 1;
+    });
+  }
+  document.addEventListener('click', function (ev) {
+    var b = ev.target && ev.target.closest ? ev.target.closest('button[data-mover]') : null;
+    if (!b) return;
+    var li = b.closest('li');
+    if (!posDe(li)) return;
+    ev.preventDefault();
+    var dir = b.getAttribute('data-mover');
+    var otro = vecino(li, dir);
+    if (!otro) return;
+    if (dir === 'arriba') li.parentNode.insertBefore(li, otro);
+    else li.parentNode.insertBefore(otro, li);
+    var a = posDe(li), c = posDe(otro), t = a.value;
+    a.value = c.value;
+    c.value = t;
+    marcarBordes(li.parentNode);
+    if (!b.disabled) b.focus();
+    li.scrollIntoView({ block: 'nearest' });
+  });
+
   function iniciar() {
+    document.querySelectorAll('.hilo').forEach(function (ol) { if (ol.querySelector(':scope > li > input[name^="pos:"]')) marcarBordes(ol); });
     var lz = document.querySelector('[data-lienzo]');
     window.addEventListener('hashchange', abrirDesdeAncla);
     abrirDesdeAncla();

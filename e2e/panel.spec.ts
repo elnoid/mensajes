@@ -364,3 +364,23 @@ test('flujos: el interruptor de la lista apaga y enciende con un clic', async ({
   await expect(page.getByRole('status')).toContainText('Flujo encendido');
   await expect(page.getByRole('switch', { name: /^Costura: encendido/ })).toBeVisible();
 });
+
+test('flujos: subir y bajar mensajes no recarga la página y el orden se guarda', async ({ page }) => {
+  await login(page);
+  await page.goto('/c/costura/flujos/costura');
+  await page.locator('.lz-nodo', { hasText: 'Somos Anto y Leo' }).first().locator('.lz-abrir').click();
+  const cajon = page.locator('.lz-cajon.abierto');
+  const ids = () => cajon.locator('.paso-editor').evaluateAll((els) => els.map((e) => e.id));
+  const antes = await ids();
+  await page.evaluate(() => ((globalThis as unknown as { marca: number }).marca = 1));
+  await cajon.locator('.paso-editor').first().hover();
+  await cajon.locator('.paso-editor').first().getByRole('button', { name: 'Bajar el mensaje' }).click();
+  expect(await ids()).toEqual([antes[1], antes[0], ...antes.slice(2)]);
+  expect(await page.evaluate(() => (globalThis as unknown as { marca?: number }).marca)).toBe(1); // no se recargó
+  await expect(cajon.locator('.paso-editor').first().getByRole('button', { name: 'Subir el mensaje' })).toBeDisabled();
+  await cajon.getByRole('button', { name: 'Guardar cambios' }).click();
+  await expect(page.getByRole('status')).toContainText('Flujo guardado');
+  // Al volver, la ventana del bloque se reabre sola, con el orden guardado
+  await expect(page.locator('.lz-cajon.abierto')).toHaveId('cajon-inicio-0');
+  expect(await page.locator('.lz-cajon.abierto .paso-editor').evaluateAll((els) => els.map((e) => e.id))).toEqual([antes[1], antes[0], ...antes.slice(2)]);
+});
