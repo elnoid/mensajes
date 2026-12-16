@@ -247,9 +247,16 @@ export function metaAdsRoutes(app: FastifyInstance, ctx: PanelContext): void {
     let accounts: AdAccountInfo[];
     try {
       token = await login.exchangeCode(code);
-      accounts = await client.adAccounts(token);
     } catch (e) {
       return fail(e instanceof MetaAdsError ? e.message : 'No se pudo conectar con Facebook.');
+    }
+    try {
+      accounts = await client.adAccounts(token);
+    } catch (e) {
+      if (e instanceof MetaAdsError && (e.kind === 'permiso' || e.kind === 'cuenta')) {
+        return fail(`Facebook aprobó la conexión, pero Meta no dejó ver tus cuentas publicitarias. ${e.detail}`.trim());
+      }
+      return fail(e instanceof MetaAdsError ? e.message : 'No se pudo consultar Meta.');
     }
     const only = accounts.length === 1 ? accounts[0]! : null;
     if (only && only.currency === 'CLP' && only.active !== false) {

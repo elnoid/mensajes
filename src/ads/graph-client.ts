@@ -26,13 +26,15 @@ export async function graphGet(fetchFn: typeof fetch, url: string, token?: strin
   const body = (await res.json().catch(() => ({}))) as GraphError;
   if (res.ok && !body.error) return body;
   const code = body.error?.code;
+  const said = body.error?.message?.replace(/\s+/g, ' ').trim().slice(0, 240);
+  const detail = said ? `Meta dice: «${said}»${code !== undefined ? ` (código ${code}${body.error?.error_subcode ? `/${body.error.error_subcode}` : ''})` : ''}.` : '';
   if (code === 190) throw new MetaAdsError('token', 'Meta rechazó el token: venció o fue revocado. Genera uno nuevo y vuelve a conectar.');
   if (code === 10 || code === 200 || (code !== undefined && code >= 200 && code < 300)) {
-    throw new MetaAdsError('permiso', 'El token no tiene permiso para leer esta cuenta publicitaria (necesita «ads_read»).');
+    throw new MetaAdsError('permiso', 'El token no tiene permiso para leer esta cuenta publicitaria (necesita «ads_read»).', detail);
   }
-  if (code === 100 || res.status === 404) throw new MetaAdsError('cuenta', 'Meta no encontró esa cuenta publicitaria. Revisa el número de cuenta.');
+  if (code === 100 || res.status === 404) throw new MetaAdsError('cuenta', 'Meta no encontró esa cuenta publicitaria. Revisa el número de cuenta.', detail);
   if (code === 4 || code === 17 || code === 613) throw new MetaAdsError('red', 'Meta pidió esperar (demasiadas consultas). Intenta en unos minutos.');
-  throw new MetaAdsError('otro', `Meta respondió con un error${body.error?.message ? `: ${body.error.message}` : ''}.`);
+  throw new MetaAdsError('otro', 'Meta respondió con un error.', detail);
 }
 
 /** Cliente real de la Graph API (solo lectura). */

@@ -248,6 +248,15 @@ describe('panel: Meta Ads', () => {
       expect(existsSync(configFile())).toBe(false);
     });
 
+    it('si Meta no deja ver las cuentas, muestra lo que respondió Meta', async () => {
+      const { b } = await setup();
+      const back = await approve(b);
+      env.metaAds.failNext = new MetaAdsError('permiso', 'x', 'Meta dice: «(#200) Requires ads_read permission» (código 200).');
+      const res = await b.get(back);
+      expect(res.statusCode).toBe(400);
+      expect(res.body).toContain('Facebook aprobó la conexión, pero Meta no dejó ver tus cuentas publicitarias. Meta dice: «(#200) Requires ads_read permission» (código 200).');
+    });
+
     it('la vuelta de Facebook solo vale en la sesión que la pidió y para un número propio', async () => {
       const { b } = await setup();
       const back = await approve(b);

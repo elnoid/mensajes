@@ -67,6 +67,13 @@ describe('Conectar con Facebook', () => {
     }
   });
 
+  it('un error de permiso trae lo que dijo Meta, para saber qué falta', async () => {
+    const { fn } = fakeFetch([{ status: 403, body: { error: { code: 200, error_subcode: 1815694, message: '(#200) Requires ads_read permission' } } }]);
+    await expect(new GraphMetaAdsClient(fn).adAccounts('EAAB-token')).rejects.toSatisfy(
+      (e) => e instanceof MetaAdsError && e.kind === 'permiso' && e.detail === 'Meta dice: «(#200) Requires ads_read permission» (código 200/1815694).',
+    );
+  });
+
   it('un error de red no se confunde con un código vencido', async () => {
     const fn = (async () => {
       throw new Error('sin red');

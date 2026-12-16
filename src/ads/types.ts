@@ -48,8 +48,10 @@ export class MetaAdsError extends Error {
   constructor(
     readonly kind: 'token' | 'permiso' | 'cuenta' | 'red' | 'otro',
     message: string,
+    /** Lo que respondió Meta tal cual (mensaje y código), para saber qué falta; nunca trae el token. */
+    readonly detail = '',
   ) {
-    super(message);
+    super(detail ? `${message} ${detail}` : message);
     this.name = 'MetaAdsError';
   }
 }
