@@ -421,4 +421,28 @@ export const migrations: string[] = [
   );
   CREATE UNIQUE INDEX sales_goals_owner ON sales_goals(COALESCE(owner_id, 0));
   `,
+  // 12: gasto de Meta Ads leído de la Graph API, por cuenta del panel, cuenta publicitaria, día y anuncio
+  // (en la moneda de la cuenta publicitaria). ad_spend_days marca los días ya consultados, aunque no
+  // hayan tenido gasto, para no volver a pedirlos.
+  `
+  CREATE TABLE ad_spend (
+    owner_id      INTEGER REFERENCES panel_users(id),
+    ad_account    TEXT NOT NULL,
+    day           TEXT NOT NULL,
+    ad_id         TEXT NOT NULL,
+    ad_name       TEXT,
+    campaign_id   TEXT,
+    campaign_name TEXT,
+    spend         REAL NOT NULL
+  );
+  CREATE UNIQUE INDEX ad_spend_unique ON ad_spend(COALESCE(owner_id, 0), ad_account, day, ad_id);
+
+  CREATE TABLE ad_spend_days (
+    owner_id   INTEGER REFERENCES panel_users(id),
+    ad_account TEXT NOT NULL,
+    day        TEXT NOT NULL,
+    fetched_at TEXT NOT NULL
+  );
+  CREATE UNIQUE INDEX ad_spend_days_unique ON ad_spend_days(COALESCE(owner_id, 0), ad_account, day);
+  `,
 ];

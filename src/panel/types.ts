@@ -1,3 +1,4 @@
+import type { MetaAdsClient } from '../ads/types.js';
 import type { Clock } from '../core/clock.js';
 import type { AiTester } from './ai-test.js';
 import type { Logger } from '../core/logger.js';
@@ -45,6 +46,8 @@ export type PanelOptions = {
   aiAvailable?: boolean;
   /** IA para «Probar la IA» (en el bot, Claude; sin clave, no se puede probar). */
   aiTester?: AiTester;
+  /** Meta Ads (gasto en anuncios para el Resumen). Sin cliente, el panel no ofrece conectarlo. */
+  metaAds?: MetaAdsClient;
   /** Muestra un aviso de "datos de demostración" en todas las páginas. */
   demo?: boolean;
 };

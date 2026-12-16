@@ -1,0 +1,85 @@
+import { type AdAccountInfo, type AdSpendRow, type MetaAdsClient, MetaAdsError } from './types.js';
+
+/** Versión de la Graph API de Meta. Meta retira cada versión unos dos años después de publicarla. */
+export const GRAPH_VERSION = 'v23.0';
+const BASE = `https://graph.facebook.com/${GRAPH_VERSION}`;
+const TIMEOUT_MS = 8000;
+/** Páginas de resultados como máximo (500 filas cada una). */
+const MAX_PAGES = 40;
+
+type GraphError = { error?: { message?: string; code?: number; error_subcode?: number } };
+
+/**
+ * Cliente real de la Graph API. El token va en la cabecera Authorization (nunca en la dirección,
+ * para que no quede en logs) y cada pedido se corta a los 8 segundos.
+ */
+export class GraphMetaAdsClient implements MetaAdsClient {
+  constructor(private readonly fetchFn: typeof fetch = fetch) {}
+
+  private async get(url: string, token: string): Promise<unknown> {
+    let res: Response;
+    try {
+      res = await this.fetchFn(url, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    } catch {
+      throw new MetaAdsError('red', 'No se pudo conectar con Meta. Intenta de nuevo en unos minutos.');
+    }
+    const body = (await res.json().catch(() => ({}))) as GraphError;
+    if (res.ok && !body.error) return body;
+    const code = body.error?.code;
+    if (code === 190) throw new MetaAdsError('token', 'Meta rechazó el token: venció o fue revocado. Genera uno nuevo y vuelve a conectar.');
+    if (code === 10 || code === 200 || (code !== undefined && code >= 200 && code < 300)) {
+      throw new MetaAdsError('permiso', 'El token no tiene permiso para leer esta cuenta publicitaria (necesita «ads_read»).');
+    }
+    if (code === 100 || res.status === 404) throw new MetaAdsError('cuenta', 'Meta no encontró esa cuenta publicitaria. Revisa el número de cuenta.');
+    if (code === 4 || code === 17 || code === 613) throw new MetaAdsError('red', 'Meta pidió esperar (demasiadas consultas). Intenta en unos minutos.');
+    throw new MetaAdsError('otro', `Meta respondió con un error${body.error?.message ? `: ${body.error.message}` : ''}.`);
+  }
+
+  async account(adAccountId: string, token: string): Promise<AdAccountInfo> {
+    const r = (await this.get(`${BASE}/${adAccountId}?fields=name,currency,timezone_name`, token)) as {
+      id?: string;
+      name?: string;
+      currency?: string;
+      timezone_name?: string;
+    };
+    return { id: adAccountId, name: r.name ?? adAccountId, currency: r.currency ?? 'CLP', timezone: r.timezone_name ?? '' };
+  }
+
+  async dailyAdSpend(adAccountId: string, token: string, since: string, until: string): Promise<AdSpendRow[]> {
+    const params = new URLSearchParams({
+      level: 'ad',
+      fields: 'ad_id,ad_name,campaign_id,campaign_name,spend',
+      time_range: JSON.stringify({ since, until }),
+      time_increment: '1',
+      limit: '500',
+    });
+    const out: AdSpendRow[] = [];
+    let url: string | undefined = `${BASE}/${adAccountId}/insights?${params}`;
+    for (let page = 0; url && page < MAX_PAGES; page++) {
+      const r = (await this.get(url, token)) as {
+        data?: { date_start?: string; ad_id?: string; ad_name?: string; campaign_id?: string; campaign_name?: string; spend?: string }[];
+        paging?: { next?: string };
+      };
+      for (const d of r.data ?? []) {
+        if (!d.date_start || !d.ad_id) continue;
+        out.push({
+          day: d.date_start,
+          adId: d.ad_id,
+          adName: d.ad_name ?? null,
+          campaignId: d.campaign_id ?? null,
+          campaignName: d.campaign_name ?? null,
+          spend: Number(d.spend ?? 0) || 0,
+        });
+      }
+      // La página siguiente trae el token en la dirección: se quita (va en la cabecera).
+      url = r.paging?.next ? stripToken(r.paging.next) : undefined;
+    }
+    return out;
+  }
+}
+
+function stripToken(next: string): string {
+  const u = new URL(next);
+  u.searchParams.delete('access_token');
+  return u.toString();
+}

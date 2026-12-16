@@ -1,3 +1,4 @@
+import { GraphMetaAdsClient } from './ads/graph-client.js';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import qrcode from 'qrcode-terminal';
@@ -104,6 +105,7 @@ async function main(): Promise<void> {
           aiAvailable: Boolean(config.anthropicApiKey),
           ...(claudeAi ? { aiTester: claudeAi } : {}),
           dataDir: config.dataDir,
+          metaAds: new GraphMetaAdsClient(),
           host: config.panel.host,
           port: config.panel.port,
         })

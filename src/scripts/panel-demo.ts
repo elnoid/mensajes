@@ -21,7 +21,10 @@ import { flowOwnerOf } from '../db/repos/flows.js';
 import { findContactByPhone } from '../db/repos/contacts.js';
 import { createPanelUser, setConnectionOwner } from '../db/repos/panel-users.js';
 import { addTag } from '../db/repos/tags.js';
-import { loadConnectionSetup, parseFlowFile } from '../flows/loader.js';
+import { accountDir, loadConnectionSetup, parseFlowFile } from '../flows/loader.js';
+import { saveMetaConfig } from '../ads/config.js';
+import { FakeMetaAdsClient } from '../ads/fake-client.js';
+import { dayKey } from '../panel/html.js';
 import { setSalesGoal } from '../db/repos/sales-goals.js';
 import { mediaFiles } from '../flows/schema.js';
 import { hashPassword } from '../panel/passwords.js';
@@ -366,6 +369,28 @@ savePanelAiContext(
 setAiStage(db, demo.id, 'costura', 'completed', false);
 // Meta del día de la cuenta demo (el Resumen muestra cuánto lleva hoy).
 setSalesGoal(db, demo.id, { kind: 'monto', value: 10000 }, demo.id, clock.now());
+
+// Meta Ads simulado: la cuenta demo tiene conectada una cuenta publicitaria con dos anuncios y gasto
+// inventado de los últimos 40 días (la cuenta de Vale no lo tiene conectado).
+const metaAds = new FakeMetaAdsClient();
+metaAds.info = { id: 'act_100200300', name: 'Costura (demo)', currency: 'CLP', timezone: 'America/Santiago' };
+metaAds.validToken = 'token-demo-no-real';
+for (let i = 0; i < 40; i++) {
+  const day = dayKey(new Date(realNow.getTime() - i * 24 * H), 'America/Santiago');
+  metaAds.rows.push(
+    { day, adId: '9001', adName: 'Video tutorial', campaignId: '7001', campaignName: 'Costura invierno', spend: 300 + ((i * 37) % 250) },
+    { day, adId: '9002', adName: 'Carrusel testimonios', campaignId: '7001', campaignName: 'Costura invierno', spend: 150 + ((i * 53) % 200) },
+  );
+}
+saveMetaConfig(accountDir(dataDir, demo.id), {
+  cuenta: 'act_100200300',
+  token: metaAds.validToken,
+  nombre: metaAds.info.name,
+  moneda: 'CLP',
+  zona: 'America/Santiago',
+  pesosPorUnidad: 1,
+  conectadaEl: realNow.toISOString(),
+});
 for (let i = 0; i < 36; i++) {
   insertAiCall(db, {
     connectionId: i % 6 === 0 ? 'respaldo' : CONN,
@@ -413,6 +438,7 @@ const app = await startPanel({
   },
   dataDir,
   aiAvailable: true,
+  metaAds,
   aiTester: { intents: new KeywordIntentClassifier(), when: new SimpleWhenParser(), replies: new DemoReplyWriter() },
   demo: true,
   host: config.panel.host,

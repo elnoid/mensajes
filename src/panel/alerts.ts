@@ -6,7 +6,7 @@ import type { ConnectionRow } from '../db/repos/connections.js';
  * Avisos de arriba del Resumen de ventas, calculados sobre todos los números de la cuenta en este
  * momento (no dependen del período que se esté mirando).
  */
-export type SalesAlert = { kind: 'numero_desconectado' | 'flujo_sin_ventas'; text: string; href: string; action: string };
+export type SalesAlert = { kind: 'numero_desconectado' | 'flujo_sin_ventas' | 'meta_ads'; text: string; href: string; action: string };
 
 /** Ventana en la que se busca un flujo que dejó de vender. */
 export const STALL_HOURS = 6;

@@ -1,3 +1,4 @@
+import { FakeMetaAdsClient } from '../../src/ads/fake-client.js';
 import type { FastifyInstance } from 'fastify';
 import { createConnection } from '../../src/db/repos/connections.js';
 import type { DB } from '../../src/db/database.js';
@@ -151,6 +152,7 @@ export async function panelWithBot(ids: string[] = ['ventas', 'otra'], opts: { d
   };
   // IA de «Probar la IA» (simulada, aparte de la del bot para programarla en cada test).
   const tester = { intents: new FakeIntentClassifier(), when: new FakeWhenParser(), replies: new FakeReplyWriter() };
+  const metaAds = new FakeMetaAdsClient();
   const app = await buildPanel({
     db: bot.db,
     log: silentLog,
@@ -159,6 +161,7 @@ export async function panelWithBot(ids: string[] = ['ventas', 'otra'], opts: { d
     dataDir,
     aiTester: tester,
     demo: opts.demo ?? false,
+    metaAds,
     ...(opts.aiAvailable !== undefined ? { aiAvailable: opts.aiAvailable } : {}),
   });
   return {
@@ -167,6 +170,7 @@ export async function panelWithBot(ids: string[] = ['ventas', 'otra'], opts: { d
     live,
     dataDir,
     tester,
+    metaAds,
     async close() {
       await app.close();
       await bot.manager.stopAll();

@@ -29,6 +29,8 @@ export const NOTICES: Record<string, { kind: 'ok' | 'error' | 'info'; text: stri
     kind: 'error',
     text: 'Escribe la meta como un número mayor que cero: pesos o ventas sin decimales, ROAS con hasta dos decimales (por ejemplo, 2,5).',
   },
+  meta_ads_conectada: { kind: 'ok', text: 'Meta Ads conectado: el Resumen ya muestra la inversión, lo que te quedó y el ROAS.' },
+  meta_ads_desconectada: { kind: 'ok', text: 'Meta Ads desconectado. El token se borró del servidor.' },
   numero_creado: { kind: 'ok', text: 'Número agregado. Escanea el código QR con el teléfono para vincularlo.' },
   conectando: { kind: 'ok', text: 'Encendiendo el número…' },
   desvinculado: { kind: 'ok', text: 'WhatsApp desvinculado. Pulsa «Conectar» cuando quieras vincular un teléfono.' },

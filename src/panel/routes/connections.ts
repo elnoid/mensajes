@@ -1,5 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import QRCode from 'qrcode';
+import { readMetaConfig } from '../../ads/config.js';
+import { adSpendForDays, type SpendResult } from '../../ads/spend.js';
 import { localDayAt, localParts } from '../../core/time.js';
 import { listFlowsWithOwnAiContext } from '../../db/repos/ai-contexts.js';
 import { type ConnectionRow, getConnection } from '../../db/repos/connections.js';
@@ -7,10 +9,11 @@ import { logPanelAction } from '../../db/repos/panel-auth.js';
 import { countOwnedConnections, isAdmin, listPanelUsers, userConnectionIds } from '../../db/repos/panel-users.js';
 import { GOAL_KINDS, type GoalKind, getSalesGoal, isGoalKind, parseGoalValue, type SalesGoal, setSalesGoal } from '../../db/repos/sales-goals.js';
 import { salesAlerts } from '../alerts.js';
+import { accountDir } from '../../flows/loader.js';
 import { avatar } from '../cards.js';
 import { columnChart } from '../charts.js';
 import { field, type PanelContext } from '../context.js';
-import { fmtDay, fmtShort, type Html, html, raw } from '../html.js';
+import { dayKey, fmtDay, fmtShort, type Html, html, raw } from '../html.js';
 import { icon } from '../icons.js';
 import { connectionMark, csrfField, statusBadge } from '../layout.js';
 import { usageText } from './accounts.js';
@@ -82,7 +85,12 @@ export function goalText(g: SalesGoal): string {
 const goalInput = (g: SalesGoal | null) => (g ? g.value.toLocaleString('es-CL', { maximumFractionDigits: 2 }) : '');
 
 /** Tarjeta «Meta del día»: avance de hoy en todos los números de la cuenta, y el formulario para cambiarla. */
-function goalCard(req: FastifyRequest, conn: string, goal: SalesGoal | null, today: SalesPoint, numbers: number): Html {
+/** ROAS de hoy para la meta: null si no hay Meta Ads conectado; `spend` 0 si todavía no hay gasto. */
+type RoasToday = { roas: number; spend: number } | null;
+
+const fmtRoas = (n: number) => n.toLocaleString('es-CL', { maximumFractionDigits: 2 });
+
+function goalCard(req: FastifyRequest, conn: string, goal: SalesGoal | null, today: SalesPoint, numbers: number, roasToday: RoasToday): Html {
   const csrf = csrfField(req.session?.csrf_token);
   const form = html`<form method="post" action="/c/${conn}/meta" class="meta-form">${csrf}
       <label>Tipo de meta <select name="tipo">
@@ -102,8 +110,20 @@ function goalCard(req: FastifyRequest, conn: string, goal: SalesGoal | null, tod
     </section>`;
   }
   let progress: Html;
-  if (goal.kind === 'roas') {
-    progress = html`<p class="sutil">El ROAS se mide con lo que gastas en Meta Ads: aparece cuando el panel esté conectado a tu cuenta publicitaria.</p>`;
+  if (goal.kind === 'roas' && !roasToday) {
+    progress = html`<p class="sutil">El ROAS se mide con lo que gastas en Meta Ads:
+      <a href="/c/${conn}/meta-ads">conecta tu cuenta publicitaria</a> para ver cómo vas.</p>`;
+  } else if (goal.kind === 'roas' && roasToday!.spend === 0) {
+    progress = html`<p class="sutil">Hoy todavía no hay gasto en Meta Ads: el ROAS se calcula apenas haya.</p>`;
+  } else if (goal.kind === 'roas') {
+    const roas = roasToday!.roas;
+    const pct = Math.min(100, Math.round((roas / goal.value) * 100));
+    progress = html`<div class="meta-avance">
+        <span class="pista" role="progressbar" aria-label="Avance de la meta" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}">
+          <span class="relleno ancho-${pct}${roas >= goal.value ? ' cumplida' : ''}"></span></span>
+        <p><strong>Hoy vas en ROAS ${fmtRoas(roas)}</strong> (${pct} %) ·
+          ${roas >= goal.value ? html`<span class="meta-cumplida">${icon('check')}Meta cumplida</span>` : `te falta llegar a ${fmtRoas(goal.value)}`}</p>
+      </div>`;
   } else {
     const done = goal.kind === 'monto' ? today.amount : today.paid;
     const pct = Math.min(100, Math.round((done / goal.value) * 100));
@@ -211,7 +231,7 @@ export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void 
     });
   });
 
-  app.get('/c/:conn', (req, reply) => {
+  app.get('/c/:conn', async (req, reply) => {
     const conn = requireConnection(ctx, req, reply);
     if (!conn) return reply;
     const now = ctx.now();
@@ -230,7 +250,28 @@ export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void 
     const todayTotals = salesByBucket(db, accountIds, today.from, today.to, 1, () => 0).totals;
     const alerts = salesAlerts(db, scope.numbers, (id) => ctx.connectionStatus(id), now, conn);
 
-    const money = (n: number) => `$${Math.round(n).toLocaleString('es-CL')}`;
+    // Meta Ads: el gasto es de toda la cuenta publicitaria, así que se compara con las ventas de todos los números.
+    const metaCfg = ctx.opts.metaAds ? readMetaConfig(accountDir(ctx.opts.dataDir ?? 'data', c.owner_id)) : null;
+    const periodDays = p.byHour ? [dayKey(p.from, tz)] : p.buckets.map((d) => dayKey(d, tz));
+    const todayKey = dayKey(today.from, tz);
+    let spend: SpendResult | null = null;
+    if (metaCfg && ctx.opts.metaAds) {
+      const all = [...new Set([...periodDays, todayKey])];
+      const yesterday = dayKey(parsePeriod({ periodo: 'ayer' }, now, tz).from, tz);
+      spend = await adSpendForDays(db, ctx.opts.metaAds, metaCfg, c.owner_id, all, yesterday, now);
+    }
+    const periodSpend = spend ? periodDays.reduce((a, d) => a + (spend!.byDay.get(d) ?? 0), 0) : 0;
+    const accountSales =
+      scope.all || accountIds.length === 1 ? totals.amount : salesByBucket(db, accountIds, p.from, p.to, 1, () => 0).totals.amount;
+    const todaySpend = spend?.byDay.get(todayKey) ?? 0;
+    const roasToday: RoasToday = spend ? { spend: todaySpend, roas: todaySpend > 0 ? todayTotals.amount / todaySpend : 0 } : null;
+    const roas = spend && periodSpend > 0 ? accountSales / periodSpend : null;
+    const allNumbers = accountIds.length > 1 && !scope.all ? ` de tus ${accountIds.length} números` : '';
+    if (spend?.error && (spend.error.kind === 'token' || spend.error.kind === 'permiso')) {
+      alerts.unshift({ kind: 'meta_ads', text: spend.error.message, href: `/c/${conn}/meta-ads`, action: 'Revisar la conexión' });
+    }
+
+    const money = (n: number) => `${n < 0 ? '−' : ''}$${Math.abs(Math.round(n)).toLocaleString('es-CL')}`;
     const count = (n: number) => n.toLocaleString('es-CL');
     const percent = (a: number, b: number) =>
       b > 0 ? `${((a / b) * 100).toLocaleString('es-CL', { maximumFractionDigits: 1 })} %` : '—';
@@ -258,8 +299,18 @@ export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void 
       { key: '7', label: '7 días', query: 'periodo=7' },
       { key: '30', label: '30 días', query: 'periodo=30' },
     ];
-    const kpi = (label: string, value: string, note: string) =>
-      html`<div class="kpi"><span>${label}</span><strong>${value}</strong><small>${note}</small></div>`;
+    const kpi = (label: string, value: string, note: string | Html, cls = '') =>
+      html`<div class="kpi${cls}"><span>${label}</span><strong>${value}</strong><small>${note}</small></div>`;
+    const spendNote = !ctx.opts.metaAds
+      ? 'Meta Ads no disponible'
+      : !spend
+        ? html`<a href="/c/${conn}/meta-ads">Conectar Meta Ads</a>`
+        : spend.error
+          ? html`<span class="texto-alerta">No se pudo leer Meta: se muestra lo guardado.</span> <a href="/c/${conn}/meta-ads">Ajustes</a>`
+          : spend.missing > 0
+            ? html`Faltan ${spend.missing} ${spend.missing === 1 ? 'día' : 'días'} por leer · <a href="/c/${conn}/meta-ads">Ajustes</a>`
+            : html`en Meta Ads · <a href="/c/${conn}/meta-ads">Ajustes</a>`;
+    const kept = accountSales - periodSpend;
 
     return ctx.render(req, reply, {
       title: c.name,
@@ -295,10 +346,22 @@ export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void 
               <strong class="monto">${money(totals.amount)}</strong>
               <span class="sutil">${count(totals.paid)} de ${count(totals.arrived)} ${totals.arrived === 1 ? 'clienta' : 'clientas'} · ${percent(totals.paid, totals.arrived)} conv.</span>
             </div>
-            <div class="conversion"><span>Conversión</span><strong>${percent(totals.paid, totals.arrived)}</strong></div>
+            <div class="indicadores">
+              <div class="conversion"><span>Conversión</span><strong>${percent(totals.paid, totals.arrived)}</strong></div>
+              ${spend
+                ? html`<div class="conversion roas${roas !== null && roas < 1 ? ' roas-bajo' : ''}"><span>ROAS</span><strong>${roas === null ? '—' : `${fmtRoas(roas)}x`}</strong></div>`
+                : ''}
+            </div>
           </section>
-          ${goalCard(req, conn, goal, todayTotals, accountIds.length)}
-          <div class="kpis kpis-4">
+          ${goalCard(req, conn, goal, todayTotals, accountIds.length, roasToday)}
+          <div class="kpis">
+            ${kpi('Invertiste (Meta)', spend ? money(periodSpend) : '—', spendNote)}
+            ${kpi(
+              'Te quedó',
+              spend ? money(kept) : '—',
+              spend ? `ventas${allNumbers} − inversión` : 'conecta Meta Ads',
+              spend && kept < 0 ? ' kpi-negativo' : '',
+            )}
             ${kpi('Compraron', count(totals.paid), `${percent(totals.paid, totals.arrived)} de las que llegaron`)}
             ${kpi('Llegaron', count(totals.arrived), 'entraron a un flujo')}
             ${kpi('Ticket promedio', totals.paid ? money(totals.amount / totals.paid) : '—', 'por compra')}

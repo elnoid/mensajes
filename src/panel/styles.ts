@@ -380,6 +380,20 @@ details[open] { padding-top: .4rem; }
 .meta-form label { display: flex; flex-direction: column; gap: .2rem; font-size: .82rem; color: var(--sutil); font-weight: 600; }
 .meta-form input { width: 10rem; }
 .meta-quitar { margin-top: .6rem; font-size: .85rem; }
+.indicadores { display: flex; gap: .6rem; flex-wrap: wrap; }
+.roas { background: var(--ok-suave); }
+.roas strong { color: var(--ok); }
+.roas-bajo { background: var(--alerta-suave); }
+.roas-bajo strong { color: var(--alerta); }
+.kpi-negativo strong { color: var(--alerta); }
+.texto-alerta { color: var(--alerta); }
+.meta-ads { max-width: 760px; }
+.meta-ads .tarjeta { margin: 0; }
+.meta-ads h2 { margin-top: 0; }
+.pasos-meta { padding-left: 1.2rem; display: flex; flex-direction: column; gap: .4rem; }
+.meta-ads-form small { font-weight: 400; }
+.meta-ads-cambiar { margin: .8rem 0; }
+.meta-ads-cambiar summary { font-weight: 600; color: var(--acento); }
 .numero-pagina { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr) minmax(260px, 340px); align-items: start; }
 .numero-pagina .tarjeta { margin: 0; }
 .estado-conexion h2 { display: flex; align-items: center; gap: .3rem; flex-wrap: wrap; }
