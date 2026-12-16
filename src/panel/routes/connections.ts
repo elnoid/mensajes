@@ -108,7 +108,7 @@ function goalCard(req: FastifyRequest, conn: string, goal: SalesGoal | null, tod
       <h2>Meta del día</h2>
       <p class="sutil">Ponte una meta para hoy: un monto en pesos, una cantidad de ventas o un ROAS mínimo. Se mide${where} y
         vuelve a cero cada día.</p>
-      ${form}
+      <details class="meta-editar"><summary>Poner una meta</summary>${form}</details>
     </section>`;
   }
   let progress: Html;
@@ -348,7 +348,8 @@ export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void 
     return ctx.render(req, reply, {
       title: c.name,
       current: { id: conn, section: 'resumen' },
-      body: html`<div class="encabezado"><h1>Resumen de ventas</h1>
+      body: html`<div class="tablero-ventas">
+        <div class="encabezado tv-cabeza"><h1>Resumen de ventas</h1>
           <nav class="segmentos" aria-label="Período">
             ${periods.map((x) => {
               const on = p.key === x.key;
@@ -364,42 +365,35 @@ export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void 
               <label>Hasta <input type="date" name="hasta" value="${p.hasta}" required></label>
               <button>Ver</button>
             </form>
-          </details></div>
-        ${scopeSelector(ctx, req, scope, '', p.query)}
+          </details>
+          ${scopeSelector(ctx, req, scope, '', p.query)}</div>
         ${p.error ? html`<p class="aviso aviso-error" role="alert">${icon('alerta')}${p.error} Se muestra hoy.</p>` : ''}
         ${alerts.length === 0
           ? ''
           : html`<ul class="avisos-ventas" aria-label="Avisos">${alerts.map(
               (a) => html`<li class="aviso aviso-error">${icon('alerta')}<span>${a.text}</span><a href="${a.href}">${a.action}</a></li>`,
             )}</ul>`}
-        <div class="ventas">
-          <section class="tarjeta ventas-principal" aria-label="Ventas del período">
-            <div>
-              <span class="sobretitulo">Te compraron · ${p.label}</span>
-              <strong class="monto">${money(totals.amount)}</strong>
-              <span class="sutil">${count(totals.paid)} de ${count(totals.arrived)} ${totals.arrived === 1 ? 'clienta' : 'clientas'} · ${percent(totals.paid, totals.arrived)} conv.</span>
-            </div>
-            <div class="indicadores">
-              <div class="conversion"><span>Conversión</span><strong>${percent(totals.paid, totals.arrived)}</strong></div>
-              ${spend
-                ? html`<div class="conversion roas${roas !== null && roas < 1 ? ' roas-bajo' : ''}"><span>ROAS</span><strong>${roas === null ? '—' : `${fmtRoas(roas)}x`}</strong></div>`
-                : ''}
-            </div>
-          </section>
-          ${goalCard(req, conn, goal, todayTotals, accountIds.length, roasToday)}
-          <div class="kpis">
-            ${kpi('Invertiste (Meta)', spend ? money(periodSpend) : '—', spendNote)}
-            ${kpi(
-              'Te quedó',
-              spend ? money(kept) : '—',
-              spend ? `ventas${allNumbers} − inversión` : 'conecta Meta Ads',
-              spend && kept < 0 ? ' kpi-negativo' : '',
-            )}
-            ${kpi('Compraron', count(totals.paid), `${percent(totals.paid, totals.arrived)} de las que llegaron`)}
-            ${kpi('Llegaron', count(totals.arrived), 'entraron a un flujo')}
-            ${kpi('Ticket promedio', totals.paid ? money(totals.amount / totals.paid) : '—', 'por compra')}
-            ${kpi('Por clienta que llegó', totals.arrived ? money(totals.amount / totals.arrived) : '—', 'monto dividido por llegadas')}
-          </div>
+        <div class="kpis-fila" aria-label="Ventas del período">
+          <div class="kpi kpi-principal"><span class="sobretitulo">Te compraron · ${p.label}</span>
+            <strong class="monto">${money(totals.amount)}</strong>
+            <small>${count(totals.paid)} de ${count(totals.arrived)} ${totals.arrived === 1 ? 'clienta' : 'clientas'} · ${percent(totals.paid, totals.arrived)} conv.</small></div>
+          ${kpi('Conversión', percent(totals.paid, totals.arrived), 'compraron de las que llegaron', ' kpi-conversion')}
+          ${spend
+            ? kpi('ROAS', roas === null ? '—' : `${fmtRoas(roas)}x`, 'ventas ÷ inversión', ` roas${roas !== null && roas < 1 ? ' roas-bajo' : ''}`)
+            : ''}
+          ${kpi('Invertiste (Meta)', spend ? money(periodSpend) : '—', spendNote)}
+          ${kpi(
+            'Te quedó',
+            spend ? money(kept) : '—',
+            spend ? `ventas${allNumbers} − inversión` : 'conecta Meta Ads',
+            spend && kept < 0 ? ' kpi-negativo' : '',
+          )}
+          ${kpi('Compraron', count(totals.paid), 'compras válidas')}
+          ${kpi('Llegaron', count(totals.arrived), 'entraron a un flujo')}
+          ${kpi('Ticket promedio', totals.paid ? money(totals.amount / totals.paid) : '—', 'por compra')}
+          ${kpi('Por clienta', totals.arrived ? money(totals.amount / totals.arrived) : '—', 'monto ÷ llegadas')}
+        </div>
+        <div class="tv-cuerpo">
           <section class="tarjeta grafico-tarjeta">
             ${columnChart({
               id: 'ritmo',
@@ -420,11 +414,13 @@ export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void 
             })}
             <p class="sutil nota-grafico">Las compras se cuentan el día y la hora en que llegó el comprobante válido.</p>
           </section>
+          <aside class="tv-lado" aria-label="Detalle">
+          ${goalCard(req, conn, goal, todayTotals, accountIds.length, roasToday)}
           ${showAds
-            ? html`<section id="anuncios" class="tarjeta tabla-flujos">
+            ? html`<section id="anuncios" class="tarjeta tabla-flujos tabla-chica">
                 <h2>Ventas por anuncio</h2>
-                <p class="sutil nota-tabla">Una venta es del último anuncio desde el que escribió la clienta en los 28 días antes de pagar.
-                  Incluye${allNumbers ? allNumbers.replace(' de', '') : ' todos tus números'}; las clientas que escribieron antes de que el panel
+                <p class="sutil nota-tabla">Último anuncio desde el que escribió la clienta, en los 28 días antes de pagar.
+                  Incluye${allNumbers ? allNumbers.replace(' de', '') : ' todos tus números'}; las que escribieron antes de que el panel
                   guardara el anuncio quedan «sin anuncio».</p>
                 <div class="tabla-scroll"><table>
                   <thead><tr><th>Anuncio</th>${spend ? html`<th class="num">Gasto</th>` : ''}<th class="num">Llegaron</th>
@@ -444,12 +440,12 @@ export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void 
                 </table></div>
               </section>`
             : ''}
-          <section class="tarjeta tabla-flujos">
+          <section class="tarjeta tabla-flujos tabla-chica">
             <h2>Ventas por flujo</h2>
             ${flows.length === 0
               ? html`<p class="vacio">Ningún flujo tuvo llegadas ni compras en este período.</p>`
               : html`<div class="tabla-scroll"><table>
-                  <thead><tr><th>Flujo</th><th class="num">Llegaron</th><th class="num">Compraron</th><th class="num">Conversión</th>
+                  <thead><tr><th>Flujo</th><th class="num">Llegaron</th><th class="num">Compraron</th><th class="num">Conv.</th>
                     <th class="num">Monto</th><th>IA</th></tr></thead>
                   <tbody>${flows.map(
                     (f) => html`<tr>
@@ -467,7 +463,9 @@ export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void 
                   )}</tbody>
                 </table></div>`}
           </section>
-        </div>`,
+          </aside>
+        </div>
+      </div>`,
     });
   });
 

@@ -83,7 +83,7 @@ describe('panel: Meta Ads', () => {
     env.clock.advance(20 * 60_000);
     env.metaAds.rows[0]!.spend = 45000;
     const loss = await b.get('/c/ventas');
-    expect(loss.body).toContain('conversion roas roas-bajo');
+    expect(loss.body).toContain('kpi roas roas-bajo');
     expect(loss.body).toMatch(/kpi kpi-negativo"><span>Te quedó<\/span><strong>−\$15\.000<\/strong>/);
 
     // Un token vencido avisa arriba y se sigue viendo lo guardado
