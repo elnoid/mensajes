@@ -210,21 +210,31 @@ function freeFlowName(db: DB, owner: FlowOwner, name: string, connectionId: stri
  * (carryFlowAi). Devuelve los nombres con que quedaron en la cuenta nueva.
  */
 export function moveFlowsWithNumber(db: DB, connectionId: string, from: FlowOwner, to: FlowOwner): string[] {
+  return moveFlowsWithNumberDetail(db, connectionId, from, to).map((m) => m.to);
+}
+
+/** Como moveFlowsWithNumber, pero dice con qué nombre llegó cada flujo y si se juntó con uno igual de la cuenta nueva. */
+export function moveFlowsWithNumberDetail(
+  db: DB,
+  connectionId: string,
+  from: FlowOwner,
+  to: FlowOwner,
+): { from: string; to: string; merged: boolean }[] {
   if (from === to) return [];
-  return db.transaction((): string[] => {
+  return db.transaction((): { from: string; to: string; merged: boolean }[] => {
     const names = (
       db.prepare('SELECT flow_name FROM flow_targets WHERE owner_id IS ? AND connection_id = ? ORDER BY flow_name').all(from, connectionId) as {
         flow_name: string;
       }[]
     ).map((r) => r.flow_name);
-    const moved: string[] = [];
+    const moved: { from: string; to: string; merged: boolean }[] = [];
     for (const name of names) {
       // La cuenta nueva ya tiene ese mismo flujo (igual contenido): solo se marca también ese número.
       const same = getActiveFlow(db, to, name);
       if (same && same.hash === getActiveFlow(db, from, name)?.hash) {
         db.prepare('DELETE FROM flow_targets WHERE owner_id IS ? AND flow_name = ? AND connection_id = ?').run(from, name, connectionId);
         addFlowTarget(db, to, name, connectionId);
-        moved.push(name);
+        moved.push({ from: name, to: name, merged: true });
         continue;
       }
       const newName = freeFlowName(db, to, name, connectionId);
@@ -246,7 +256,7 @@ export function moveFlowsWithNumber(db: DB, connectionId: string, from: FlowOwne
         db.prepare('DELETE FROM flow_targets WHERE owner_id IS ? AND flow_name = ? AND connection_id = ?').run(from, name, connectionId);
       }
       addFlowTarget(db, to, newName, connectionId);
-      moved.push(newName);
+      moved.push({ from: name, to: newName, merged: false });
     }
     return moved;
   })();

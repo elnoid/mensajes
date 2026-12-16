@@ -8,6 +8,7 @@ import { getActiveFlow, listFlowVersions, syncFlowFromFile } from '../../src/db/
 import { listPanelAudit } from '../../src/db/repos/panel-auth.js';
 import type { FlowDefinition } from '../../src/flows/schema.js';
 import { CLIENTA, CLIENTA2 } from '../helpers.js';
+import { accountDir, readFlowBank } from '../../src/flows/loader.js';
 import { costuraFlow } from '../fixtures.js';
 import { addUser, Browser, panelWithBot } from './helpers.js';
 
@@ -252,6 +253,40 @@ describe('panel: armar flujos', () => {
     const leo = new Browser(env.app);
     await leo.login('leo');
     expect((await leo.get('/c/ventas/media/entrega.jpg')).statusCode).toBe(404);
+  });
+
+  it('datos de la cuenta del flujo: van antes de «cuando paga», se guardan fuera del flujo y sin perder el borrador', async () => {
+    const { b, def } = await setup();
+    const page = (await b.get('/c/ventas/flujos/costura')).body;
+    const card = page.indexOf('id="cuenta-pago"');
+    expect(card).toBeGreaterThan(page.indexOf('id="secuencia-inicio"'));
+    expect(card).toBeLessThan(page.indexOf('id="secuencia-si_paga"'));
+    expect(page).toContain('Vacío: se usan los datos generales de la cuenta (banco.txt).');
+
+    const cuenta = 'Banco de Chile · Cuenta Vista\r\nN° 99887766\r\nRUT 11.111.111-1';
+    const nuevo = `${def.texts.bienvenida} (borrador)`;
+    const res = await submitEditor(b, { cuenta_pago: cuenta, 'texto:bienvenida': nuevo }, 'cuenta_pago', page);
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toContain('Listo: los comprobantes de este flujo se revisan con estos datos desde ahora.');
+    expect(res.body).toContain('Guardados: los comprobantes de este flujo se revisan con estos datos.');
+    expect(res.body).toContain('(borrador)');
+    expect(readFlowBank(accountDir(env.dataDir, null), 'costura')).toBe('Banco de Chile · Cuenta Vista\nN° 99887766\nRUT 11.111.111-1');
+    expect(listFlowVersions(env.db, null, 'costura')).toHaveLength(1);
+    expect(listPanelAudit(env.db, 'ventas').at(-1)).toMatchObject({ action: 'cuenta_pago_flujo' });
+    expect(JSON.stringify(getActiveFlow(env.db, null, 'costura'))).not.toContain('99887766');
+
+    // Otro botón del editor con los mismos datos no vuelve a guardar; vaciarlos vuelve a los de la cuenta.
+    const audits = listPanelAudit(env.db, 'ventas').length;
+    await submitEditor(b, {}, 'actualizar', res.body);
+    expect(listPanelAudit(env.db, 'ventas')).toHaveLength(audits);
+    await submitEditor(b, { cuenta_pago: '' }, 'cuenta_pago');
+    expect(readFlowBank(accountDir(env.dataDir, null), 'costura')).toBe('');
+
+    await addUser(env.db, 'leo', { conns: ['otra'] });
+    const leo = new Browser(env.app);
+    await leo.login('leo');
+    expect((await leo.post('/c/ventas/flujos/costura/revisar', { cuenta_pago: 'x', accion: 'cuenta_pago', base: '1' })).statusCode).toBe(404);
+    expect(readFlowBank(accountDir(env.dataDir, null), 'costura')).toBe('');
   });
 
   it('el «+» entre mensajes agrega el bloque justo ahí', async () => {

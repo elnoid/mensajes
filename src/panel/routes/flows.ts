@@ -24,7 +24,12 @@ import {
   accountDir,
   accountMediaDir,
   checkFlowResources,
+  flowVariables,
   parseFlowDefinition,
+  PLACEHOLDER,
+  readFlowBank,
+  readVariable,
+  saveFlowBank,
 } from '../../flows/loader.js';
 import { type FlowDefinition, isWaitStep, type Step } from '../../flows/schema.js';
 import { field, fields, type PanelContext, query } from '../context.js';
@@ -157,7 +162,7 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
     if (setup) {
       problems.push(
         ...checkFlowResources(flow.definition, {
-          variables: setup.variables,
+          variables: flowVariables(accountDir(dataDir, owner), setup.variables, name),
           mediaDir: accountMediaDir(dataDir, owner),
           configDir: accountDir(dataDir, owner),
         }),
@@ -279,6 +284,8 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
     draft?: FlowDefinition;
     problems?: string[];
     jsonText?: string;
+    /** Se acaban de guardar los datos de la cuenta del flujo. */
+    bankSaved?: boolean;
   };
 
   const guidedForm = (o: EditorOpts, csrf: string, draft: FlowDefinition, media: MediaFiles): Html => {
@@ -403,6 +410,24 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
     const intentTexts = Object.entries(draft.intents).flatMap(([intent, a]) =>
       a ? (['reply', 'reminder', 'confirm'] as const).filter((k) => a[k]).map((k) => ({ key: a[k]!, label: INTENT_TEXT[intent]?.[k] ?? intent })) : [],
     );
+    const accountPath = accountDir(dataDir, o.owner);
+    const flowBank = readFlowBank(accountPath, o.name);
+    const generalBank = readVariable(accountPath, 'banco');
+    const bankCard: Html = html`<section class="tarjeta cuenta-pago" id="cuenta-pago">
+        <h2>Datos de tu cuenta para revisar comprobantes</h2>
+        <p class="sutil">Cuando una clienta de este flujo manda un comprobante, el bot revisa que la transferencia sea a esta
+          cuenta (por el RUT, o por el titular y el banco). Si un mensaje dice <code>{{banco}}</code>, se escriben estos datos.
+          Se guardan aparte, fuera del flujo, y solo los ve quien tiene acceso a la cuenta.</p>
+        <label>Datos de la cuenta <small>Banco y tipo de cuenta, número, titular, RUT y correo, uno por línea.</small>
+          <textarea name="cuenta_pago" rows="6" spellcheck="false"
+            placeholder="Banco Estado · Cuenta RUT&#10;N° 12345678&#10;Titular: Ana Pérez&#10;RUT 12.345.678-5&#10;ana@correo.cl">${flowBank}</textarea></label>
+        <p class="sutil">${flowBank
+          ? 'Guardados: los comprobantes de este flujo se revisan con estos datos.'
+          : generalBank && !generalBank.includes(PLACEHOLDER)
+            ? 'Vacío: se usan los datos generales de la cuenta (banco.txt).'
+            : 'Vacío: sin datos para comparar, los comprobantes quedan para que los revises tú.'}</p>
+        <button name="accion" value="cuenta_pago" formaction="${action}#cuenta-pago">Guardar datos de la cuenta</button>
+      </section>`;
     const endText = { completed: 'Al terminar, el flujo se cierra.', waiting_payment: 'Al terminar, queda esperando su comprobante.', paid: 'Al terminar, queda como pagada.' };
 
     return html`<form method="post" action="${action}" class="editor-flujo" enctype="multipart/form-data">
@@ -424,7 +449,7 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
       ${orderedSequences(draft).map((seq) => {
         const s = draft.sequences[seq]!;
         const paid = draft.receipt?.valid.sequence === seq;
-        return html`<section class="tarjeta secuencia-editor" id="secuencia-${seq}">
+        return html`${paid ? bankCard : ''}<section class="tarjeta secuencia-editor" id="secuencia-${seq}">
           <div class="secuencia-cabeza">
             <div><h2>${sequenceTitle(draft, seq)}</h2>
               <p class="sutil">${seq === draft.start
@@ -449,6 +474,7 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
         </section>
         ${seq === draft.start || s.followups.length ? followupCard(seq, s.followups) : ''}`;
       })}
+      ${draft.receipt && draft.sequences[draft.receipt.valid.sequence] ? '' : bankCard}
       ${draft.receipt
         ? ''
         : html`<button class="agregar-secuencia" name="accion" value="cuando_paga" formaction="${action}#secuencia-si_paga">
@@ -487,6 +513,7 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
         </form>`
       : guidedForm(o, csrf, draft, media);
     return ctx.render(req, reply, {
+      ...(o.bankSaved ? { notice: { kind: 'ok' as const, text: 'Listo: los comprobantes de este flujo se revisan con estos datos desde ahora.' } } : {}),
       title: flowTitle(o.name, saved),
       current: { id: o.conn, section: 'flujos' },
       body: html`<p class="volver"><a href="/c/${o.conn}/flujos">${icon('volver')} Flujos</a></p>
@@ -565,6 +592,28 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
     });
   });
 
+  /**
+   * Guarda los datos de la cuenta del flujo si vienen en el formulario y cambiaron (en
+   * data/cuentas/<cuenta>/flujos/<flujo>/banco.txt, fuera de git). Devuelve si se guardaron.
+   */
+  const saveBankField = (req: FastifyRequest, conn: string, owner: FlowOwner, name: string): boolean => {
+    const body = req.body as Record<string, unknown> | undefined;
+    if (!body || !('cuenta_pago' in body)) return false;
+    const dir = accountDir(dataDir, owner);
+    const before = readFlowBank(dir, name);
+    const text = field(req.body, 'cuenta_pago').replace(/\r\n?/g, '\n').trim();
+    if (text === before) return false;
+    saveFlowBank(dir, name, text);
+    logPanelAction(db, {
+      userId: req.user!.id,
+      connectionId: conn,
+      action: 'cuenta_pago_flujo',
+      detail: { flujo: name, vacia: !text },
+      at: ctx.now(),
+    });
+    return true;
+  };
+
   const review = async (req: FastifyRequest, reply: FastifyReply) => {
     const found = flowFor(req, reply);
     if (!found) return reply;
@@ -588,8 +637,12 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
       if (sent && !parseDraft(sent)) pre.push('No se pudo leer el borrador: se volvió a la versión guardada.');
       pre.push(...applyFields(draft, req.body));
       pre.push(...(await applyUploads(draft, uploadsByRequest.get(req) ?? {}, mediaDirOf(conn))));
+      const bankSaved = saveBankField(req, conn, owner, name);
       const accion = field(req.body, 'accion');
       if (accion && accion !== 'revisar') {
+        if (accion === 'cuenta_pago') {
+          return editor(req, reply, { conn, owner, name, base: baseRow, advanced: false, draft, problems: pre, bankSaved });
+        }
         if (accion !== 'actualizar' && accion !== 'editar') {
           const r = applyAction(draft, accion, listMedia(mediaDirOf(conn)));
           if (r.problem) pre.push(r.problem);

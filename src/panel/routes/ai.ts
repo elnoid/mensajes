@@ -12,6 +12,7 @@ import { AI_FLOW_STAGES, aiStageOn, getAiSettings, MAX_AI_DAILY_LIMIT, setAiSett
 import { type FlowOwner, flowOwnerOf, getActiveFlow } from '../../db/repos/flows.js';
 import { logPanelAction } from '../../db/repos/panel-auth.js';
 import { getPanelUser } from '../../db/repos/panel-users.js';
+import { flowVariables } from '../../flows/loader.js';
 import type { FlowDefinition } from '../../flows/schema.js';
 import { checkContext, cleanContext, estimateReplyCost, fmtUsd, lineDiff, MAX_CONTEXT_CHARS } from '../ai-context.js';
 import { field, fields, type PanelContext } from '../context.js';
@@ -75,7 +76,11 @@ export function aiRoutes(app: FastifyInstance, ctx: PanelContext): void {
   /** La administradora permite que la cuenta use la IA (los números sin dueña no lo necesitan). */
   const allowed = (owner: FlowOwner): boolean => owner === null || getPanelUser(db, owner)?.ai_allowed === 1;
 
-  const variablesOf = (conn: string): Record<string, string> | null => ctx.opts.live.setup(conn)?.variables ?? null;
+  /** Variables con las que corre el flujo en este número (con los datos bancarios propios del flujo). */
+  const variablesOf = (conn: string, flowName: string): Record<string, string> | null => {
+    const setup = ctx.opts.live.setup(conn);
+    return setup ? flowVariables(setup.accountDir, setup.variables, flowName) : null;
+  };
 
   const flowTarget = (req: FastifyRequest, reply: FastifyReply): Target | null => {
     const conn = requireConnection(ctx, req, reply);
@@ -282,7 +287,7 @@ export function aiRoutes(app: FastifyInstance, ctx: PanelContext): void {
       const active = getActiveAiContext(db, t.owner, t.flowName);
       const base = Number(field(req.body, 'base'));
       const stale = base !== (active?.version ?? 0);
-      const check = checkContext(text, active?.text ?? null, variablesOf(t.conn));
+      const check = checkContext(text, active?.text ?? null, variablesOf(t.conn, t.flowName));
       if (check.problems.length > 0) {
         reply.code(422);
         return flowPage(req, reply, t, { problems: check.problems, draft: text });
@@ -337,7 +342,7 @@ export function aiRoutes(app: FastifyInstance, ctx: PanelContext): void {
         return errorPage(ctx, req, reply, 409, 'Mientras editabas se guardó o activó otra versión del prompt. Vuelve a abrir la página.');
       }
       const text = cleanContext(field(req.body, 'texto'));
-      const check = checkContext(text, active?.text ?? null, variablesOf(t.conn));
+      const check = checkContext(text, active?.text ?? null, variablesOf(t.conn, t.flowName));
       if (check.problems.length > 0) {
         reply.code(422);
         return flowPage(req, reply, t, { problems: check.problems, draft: text });
@@ -360,7 +365,7 @@ export function aiRoutes(app: FastifyInstance, ctx: PanelContext): void {
       const version = Number((req.params as { version: string }).version);
       const target = getAiContextVersion(db, t.owner, t.flowName, version);
       if (!target) return errorPage(ctx, req, reply, 404, 'Esa versión no existe.');
-      const check = checkContext(target.text, null, variablesOf(t.conn));
+      const check = checkContext(target.text, null, variablesOf(t.conn, t.flowName));
       if (check.problems.length > 0) {
         return errorPage(ctx, req, reply, 422, `No se puede activar la versión ${version}: ${check.problems.join(' ')}`);
       }

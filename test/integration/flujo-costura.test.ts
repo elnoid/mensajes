@@ -12,6 +12,7 @@ import { listMessages } from '../../src/db/repos/messages.js';
 import { listPayments } from '../../src/db/repos/payments.js';
 import { getActiveRun, listRuns } from '../../src/db/repos/runs.js';
 import { listContactTags } from '../../src/db/repos/tags.js';
+import { saveFlowBank } from '../../src/flows/loader.js';
 import { renderText } from '../../src/flows/schema.js';
 import type { SentMessage } from '../../src/whatsapp/fake/fake-adapter.js';
 import { selfChatJid } from '../../src/whatsapp/jid.js';
@@ -410,6 +411,31 @@ describe('flujo de costura: comprobantes', () => {
     expect(listPayments(t.db, 'ventas')).toEqual([
       expect.objectContaining({ amount: 7000, operation_number: 'OP-1', status: 'valid', recipient_match: 'rut' }),
     ]);
+  });
+
+  it('con datos de cuenta propios del flujo, el comprobante se revisa con ellos y {{banco}} los muestra', async () => {
+    const t = await iniciar();
+    const cuenta = 'Banco de Chile · Cuenta Vista\nN° 99887766\nTitular: Leo Soto\nRUT 11.111.111-1';
+    saveFlowBank(t.setupFor('ventas').accountDir, 'costura', cuenta);
+    await t.pedir();
+    await t.advance(20 * S);
+    expect(t.run().status).toBe('waiting_payment');
+    expect(t.aClienta().map((m) => m.text ?? '').find((x) => x.includes('99887766'))).toBeDefined();
+    expect(t.aClienta().some((m) => (m.text ?? '').includes(BANCO_PRUEBA))).toBe(false);
+    t.ai.receipts.next.push({ status: 'valid', amount: 5000 });
+    await t.imagen();
+    await t.advance(MIN);
+    expect(t.ai.receipts.calls[0]).toMatchObject({ account: cuenta });
+    expect(t.labels().slice(SECUENCIA_INICIAL.length)).toEqual(SI_PAGA);
+
+    // Sin datos propios vuelve a los de la cuenta (banco.txt).
+    saveFlowBank(t.setupFor('ventas').accountDir, 'costura', '  ');
+    await t.pedir(CLIENTA2);
+    await t.advance(20 * S);
+    t.ai.receipts.next.push({ status: 'valid' });
+    await t.imagen(CLIENTA2);
+    await t.advance(MIN);
+    expect(t.ai.receipts.calls.at(-1)).toMatchObject({ account: BANCO_PRUEBA });
   });
 
   it('un comprobante con el número de operación de otra clienta queda dudoso', async () => {

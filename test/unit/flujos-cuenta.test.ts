@@ -22,7 +22,7 @@ import {
 } from '../../src/db/repos/flows.js';
 import { createPanelUser, setConnectionOwner } from '../../src/db/repos/panel-users.js';
 import { createRun } from '../../src/db/repos/runs.js';
-import { accountDir, loadConnectionSetup } from '../../src/flows/loader.js';
+import { accountDir, loadConnectionSetup, readFlowBank, saveFlowBank } from '../../src/flows/loader.js';
 import { triggerConflicts, triggersClash } from '../../src/panel/flow-places.js';
 
 const T = new Date('2026-12-04T12:00:00Z');
@@ -122,8 +122,13 @@ describe('flujos de la cuenta y dónde funcionan', () => {
     setFlowTargets(db, ana, 'costura', ['a1', 'a2']);
     upsertFlowVersion(db, bea, 'costura', def('costura', ['coser']), 'h4');
     setFlowTargets(db, bea, 'costura', ['b1']);
+    saveFlowBank(accountDir(dataDir, ana), 'costura', 'Cuenta del flujo de Ana');
 
     expect(transferNumber(db, dataDir, 'a2', bea)).toMatchObject({ ok: true, flows: ['costura_a2', 'solo_a2'] });
+    // Los datos de cuenta del flujo viajan con el nombre con que llegó; Ana los conserva.
+    expect(readFlowBank(accountDir(dataDir, bea), 'costura_a2')).toBe('Cuenta del flujo de Ana');
+    expect(readFlowBank(accountDir(dataDir, bea), 'costura')).toBe('');
+    expect(readFlowBank(accountDir(dataDir, ana), 'costura')).toBe('Cuenta del flujo de Ana');
     // El flujo exclusivo se mueve con sus dos versiones; el compartido se copia y Ana lo conserva en a1.
     expect(listFlowVersions(db, bea, 'solo_a2')).toHaveLength(2);
     expect(listFlowNames(db, ana)).toEqual(['costura']);

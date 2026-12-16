@@ -66,7 +66,7 @@ import { applyQuiet, isQuiet, type QuietHours, quietEnd } from '../scheduler/qui
 import { Scheduler } from '../scheduler/scheduler.js';
 import type { ChatPresence, IncomingMessage, OutgoingMedia } from '../whatsapp/adapter.js';
 import { chatJidFor, selfChatJid } from '../whatsapp/jid.js';
-import type { ConnectionSetup } from './loader.js';
+import { type ConnectionSetup, flowVariables } from './loader.js';
 import { matchesTrigger } from './normalize.js';
 import { describeWhen } from './when-text.js';
 import { type FlowDefinition, type IntentActionDef, isWaitStep, renderText, type SendStepDef } from './schema.js';
@@ -408,7 +408,7 @@ export class FlowEngine {
       messageId: msg.id,
       ...(msg.text ? { caption: msg.text } : {}),
       ...(media ? { media } : {}),
-      account: this.opts.setup.variables.banco ?? '',
+      account: this.flowVars(def.name).banco ?? '',
     });
     // Un comprobante ya usado por otra clienta no vale dos veces.
     const op = verdict.operationNumber?.trim();
@@ -701,7 +701,7 @@ export class FlowEngine {
     const context = effectiveAiContext(db, status.owner, flowName);
     let prompt: string | null = null;
     try {
-      prompt = context ? renderText(context.row.text, this.opts.setup.variables) : null;
+      prompt = context ? renderText(context.row.text, this.flowVars(flowName)) : null;
     } catch (err) {
       this.rt.log.warn({ err: (err as Error).message }, 'el contexto de la IA usa una variable que falta');
     }
@@ -941,7 +941,13 @@ export class FlowEngine {
   private text(def: FlowDefinition, key: string, extra: Record<string, string> = {}): string {
     const raw = def.texts[key];
     if (raw === undefined) throw new Error(`El flujo ${def.name} no tiene el texto "${key}"`);
-    return renderText(raw, { ...this.opts.setup.variables, ...extra });
+    return renderText(raw, { ...this.flowVars(def.name), ...extra });
+  }
+
+  /** Variables de la cuenta, con los datos bancarios propios del flujo si los tiene (se leen al momento). */
+  private flowVars(flowName: string | null): Record<string, string> {
+    const { accountDir, variables } = this.opts.setup;
+    return flowVariables(accountDir, variables, flowName);
   }
 
   private definition(flowId: number): FlowDefinition {

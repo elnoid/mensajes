@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { ConnectionIdSchema } from '../core/config.js';
@@ -108,6 +108,49 @@ export function adoptAccountFiles(dataDir: string, from: number | null, to: numb
   if (from === to) return;
   copyMissing(accountDir(dataDir, from), accountDir(dataDir, to), (f) => /^[a-z0-9_]+\.txt$/.test(f));
   copyMissing(accountMediaDir(dataDir, from), accountMediaDir(dataDir, to), () => true);
+}
+
+/** Copia los datos bancarios propios de un flujo a la cuenta que lo recibe (con el nombre que quedó). Nunca sobrescribe. */
+export function adoptFlowBank(dataDir: string, from: number | null, fromName: string, to: number | null, toName: string): void {
+  copyMissing(flowAccountDir(accountDir(dataDir, from), fromName), flowAccountDir(accountDir(dataDir, to), toName), (f) => f === FLOW_BANK_FILE);
+}
+
+const FLOW_NAME = /^[a-z0-9_]+$/;
+const FLOW_BANK_FILE = 'banco.txt';
+
+/** Carpeta con los datos propios de un flujo de la cuenta: data/cuentas/<cuenta>/flujos/<flujo>/. */
+export function flowAccountDir(accountDirPath: string, flowName: string): string {
+  if (!FLOW_NAME.test(flowName)) throw new Error(`flujo inválido: ${flowName}`);
+  return path.join(accountDirPath, 'flujos', flowName);
+}
+
+/**
+ * Datos de la cuenta bancaria de un flujo (los escribe la dueña en el editor del flujo): con ellos se
+ * revisan los comprobantes de ese flujo y se arma su {{banco}}. '' si el flujo no tiene los suyos.
+ */
+export function readFlowBank(accountDirPath: string, flowName: string): string {
+  if (!accountDirPath || !FLOW_NAME.test(flowName)) return '';
+  const file = path.join(flowAccountDir(accountDirPath, flowName), FLOW_BANK_FILE);
+  return existsSync(file) ? readTextFile(file) : '';
+}
+
+/** Guarda (o borra, si viene vacío) los datos de la cuenta bancaria de un flujo. Fuera de git, como banco.txt. */
+export function saveFlowBank(accountDirPath: string, flowName: string, text: string): void {
+  const dir = flowAccountDir(accountDirPath, flowName);
+  const file = path.join(dir, FLOW_BANK_FILE);
+  const clean = text.replace(/\r\n?/g, '\n').trim();
+  if (!clean) {
+    rmSync(file, { force: true });
+    return;
+  }
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(file, `${clean}\n`);
+}
+
+/** Variables con las que corre un flujo: las de la cuenta, con {{banco}} del flujo si tiene datos propios. */
+export function flowVariables(accountDirPath: string, variables: Record<string, string>, flowName: string | null): Record<string, string> {
+  const bank = flowName ? readFlowBank(accountDirPath, flowName) : '';
+  return bank ? { ...variables, banco: bank } : variables;
 }
 
 function copyMissing(from: string, to: string, wanted: (file: string) => boolean): void {
@@ -274,7 +317,9 @@ export function loadConnectionSetup(paths: LoaderPaths, connectionId: string, ow
     problems.push(...p);
     if (!flow) continue;
     if (flow.definition.name !== name) problems.push(`flows/${name}.json tiene "name": "${flow.definition.name}"`);
-    problems.push(...checkFlowResources(flow.definition, { variables, mediaDir, configDir: varsDir }));
+    problems.push(
+      ...checkFlowResources(flow.definition, { variables: flowVariables(varsDir, variables, name), mediaDir, configDir: varsDir }),
+    );
     flows.push(flow);
   }
   let ai: ConnectionAi | null = null;

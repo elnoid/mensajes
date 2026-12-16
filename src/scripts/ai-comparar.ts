@@ -18,7 +18,7 @@ import { businessSender, buildTurns, evaluateTurn, type FlowRef, flowMatchers } 
 import { type Result, reportCsv, reportHtml, summarize } from '../eval/report.js';
 import { PANEL_BUSINESS } from '../eval/panel-export.js';
 import { readExportFolder } from '../eval/whatsapp-export.js';
-import { accountDir, parseFlowFile, readVariables } from '../flows/loader.js';
+import { accountDir, flowVariables, parseFlowFile, readVariables } from '../flows/loader.js';
 import { type FlowDefinition, renderText } from '../flows/schema.js';
 import { contextVariables } from '../panel/ai-context.js';
 
@@ -88,8 +88,8 @@ if (flows.length === 0) {
 }
 if (startFlows.length === 0) startFlows = flows;
 const variables = readVariables(accountDir(config.dataDir, owner));
-const fill = (text: string, extra: Record<string, string> = {}) => {
-  const all = { ...variables, ...extra };
+const fill = (text: string, extra: Record<string, string> = {}, flow: string | null = null) => {
+  const all = { ...flowVariables(accountDir(config.dataDir, owner), variables, flow), ...extra };
   for (const v of contextVariables(text)) all[v] ??= `(dato «${v}» de tu cuenta)`;
   return renderText(text, all);
 };
@@ -97,7 +97,7 @@ const fill = (text: string, extra: Record<string, string> = {}) => {
 const contextFor = (flow: string | null) => {
   if (!flow) return null;
   const c = real ? effectiveAiContext(real, owner, flow) : null;
-  if (c) return { text: fill(c.row.text), label: `prompt de «${c.row.flow_name}», versión ${c.row.version}` };
+  if (c) return { text: fill(c.row.text, {}, flow), label: `prompt de «${c.row.flow_name}», versión ${c.row.version}` };
   const file = path.resolve('prompts', `${flow}.md`);
   if (!existsSync(file)) return null;
   if (!fallbackPrompts.has(flow)) {
