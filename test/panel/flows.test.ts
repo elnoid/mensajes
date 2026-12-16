@@ -656,7 +656,7 @@ describe('panel: editor en lienzo', () => {
   it('«Guardar cambios» (arriba a la derecha) guarda directo, sin la página de revisión', async () => {
     const { b, def } = await setup();
     const page = (await b.get('/c/ventas/flujos/costura')).body;
-    expect(page).toMatch(/<button class="primario boton-chico" form="editor-flujo" name="accion" value="guardar">/);
+    expect(page).toMatch(/<button type="submit" class="primario boton-chico" form="editor-flujo" name="accion" value="guardar">/);
     expect(page).toContain('id="editor-flujo"');
     expect(page).not.toContain('Revisar cambios');
     const res = await submitEditor(b, { 'texto:bienvenida': `${def.texts.bienvenida} (directo)` }, 'guardar', page);
