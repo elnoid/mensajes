@@ -38,6 +38,7 @@ const SendStep = z.discriminatedUnion('send', [TextStep, VoiceStep, ImageStep, D
 /**
  * Espera hasta N segundos una respuesta; si llega, sigue de inmediato.
  * Al vencer: "continue" sigue con la secuencia; "end" cierra el flujo en silencio.
+ * Con "on_no", si la respuesta es un «no», el flujo se cierra en vez de seguir.
  * Los recordatorios se envían mientras sigue esperando (respetan el horario de silencio).
  */
 const WaitStep = z.strictObject({
@@ -49,6 +50,8 @@ const WaitStep = z.strictObject({
   reminders: z
     .array(z.strictObject({ id: Id, text: TextKey, delay_min: z.number().min(1).max(30 * 24 * 60) }))
     .default([]),
+  /** Si responde que no («no», «no gracias», «ahora no»…), el flujo se cierra sin enviarle nada más. */
+  on_no: z.strictObject({ tag: z.string().min(1).optional() }).optional(),
 });
 
 export const StepSchema = z.union([SendStep, WaitStep]);

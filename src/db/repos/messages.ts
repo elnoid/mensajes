@@ -72,6 +72,18 @@ export function setMessageMediaPath(db: DB, connectionId: string, waMessageId: s
   );
 }
 
+/** Textos que escribió la clienta después de `since` (del más antiguo al más nuevo). */
+export function incomingTextsAfter(db: DB, connectionId: string, contactId: number, since: string): string[] {
+  return (
+    db
+      .prepare(
+        `SELECT body FROM messages WHERE connection_id = ? AND contact_id = ? AND direction = 'in' AND wa_timestamp > ? AND body IS NOT NULL
+         ORDER BY wa_timestamp, id`,
+      )
+      .all(connectionId, contactId, since) as { body: string }[]
+  ).map((r) => r.body);
+}
+
 /** true si el contacto escribió algo después de `since` (sin contar mensajes anteriores, como el disparador). */
 export function hasIncomingAfter(db: DB, connectionId: string, contactId: number, since: string): boolean {
   return Boolean(

@@ -1,7 +1,7 @@
 import type { ChatLine, Intent, IntentClassifier, ReplyWriter, WhenParser } from '../ai/types.js';
 import type { AiStage } from '../db/repos/ai-settings.js';
-import { matchesTrigger } from '../flows/normalize.js';
-import type { FlowDefinition } from '../flows/schema.js';
+import { isClearNo, matchesTrigger, mightBeNo } from '../flows/normalize.js';
+import { type FlowDefinition, isWaitStep } from '../flows/schema.js';
 import { describeSituation } from '../flows/situation.js';
 import { describeWhen } from '../flows/when-text.js';
 
@@ -137,6 +137,18 @@ export async function clientMessage(input: {
   if (state.stage === 'waiting_reply') {
     const seq = def.sequences[def.start]!;
     const wait = firstWait(def);
+    const waitStep = seq.steps[wait];
+    if (waitStep && isWaitStep(waitStep) && waitStep.on_no) {
+      const no =
+        isClearNo(text) ||
+        (mightBeNo(text) && (await ai.intents.classify({ connectionId: ids.connectionId, contactId: null, text, recent: [] })) === 'no_me_interesa');
+      if (no) {
+        state.stage = 'lost';
+        if (waitStep.on_no.tag) state.tags.push(waitStep.on_no.tag);
+        note('Dijo que no: el flujo se corta y no se le envía nada más.');
+        return { state, askAi: false };
+      }
+    }
     state.lines.push(...stepLines(def, seq.steps.slice(wait + 1), render));
     state.stage = seq.end;
     note('Contestó la pregunta: el flujo sigue con sus mensajes y, al terminar, la IA revisa si hay algo que responder.');

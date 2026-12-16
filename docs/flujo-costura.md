@@ -33,7 +33,7 @@ Pausa = espera **antes** de enviar ese paso. Pausas humanizadas: base ±30 % ale
 | 4 | Inicio | texto | `lo_que_recibes` | 1 s |
 | 5 | Inicio | texto | `aporte_voluntario` | 1 s |
 | 6 | Inicio | texto | `te_lo_mando` | 1 s |
-| 7 | Inicio | espera respuesta | Hasta **7 días**: si la clienta responde (o ya escribió algo durante los pasos 1–6), sigue de inmediato. A las **24 h** sin respuesta se envía `recordar_te_lo_mando`. A los 7 días sin respuesta el flujo se **cierra en silencio** (etiqueta `sin respuesta`) | — |
+| 7 | Inicio | espera respuesta | Hasta **10 min**: si la clienta responde (o ya escribió algo durante los pasos 1–6), sigue de inmediato; si **no contesta**, a los 10 min **sigue igual** (no se espera un «sí»). Si responde que **no** («no», «no gracias», «ahora no», «no me interesa»…; si empieza con «no» y no es claro, decide la IA), el flujo se **corta** ahí: no se le envía nada más (etiqueta `dijo que no`). Cambio del 2026-12-16; antes esperaba hasta 7 días, recordaba a las 24 h y cerraba sin respuesta | — |
 | 8 | Entrega | texto | `ahora_enviamos` | 2 s |
 | 9 | Entrega | documento | `18-proyectos-costura-hogar.pdf` | 0 |
 | 10 | Entrega | texto | `aviso_regalos` | 2 s |
@@ -209,7 +209,7 @@ Solo avisame si vas a aportar para guardarte y luego confirmarte 💞
 
 ## Textos nuevos (borradores aprobados, editables después)
 
-### `recordar_te_lo_mando`
+### `recordar_te_lo_mando` (ya no se usa desde el 2026-12-16)
 
 ```text
 ¡Hola! 🤍 Te escribo por las guías de costura 🧵 ¿Te las mando? Solo respóndeme y te envío todo 😊

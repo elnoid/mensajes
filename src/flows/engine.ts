@@ -24,7 +24,7 @@ import {
 import { type ContactRow, getContact, toRef } from '../db/repos/contacts.js';
 import { lastEventSince, logFlowEvent } from '../db/repos/events.js';
 import { countAiCalls } from '../db/repos/ai-calls.js';
-import { hasIncomingAfter, listMessages, type MessageRow, setMessageMediaPath } from '../db/repos/messages.js';
+import { hasIncomingAfter, incomingTextsAfter, listMessages, type MessageRow, setMessageMediaPath } from '../db/repos/messages.js';
 import { findOperationUsedByOther, insertPayment } from '../db/repos/payments.js';
 import {
   activeFlowsForConnection,
@@ -67,7 +67,7 @@ import { Scheduler } from '../scheduler/scheduler.js';
 import type { ChatPresence, IncomingMessage, OutgoingMedia } from '../whatsapp/adapter.js';
 import { chatJidFor, selfChatJid } from '../whatsapp/jid.js';
 import { type ConnectionSetup, flowVariables } from './loader.js';
-import { matchesTrigger } from './normalize.js';
+import { isClearNo, matchesTrigger, mightBeNo } from './normalize.js';
 import { describeWhen } from './when-text.js';
 import { type FlowDefinition, type IntentActionDef, isWaitStep, renderText, type SendStepDef } from './schema.js';
 
@@ -97,6 +97,7 @@ export type MessageOutcome =
   | 'started'
   | 'restarted'
   | 'reply_continues'
+  | 'reply_no'
   | 'deferred'
   | `intent:${Exclude<Intent, 'otro'>}`
   | 'when_scheduled'
@@ -240,7 +241,7 @@ export class FlowEngine {
 
     switch (run.status) {
       case 'waiting_reply':
-        return this.continueAfterReply(run, def, contact);
+        return this.continueAfterReply(run, def, contact, msg);
       case 'waiting_payment':
       case 'asking_when': {
         if (isReceiptCandidate(msg)) return this.handleReceipt(run, def, contact, msg);
@@ -293,13 +294,31 @@ export class FlowEngine {
     return restarted ? 'restarted' : 'started';
   }
 
-  private async continueAfterReply(run: FlowRunRow, def: FlowDefinition, contact: ContactRow): Promise<MessageOutcome> {
+  private async continueAfterReply(
+    run: FlowRunRow,
+    def: FlowDefinition,
+    contact: ContactRow,
+    msg: IncomingMessage,
+  ): Promise<MessageOutcome> {
     const { db, connectionId } = this.rt;
+    const pending = listJobs(db, connectionId, { runId: run.id, status: 'pending' }).find((j) => j.kind === 'wait_timeout');
+    if (!pending) return 'stored';
+    const { sequence, index } = JSON.parse(pending.payload_json) as StepPayload;
+    const step = def.sequences[sequence]?.steps[index];
+    const onNo = step && isWaitStep(step) ? step.on_no : undefined;
+    const saidNo = onNo ? await this.saidNo(contact, msg) : false;
     const now = this.rt.now();
-    const wait = listJobs(db, connectionId, { runId: run.id, status: 'pending' }).find((j) => j.kind === 'wait_timeout');
     // Si el job ya se estaba ejecutando (venció justo ahora), gana él: no se avanza dos veces.
+    const wait = listJobs(db, connectionId, { runId: run.id, status: 'pending' }).find((j) => j.id === pending.id);
     if (!wait || !cancelJob(db, connectionId, wait.id, now)) return 'stored';
-    const { sequence, index } = JSON.parse(wait.payload_json) as StepPayload;
+    if (saidNo && onNo) {
+      db.transaction(() => {
+        this.event(run, wait.step_id, 'reply_no', { messageId: msg.id });
+        if (onNo.tag) addTag(db, connectionId, contact.id, onNo.tag, now);
+        this.stopRun(run, 'lost', 'dijo_que_no');
+      })();
+      return 'reply_no';
+    }
     const hint = db.transaction((): PresenceHint => {
       updateRun(db, connectionId, run.id, { status: 'running' });
       cancelRunJobs(db, connectionId, run.id, now, ['followup']); // recordatorios de la espera
@@ -308,6 +327,16 @@ export class FlowEngine {
     })();
     await this.afterAdvance(hint);
     return 'reply_continues';
+  }
+
+  /** La respuesta es un «no»: claro por las palabras o, si empieza con «no» y no es claro, según la IA. */
+  private async saidNo(contact: ContactRow, msg: IncomingMessage): Promise<boolean> {
+    if (isClearNo(msg.text)) return true;
+    if (!mightBeNo(msg.text)) return false;
+    const intent = await this.services()
+      .intents.classify({ connectionId: this.rt.connectionId, contactId: contact.id, text: msg.text!, recent: this.history(contact, 8, msg.id) })
+      .catch(() => 'otro' as const);
+    return intent === 'no_me_interesa';
   }
 
   private async applyIntent(
@@ -683,7 +712,7 @@ export class FlowEngine {
     const run = getActiveRun(db, connectionId, contact.id);
     if (run?.status === 'running') {
       // La secuencia se está enviando (dura segundos): se responde al terminar (advance la adelanta).
-      // Durante la espera de la respuesta a la pregunta del flujo (p. ej. hasta 7 días) no se pospone: responde la IA.
+      // Durante la espera de la respuesta a la pregunta del flujo (p. ej. 10 min) no se pospone: responde la IA.
       rescheduleJob(db, connectionId, job.id, new Date(now.getTime() + SEQUENCE_RECHECK_MS), now);
       return;
     }
@@ -819,6 +848,13 @@ export class FlowEngine {
     if (isWaitStep(step)) {
       // Si ya escribió algo durante la secuencia (p. ej. una pregunta), cuenta como respuesta.
       if (hasIncomingAfter(db, connectionId, contact.id, run.started_at)) {
+        // …salvo que haya dicho que no (y la espera lo pida): entonces se corta ahí.
+        if (step.on_no && incomingTextsAfter(db, connectionId, contact.id, run.started_at).some((t) => isClearNo(t))) {
+          this.event(run, step.id, 'reply_no');
+          if (step.on_no.tag) addTag(db, connectionId, contact.id, step.on_no.tag, now);
+          this.stopRun(run, 'lost', 'dijo_que_no');
+          return null;
+        }
         updateRun(db, connectionId, run.id, { step: step.id });
         this.event(run, step.id, 'reply_before_wait');
         return this.advance(run, def, contact, sequence, index + 1);

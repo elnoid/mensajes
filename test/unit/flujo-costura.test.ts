@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { FlowConfigError, loadConnectionSetup } from '../../src/flows/loader.js';
-import { matchesTrigger, normalizeText } from '../../src/flows/normalize.js';
+import { isClearNo, matchesTrigger, mightBeNo, normalizeText } from '../../src/flows/normalize.js';
 import { FlowSchema, isWaitStep, renderText } from '../../src/flows/schema.js';
 import { BANCO_PRUEBA, costuraFlow, FLOWS_DIR, makeDataDir } from '../fixtures.js';
 
@@ -49,7 +49,7 @@ describe('flows/costura.json frente a docs/flujo-costura.md', () => {
 
   it('cada texto es idéntico al aprobado y no falta ninguno', () => {
     const expected = docTexts();
-    expect(Object.keys(expected).length).toBe(18);
+    expect(Object.keys(expected).length).toBe(17);
     expect(flow.texts).toEqual(expected);
   });
 
@@ -60,7 +60,7 @@ describe('flows/costura.json frente a docs/flujo-costura.md', () => {
     const actual = [
       ...inicio.steps.map((s) =>
         isWaitStep(s)
-          ? { tipo: 'espera respuesta', contenido: s.reminders[0]?.text ?? '', pausa: null, espera: s.wait_reply_s }
+          ? { tipo: 'espera respuesta', contenido: s.reminders[0]?.text ?? s.on_no?.tag ?? '', pausa: null, espera: s.wait_reply_s }
           : { tipo: s.send, contenido: s.send === 'text' ? s.text : s.file, pausa: s.pause_s },
       ),
       ...inicio.followups.map((f) => ({ tipo: 'text', contenido: f.text, pausa: f.delay_min * 60 })),
@@ -78,13 +78,9 @@ describe('flows/costura.json frente a docs/flujo-costura.md', () => {
         pausa: actual[i]!.pausa,
       });
     });
-    expect(actual[6]).toMatchObject({ espera: 7 * 24 * 3600 });
+    expect(actual[6]).toMatchObject({ espera: 10 * 60 });
     const espera = inicio.steps[6]!;
-    expect(espera).toMatchObject({
-      on_timeout: 'end',
-      timeout_tag: 'sin respuesta',
-      reminders: [{ text: 'recordar_te_lo_mando', delay_min: 24 * 60 }],
-    });
+    expect(espera).toMatchObject({ on_timeout: 'continue', on_no: { tag: 'dijo que no' }, reminders: [] });
     expect(inicio.end).toBe('waiting_payment');
     expect(siPaga.end).toBe('paid');
   });
@@ -183,5 +179,20 @@ describe('cargador de configuración local', () => {
     const r = FlowSchema.safeParse(flow);
     expect(r.success).toBe(false);
     expect(JSON.stringify(r.error?.issues)).toMatch(/urgencia/);
+  });
+});
+
+describe('respuesta «no» en la espera', () => {
+  it('reconoce los «no» claros sin IA', () => {
+    for (const t of ['No', 'no!!', 'Nop', 'No, gracias 🙏', 'no gracias por ahora', 'Ahora no', 'mejor no gracias', 'No me interesa', 'todavía no', 'noo'])
+      expect(isClearNo(t), t).toBe(true);
+  });
+  it('no confunde preguntas ni respuestas que siguen', () => {
+    for (const t of ['Sí', 'si porfa', 'No sé', 'no me llegó el audio', 'no tengo plata ahora', '¿No es gratis?', 'nombre?', 'Hola'])
+      expect(isClearNo(t), t).toBe(false);
+    expect(mightBeNo('no tengo plata ahora')).toBe(true);
+    expect(mightBeNo('No sé')).toBe(true);
+    expect(mightBeNo('nombre?')).toBe(false);
+    expect(mightBeNo('no')).toBe(false);
   });
 });

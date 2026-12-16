@@ -14,3 +14,28 @@ export function matchesTrigger(text: string | undefined, triggers: string[]): bo
   const normalized = normalizeText(text);
   return triggers.some((t) => normalized.includes(normalizeText(t)));
 }
+
+/** Respuestas que son un «no» claro (ya normalizadas y sin signos): «no», «no gracias», «ahora no», «no me interesa»… */
+const CLEAR_NO = [
+  /^(no+|nop|nope|nel)( (gracias|muchas gracias|grax|por ahora|por el momento|de momento|todavia|aun|quiero|me interesa|estoy interesada|puedo|ahora|mejor|ya no|nada|para nada))*$/,
+  /^(ahora|mejor|todavia|aun|por ahora|de momento|por el momento) no( (gracias|muchas gracias))?$/,
+  /^(gracias )?(pero )?no (me interesa|quiero|gracias)( gracias)?$/,
+];
+
+/** El texto sin signos ni emojis, normalizado: "¡No, gracias! 🙏" → "no gracias". */
+function bareText(text: string): string {
+  return normalizeText(text).replace(/[^a-z0-9ñ ]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+/** true si la respuesta es un «no» claro. */
+export function isClearNo(text: string | undefined): boolean {
+  if (!text) return false;
+  const bare = bareText(text);
+  return CLEAR_NO.some((re) => re.test(bare));
+}
+
+/** true si podría ser un «no» (empieza con «no» pero no es claro): se le pregunta a la IA. */
+export function mightBeNo(text: string | undefined): boolean {
+  if (!text || isClearNo(text)) return false;
+  return /^no\b/.test(bareText(text));
+}

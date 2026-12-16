@@ -30,7 +30,7 @@ import { selfChatJid } from '../whatsapp/jid.js';
  * Simulador: corre el bot real (flujo, programador, comandos e IA real con Claude) sobre un
  * WhatsApp simulado y con el tiempo acelerado. No conecta ningún teléfono ni toca data/app.db.
  *   npm run simular                       → todos los casos, con la conexión "prueba"
- *   npm run simular -- --caso c           → solo un caso (a..i)
+ *   npm run simular -- --caso c           → solo un caso (a..j)
  *   npm run simular -- --sin-ia           → sin Claude (palabras clave, sin respuestas)
  * Comprobantes: usa la primera captura valido-* y dudoso-* de data/eval/comprobantes/.
  */
@@ -259,9 +259,16 @@ await caso('b', '"Quiero coser" + "sí" y seguimiento a los 30 min', async (c) =
   await advance(35 * MIN);
 });
 
-await caso('c', '"Quiero coser" sin responder: recordatorio a las 24 h y cierre a los 7 días', async (c) => {
+await caso('c', '"Quiero coser" sin responder: a los 10 min sigue igual con el material', async (c) => {
   await c.dice('Quiero coser');
-  await advance(8 * DAY);
+  await advance(15 * MIN);
+});
+
+await caso('j', '"Quiero coser" y responde "no gracias": el flujo se corta', async (c) => {
+  await c.dice('Quiero coser');
+  await advance(20 * S);
+  await c.dice('No, gracias');
+  await advance(15 * MIN);
 });
 
 await caso('d', 'pregunta antes de "¿Te lo mando?"', async (c) => {

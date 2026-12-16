@@ -480,8 +480,9 @@ describe('panel: embudo', () => {
     await a.simulateMessage({ contact: CLIENTA, text: 'sí' });
     await env.advance(10 * 60_000);
     await a.simulateMessage({ contact: CLIENTA2, text: 'Quiero coser' });
-    await env.advance(8 * 86_400_000); // Bea no responde: se cierra a los 7 días
-    await b.login('anto'); // la sesión dura 7 días
+    await env.advance(60_000);
+    await a.simulateMessage({ contact: CLIENTA2, text: 'no gracias' }); // Bea dice que no: se corta
+    await env.advance(60 * 60_000);
 
     const res = await b.get('/c/ventas/embudo?periodo=todo');
     expect(res.statusCode).toBe(200);
@@ -489,14 +490,10 @@ describe('panel: embudo', () => {
     const row = (id: string) => new RegExp(`data-paso="${id}">[\\s\\S]*?<td class="num">(\\d+)</td>`).exec(res.body)?.[1];
     expect(row('bienvenida')).toBe('2');
     expect(row('espera_respuesta')).toBe('1');
-    expect(row('recordatorio_espera')).toBe('1');
     expect(row('ahora_enviamos')).toBe('1');
-    expect(res.body).toContain('sin respuesta');
+    expect(res.body).toContain('dijo que no');
     expect(res.body).toContain('Secuencia principal');
     expect(res.body).not.toContain('<code>');
-
-    const empty = await b.get('/c/ventas/embudo?periodo=7');
-    expect(empty.body).toContain('0 clientas iniciaron');
   });
 });
 

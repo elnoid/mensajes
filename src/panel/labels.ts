@@ -20,6 +20,7 @@ export const END_REASON: Record<string, string> = {
   error: 'falló un envío',
   secuencia_terminada: 'terminó la secuencia',
   no_me_interesa: 'dijo que no le interesa',
+  dijo_que_no: 'dijo que no',
 };
 
 /** "Cerrado · no respondió": estado de la ejecución con el motivo cuando aporta. */
