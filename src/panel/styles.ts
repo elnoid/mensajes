@@ -349,15 +349,15 @@ details[open] { padding-top: .4rem; }
 .kpis-fila { display: flex; gap: .5rem; }
 .kpi { background: var(--tarjeta); border: 1px solid var(--borde); border-radius: var(--radio-chico); padding: .5rem .7rem;
   box-shadow: var(--sombra); display: flex; flex-direction: column; gap: .05rem; min-width: 0; flex: 1 1 0; }
-.kpi > span { color: var(--sutil); font-size: .74rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kpi > span { color: var(--sutil); font-size: .74rem; font-weight: 600; overflow-wrap: anywhere; }
 .kpi strong { font-size: 1.2rem; line-height: 1.2; font-weight: 750; font-variant-numeric: tabular-nums; letter-spacing: -.01em;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.kpi small { font-size: .68rem; color: var(--sutil); line-height: 1.3; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical; }
+.kpi small { font-size: .68rem; color: var(--sutil); line-height: 1.3; }
 .kpi-principal { flex: 2.1 1 0; background: var(--acento-suave); border-color: transparent; }
 .kpi-principal .monto { font-size: 1.85rem; line-height: 1.05; font-weight: 800; letter-spacing: -.03em; color: var(--texto); }
 .kpi-conversion strong { color: var(--acento); }
 .tv-cuerpo { display: grid; gap: .7rem; grid-template-columns: minmax(0, 1.75fr) minmax(320px, 1fr); align-items: stretch; }
+@media (max-width: 1240px) { .tv-cuerpo { grid-template-columns: minmax(0, 1.4fr) minmax(360px, 1fr); } }
 .grafico-tarjeta { display: flex; flex-direction: column; min-width: 0; }
 .tv-lado { display: flex; flex-direction: column; gap: .7rem; min-width: 0; }
 .tv-lado .tarjeta { padding: .7rem .85rem; }
