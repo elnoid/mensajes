@@ -729,14 +729,18 @@ a.peligro-enlace { color: var(--alerta); }
   :root:not([data-tema="claro"]) { --lz-punto: #2c2a3a; --lz-linea: #5d5875; --lz-ok: #4f9e76; --lz-alerta: #c27a4e; --lz-ambar: #a98f45; --lz-rosa: #a8668a; }
 }
 body:has(.lz-form) { overflow-x: clip; }
-.barra-editor { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem 1rem; margin: 0 0 1rem; }
+.barra-editor { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem 1rem; margin: 0 0 1rem; position: sticky; top: 3.6rem;
+  z-index: 15; background: var(--fondo); padding: .4rem 0; }
+.barra-editor .descartar { color: var(--sutil); }
+.barra-editor button.primario { display: inline-flex; align-items: center; gap: .35rem; }
+.barra-editor button.primario .icono { width: 1rem; height: 1rem; }
 .barra-editor .pestanas-chicas { margin: 0; }
 .barra-editor-acciones { margin-left: auto; display: flex; flex-wrap: wrap; gap: .5rem; }
 .barra-editor-acciones .boton { text-decoration: none; display: inline-flex; align-items: center; gap: .35rem; }
 .barra-editor-acciones .icono { width: 1rem; height: 1rem; }
 .lz-form { margin-inline: calc(50% - 50vw + max(16px, env(safe-area-inset-left))); }
 .lz-marco { position: relative; }
-.lz-lienzo { position: relative; overflow: hidden; height: clamp(420px, calc(100dvh - 22rem), 1100px); border: 1px solid var(--borde);
+.lz-lienzo { position: relative; overflow: hidden; height: clamp(420px, calc(100dvh - 17rem), 1100px); border: 1px solid var(--borde);
   border-radius: var(--radio); background-color: var(--fondo); background-image: radial-gradient(var(--lz-punto) 1.2px, transparent 1.2px);
   background-size: 22px 22px; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
 .lz-lienzo.moviendo { cursor: grabbing; }
@@ -840,11 +844,13 @@ body:has(.lz-form) { overflow-x: clip; }
 .lz-cajon-cuerpo .inicio-campos { grid-template-columns: minmax(0, 1fr); margin-top: 0; }
 .lz-cajon-pie { display: flex; align-items: center; gap: .8rem; padding: .8rem 1rem; border-top: 1px solid var(--borde); }
 .lz-cajon-pie .boton { text-decoration: none; }
+.lz-cajon-pie button.primario { display: inline-flex; align-items: center; gap: .35rem; }
+.lz-cajon-pie button.primario .icono { width: 1rem; height: 1rem; }
 .lz-cajon-pie button.peligro-texto { margin-left: auto; }
-.lz-form .barra-guardar { margin-top: .8rem; }
 @media (max-width: 760px) {
   .lz-form { margin-inline: -4px; }
-  .lz-lienzo { height: calc(100dvh - 31rem); min-height: 320px; }
+  .lz-lienzo { height: calc(100dvh - 30rem); min-height: 320px; }
+  .barra-editor { top: 3.4rem; }
   .lz-mapa, .lz-pista { display: none; }
   .lz-cajon { width: 100vw; border-left: 0; padding-bottom: env(safe-area-inset-bottom); }
   .barra-editor-acciones { margin-left: 0; }

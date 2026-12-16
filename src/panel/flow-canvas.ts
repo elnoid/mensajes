@@ -13,7 +13,6 @@ export type CanvasParts = {
   media: MediaFiles;
   mediaUrl: (file: string) => string;
   hidden: Html;
-  saveBar: Html;
   startFields: Html;
   stepItem: (step: Step, i: number, n: number) => Html;
   insertHere: (seq: string, pos: number, suffix?: string) => Html;
@@ -99,7 +98,8 @@ export function canvasForm(p: CanvasParts): Html {
       <div class="lz-cajon-cabeza"><span class="lz-icono">${icon(iconName)}</span><h2>${title}</h2>
         <a class="boton-icono lz-cerrar" href="#lienzo" title="Cerrar" aria-label="Cerrar el panel">${icon('cerrar')}</a></div>
       <div class="lz-cajon-cuerpo">${body}</div>
-      <div class="lz-cajon-pie"><a class="boton primario" href="#lienzo">Listo</a>${foot}</div>
+      <div class="lz-cajon-pie"><a class="boton" href="#lienzo">Listo</a>
+        <button class="primario" name="accion" value="guardar">${icon('check')} Guardar cambios</button>${foot}</div>
     </aside>`);
   };
 
@@ -343,7 +343,7 @@ export function canvasForm(p: CanvasParts): Html {
   }
 
   const mainLen = main.steps.length;
-  return html`<form method="post" action="${action}" class="editor-flujo lz-form" enctype="multipart/form-data">
+  return html`<form method="post" action="${action}" class="editor-flujo lz-form" id="editor-flujo" enctype="multipart/form-data">
     ${p.hidden}
     <div class="lz-marco">
       <div class="lz-lienzo" id="lienzo" data-lienzo>
@@ -355,7 +355,7 @@ export function canvasForm(p: CanvasParts): Html {
           </div>
           ${plus}
         </div>
-        <p class="lz-pista">Toca un bloque para editarlo · arrastra el fondo para moverte</p>
+        <p class="lz-pista">Toca un bloque para editarlo · arrastra para moverte · rueda para acercar</p>
         <details class="lz-agregar">
           <summary class="boton primario">${icon('mas')} Bloque</summary>
           <div class="agregar-opciones">
@@ -377,6 +377,5 @@ export function canvasForm(p: CanvasParts): Html {
       </div>
       ${drawers}
     </div>
-    ${p.saveBar}
   </form>`;
 }

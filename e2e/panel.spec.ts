@@ -98,14 +98,15 @@ test('flujos: un error no se guarda; un cambio válido crea una versión nueva y
   const original = await bienvenida.inputValue();
 
   await bienvenida.fill('');
-  await page.getByRole('button', { name: 'Revisar cambios' }).click();
+  // Con el panel del bloque abierto se guarda desde su pie
+  await page.locator('.lz-cajon.abierto').getByRole('button', { name: 'Guardar cambios' }).click();
   await expect(page.getByRole('alert')).toContainText('No se guardó');
 
+  // Se reabre solo el bloque con el mensaje vacío
   await page.locator('textarea[name="texto:bienvenida"]').fill(`${original}\n(prueba e2e)`);
-  await page.getByRole('button', { name: 'Revisar cambios' }).click();
-  await expect(page.getByText('1 cambio respecto a la versión 1')).toBeVisible();
-  await expect(page.locator('table.diferencias')).toContainText('(prueba e2e)');
-  await page.getByRole('button', { name: 'Guardar como versión 2' }).click();
+  await page.locator('.lz-cajon.abierto').getByRole('link', { name: 'Listo' }).click();
+  // …o con el botón de arriba a la derecha
+  await page.locator('.barra-editor').getByRole('button', { name: 'Guardar cambios' }).click();
   await expect(page.getByRole('status')).toContainText('Flujo guardado');
   await expect(page.locator('.version-actual')).toContainText('Versión 2');
 

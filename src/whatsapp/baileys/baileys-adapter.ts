@@ -25,11 +25,13 @@ import {
   type Handler,
   type IncomingCall,
   type IncomingMessage,
+  type LabelResult,
   type MessageType,
   type OutgoingMedia,
   type WhatsAppAdapter,
 } from '../adapter.js';
 import { type ContactRef, hasIdentity, mergeRefs, parseJid, sameContact } from '../jid.js';
+import { findLabel, labelDisplayName, nextLabelId, type WaLabel } from '../labels.js';
 
 const IGNORED_CONTENT = new Set([
   'protocolMessage',
@@ -61,6 +63,11 @@ export class BaileysAdapter implements WhatsAppAdapter {
   private reconnectTimer: NodeJS.Timeout | null = null;
   private readonly ownSent = new Set<string>();
   private readonly mediaById = new Map<string, WAMessage>();
+  /** Etiquetas de WhatsApp Business conocidas (llegan con la sincronización de la app). */
+  private readonly labels = new Map<string, WaLabel>();
+  /** Ya se pidieron todas las etiquetas a WhatsApp en esta conexión. */
+  private labelsLoaded = false;
+  private keys: ReturnType<typeof makeCacheableSignalKeyStore> | null = null;
 
   constructor(private readonly opts: BaileysAdapterOptions) {
     this.connectionId = opts.connectionId;
@@ -186,6 +193,45 @@ export class BaileysAdapter implements WhatsAppAdapter {
     }
   }
 
+  async labelChat(chatId: string, label: string): Promise<LabelResult> {
+    const socket = this.socket;
+    if (!socket) return { ok: false, reason: 'conexión no iniciada' };
+    try {
+      let found = findLabel(this.labels.values(), label);
+      if (!found && !this.labelsLoaded) {
+        await this.loadLabels(socket);
+        found = findLabel(this.labels.values(), label);
+      }
+      let created = false;
+      if (!found) {
+        // Sin la lista de etiquetas no se crea ninguna: con un id repetido se renombraría otra.
+        if (this.labels.size === 0) return { ok: false, reason: 'WhatsApp no envió etiquetas (¿es un número de WhatsApp Business?)' };
+        found = { id: nextLabelId(this.labels.values()), name: labelDisplayName(label), deleted: false };
+        await socket.addLabel(chatId, { id: found.id, name: found.name, color: 3, deleted: false });
+        this.labels.set(found.id, found);
+        created = true;
+        this.log.info({ label: found.name, labelId: found.id }, 'etiqueta de WhatsApp creada');
+      }
+      await socket.addChatLabel(chatId, found.id);
+      return { ok: true, labelId: found.id, created };
+    } catch (err) {
+      this.log.warn({ err, label }, 'no se pudo poner la etiqueta de WhatsApp');
+      return { ok: false, reason: (err as Error).message || 'error de WhatsApp' };
+    }
+  }
+
+  /**
+   * Pide a WhatsApp de nuevo la colección de ajustes donde van las etiquetas, desde cero, para que
+   * lleguen todas (las de antes de vincular este dispositivo no se vuelven a enviar solas).
+   */
+  private async loadLabels(socket: WASocket): Promise<void> {
+    this.labelsLoaded = true;
+    if (!this.keys) return;
+    await this.keys.set({ 'app-state-sync-version': { regular: null } });
+    await socket.resyncAppState(['regular'], false);
+    this.log.info({ etiquetas: this.labels.size }, 'etiquetas de WhatsApp leídas');
+  }
+
   async rejectCall(call: IncomingCall): Promise<void> {
     if (!this.socket) throw new Error('Conexión no iniciada');
     await this.socket.rejectCall(call.id, call.from);
@@ -203,9 +249,12 @@ export class BaileysAdapter implements WhatsAppAdapter {
       version = undefined; // se usa la versión incluida en la librería
     }
 
+    const keys = makeCacheableSignalKeyStore(state.keys, baileysLog);
+    this.keys = keys;
+    this.labelsLoaded = false;
     const socket = makeWASocket({
       ...(version ? { version } : {}),
-      auth: { creds: state.creds, keys: makeCacheableSignalKeyStore(state.keys, baileysLog) },
+      auth: { creds: state.creds, keys },
       logger: baileysLog,
       browser: Browsers.ubuntu('Chrome'),
       markOnlineOnConnect: false,
@@ -261,6 +310,10 @@ export class BaileysAdapter implements WhatsAppAdapter {
         const msg = this.toIncoming(raw, type === 'append');
         if (msg) void this.emitter.emit('message', msg);
       }
+    });
+
+    socket.ev.on('labels.edit', (label) => {
+      this.labels.set(label.id, { id: label.id, name: label.name ?? '', deleted: Boolean(label.deleted) });
     });
 
     socket.ev.on('call', (calls) => {

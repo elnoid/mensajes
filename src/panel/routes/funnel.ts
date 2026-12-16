@@ -33,6 +33,8 @@ const EVENT_LABEL: Record<string, string> = {
   receipt_valid: 'Comprobante válido',
   receipt_doubtful: 'Comprobante dudoso',
   receipt_not_receipt: 'Envió una imagen que no era comprobante',
+  wa_label: 'Quedó con la etiqueta «Pagado» en WhatsApp',
+  wa_label_failed: 'No se pudo poner la etiqueta en WhatsApp',
   reminder_scheduled: 'Recordatorio agendado a su hora',
   reminder_default: 'Recordatorio al día siguiente (no se entendió la fecha)',
 };

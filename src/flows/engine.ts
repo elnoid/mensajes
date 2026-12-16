@@ -135,6 +135,8 @@ export class FlowEngine {
   private readonly jitter: number;
   private readonly definitions = new Map<number, FlowDefinition>();
   private activeFlows: FlowRow[] = [];
+  /** Etiquetas de WhatsApp a poner al terminar la transacción en curso (ver applyPendingLabels). */
+  private readonly pendingLabels: { run: FlowRunRow; contact: ContactRow; label: string }[] = [];
 
   constructor(private readonly opts: EngineOptions) {
     this.rt = opts.rt;
@@ -836,6 +838,8 @@ export class FlowEngine {
         }
       } else {
         this.stopRun(run, seq.end, 'secuencia_terminada');
+        // Pagó y ya se le envió todo: se marca también en WhatsApp Business (al salir de la transacción).
+        if (seq.end === 'paid') this.pendingLabels.push({ run, contact, label: def.receipt?.valid.tag ?? 'Pagado' });
       }
       this.event(run, null, 'sequence_end', { sequence });
       for (const job of listPendingForContact(db, connectionId, contact.id, 'ai_reply')) {
@@ -913,8 +917,22 @@ export class FlowEngine {
    * cada job (esperarlo desde adentro sería un bloqueo circular).
    */
   private async afterAdvance(hint: PresenceHint, fromJob = false): Promise<void> {
+    await this.applyPendingLabels();
     if (hint) await this.rt.adapter.sendPresence(chatJidFor(toRef(hint.contact)), hint.presence).catch(() => {});
     if (!fromJob) await this.scheduler.runDue();
+  }
+
+  /** Pone en WhatsApp las etiquetas pendientes (p. ej. «Pagado»). Un error no corta nada: queda anotado. */
+  private async applyPendingLabels(): Promise<void> {
+    const list = this.pendingLabels.splice(0);
+    for (const { run, contact, label } of list) {
+      const r = await this.rt.adapter.labelChat(chatJidFor(toRef(contact)), label).catch((err: unknown) => ({
+        ok: false as const,
+        reason: (err as Error).message,
+      }));
+      if (r.ok) this.event(run, null, 'wa_label', { etiqueta: label, creada: r.created });
+      else this.event(run, null, 'wa_label_failed', { etiqueta: label, motivo: r.reason });
+    }
   }
 
   // ───────────────────────────── envíos ─────────────────────────────

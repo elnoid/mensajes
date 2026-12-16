@@ -24,7 +24,7 @@ export const TEMA_JS = String.raw`(function () {
 `;
 
 /**
- * Lienzo del editor de flujos: mover (arrastrar o rueda), acercar/alejar, dibujar las líneas entre
+ * Lienzo del editor de flujos: mover (arrastrar), acercar/alejar (rueda o botones), dibujar las líneas entre
  * bloques y sus «+», el mapa chico y abrir el panel lateral del bloque elegido (también con #ancla).
  */
 export const LIENZO_JS = String.raw`(function () {
@@ -154,7 +154,7 @@ export const LIENZO_JS = String.raw`(function () {
       aplicar();
     }
 
-    // Mover: arrastrando (desde cualquier parte que no sea un control) o con la rueda / el trackpad.
+    // Mover: arrastrando con el mouse o el dedo (desde cualquier parte que no sea un control).
     var inicio = null, moviendo = false;
     lz.addEventListener('pointerdown', function (ev) {
       if (ev.button !== 0) return;
@@ -179,11 +179,12 @@ export const LIENZO_JS = String.raw`(function () {
     lz.addEventListener('pointerup', soltar);
     lz.addEventListener('pointercancel', soltar);
     lz.addEventListener('click', function (ev) { if (moviendo) { ev.preventDefault(); ev.stopPropagation(); moviendo = false; } }, true);
+    // La rueda solo acerca o aleja (hacia el puntero); para moverse se arrastra con el mouse.
     lz.addEventListener('wheel', function (ev) {
       if (ev.target.closest('.lz-mas[open], textarea')) return;
       ev.preventDefault();
-      if (ev.ctrlKey || ev.metaKey) zoom(ev.clientX, ev.clientY, Math.exp(-ev.deltaY * 0.002));
-      else { x -= ev.deltaX; y -= ev.deltaY; aplicar(); }
+      var d = ev.deltaMode === 1 ? ev.deltaY * 16 : ev.deltaY;
+      zoom(ev.clientX, ev.clientY, Math.exp(-limitar(d, -120, 120) * 0.0015));
     }, { passive: false });
 
     lz.querySelectorAll('[data-zoom]').forEach(function (b) {

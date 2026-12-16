@@ -289,6 +289,8 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
     jsonText?: string;
     /** Se acaban de guardar los datos de la cuenta del flujo. */
     bankSaved?: boolean;
+    /** Aviso de arriba (p. ej. «guardado» con algo a tener en cuenta). */
+    notice?: { kind: 'ok' | 'info' | 'error'; text: string };
   };
 
   const guidedForm = (o: EditorOpts, csrf: string, draft: FlowDefinition, media: MediaFiles): Html => {
@@ -457,10 +459,6 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
       <input type="hidden" name="borrador" value="${JSON.stringify(draft)}">
       <input type="hidden" name="vista" value="${o.view ?? 'lienzo'}">
       <button class="oculto" name="accion" value="actualizar" tabindex="-1" aria-hidden="true">Actualizar</button>`;
-    const saveBar: Html = html`<div class="barra-guardar">
-        <button class="primario" name="accion" value="revisar">Revisar cambios</button>
-        <a href="/c/${o.conn}/flujos/${o.name}${o.view === 'lista' ? '?modo=lista' : ''}">Descartar cambios</a>
-      </div>`;
 
     if (o.view !== 'lista') {
       return canvasForm({
@@ -469,7 +467,6 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
         media,
         mediaUrl,
         hidden: hiddenFields,
-        saveBar,
         startFields,
         stepItem,
         insertHere,
@@ -483,7 +480,7 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
       });
     }
 
-    return html`<form method="post" action="${action}" class="editor-flujo" enctype="multipart/form-data">
+    return html`<form method="post" action="${action}" class="editor-flujo" id="editor-flujo" enctype="multipart/form-data">
       ${hiddenFields}
       <section class="tarjeta inicio-flujo">
         <h2>Cómo empieza</h2>
@@ -529,7 +526,6 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
             ${intentTexts.map((t) => html`<label class="respuesta-auto">${t.label} ${bubble(t.key, t.label)}</label>`)}
           </details>`
         : ''}
-      ${saveBar}
     </form>`;
   };
 
@@ -606,6 +602,7 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
     const mode = o.advanced ? 'avanzado' : (o.view ?? 'lienzo');
     return ctx.render(req, reply, {
       ...(o.bankSaved ? { notice: { kind: 'ok' as const, text: 'Listo: los comprobantes de este flujo se revisan con estos datos desde ahora.' } } : {}),
+      ...(o.notice ? { notice: o.notice } : {}),
       title: flowTitle(o.name, saved),
       current: { id: o.conn, section: 'flujos' },
       body: html`<p class="volver"><a href="/c/${o.conn}/flujos">${icon('volver')} Flujos</a></p>
@@ -617,13 +614,17 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
             <a href="/c/${o.conn}/flujos/${o.name}?modo=lista" class="${mode === 'lista' ? 'activa' : ''}">Lista</a>
             <a href="/c/${o.conn}/flujos/${o.name}?modo=avanzado" class="${mode === 'avanzado' ? 'activa' : ''}">Avanzado (JSON)</a>
           </nav>
-          ${lienzo
-            ? html`<span class="barra-editor-acciones">
-                <a class="boton boton-chico" href="#cajon-ia">${icon('ia')} IA del flujo</a>
-                <a class="boton boton-chico" href="#cajon-donde">${icon('telefono')} Dónde funciona</a>
-                <a class="boton boton-chico" href="#cajon-versiones">${icon('reloj')} Versiones</a>
-              </span>`
-            : ''}
+          ${o.advanced
+            ? ''
+            : html`<span class="barra-editor-acciones">
+                ${lienzo
+                  ? html`<a class="boton boton-chico" href="#cajon-ia">${icon('ia')} IA del flujo</a>
+                      <a class="boton boton-chico" href="#cajon-donde">${icon('telefono')} Dónde funciona</a>
+                      <a class="boton boton-chico" href="#cajon-versiones">${icon('reloj')} Versiones</a>`
+                  : ''}
+                <a class="boton boton-chico descartar" href="/c/${o.conn}/flujos/${o.name}${o.view === 'lista' ? '?modo=lista' : ''}">Descartar</a>
+                <button class="primario boton-chico" form="editor-flujo" name="accion" value="guardar">${icon('check')} Guardar cambios</button>
+              </span>`}
         </div>
         ${o.problems?.length
           ? html`<div class="aviso aviso-error" role="alert"><strong>No se guardó: corrige esto primero.</strong>
@@ -677,6 +678,21 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
     return true;
   };
 
+  /** Guarda una versión ya validada, la activa en los bots y la anota en la auditoría (null si no cambió nada). */
+  const commitFlow = (req: FastifyRequest, conn: string, owner: FlowOwner, name: string, base: FlowDefinition, v: Validation) => {
+    const row = savePanelFlowVersion(db, owner, name, v.json!, v.hash!, req.user!.id);
+    if (!row) return null;
+    reloadOwner(owner);
+    logPanelAction(db, {
+      userId: req.user!.id,
+      connectionId: conn,
+      action: 'guardar_flujo',
+      detail: { flujo: name, version: row.version, cambios: diffFlows(base, v.definition!).map((d) => d.label) },
+      at: ctx.now(),
+    });
+    return row;
+  };
+
   const review = async (req: FastifyRequest, reply: FastifyReply) => {
     const found = flowFor(req, reply);
     if (!found) return reply;
@@ -688,6 +704,7 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
 
     let raw: unknown;
     let draft: FlowDefinition | undefined;
+    let saveNow = false;
     const pre: string[] = [];
     if (advanced) {
       try {
@@ -703,7 +720,8 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
       pre.push(...(await applyUploads(draft, uploadsByRequest.get(req) ?? {}, mediaDirOf(conn))));
       const bankSaved = saveBankField(req, conn, owner, name);
       const accion = field(req.body, 'accion');
-      if (accion && accion !== 'revisar') {
+      saveNow = accion === 'guardar';
+      if (accion && accion !== 'revisar' && accion !== 'guardar') {
         if (accion === 'cuenta_pago') {
           return editor(req, reply, { conn, owner, name, base: baseRow, advanced: false, view, draft, problems: pre, bankSaved });
         }
@@ -731,9 +749,38 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
         ...(advanced ? { jsonText: field(req.body, 'json') } : draft ? { draft } : {}),
       });
     }
+    const stale = baseRow.version !== active.version;
+    // «Guardar cambios» del editor guiado: se guarda directo, sin pasar por la página de revisión.
+    if (saveNow) {
+      if (stale) {
+        reply.code(409);
+        return editor(req, reply, {
+          conn,
+          owner,
+          name,
+          base: baseRow,
+          advanced: false,
+          view,
+          problems: [`Mientras editabas se activó otra versión (${active.version}). Descarta los cambios y vuelve a abrir el editor.`],
+          ...(draft ? { draft } : {}),
+        });
+      }
+      const row = commitFlow(req, conn, owner, name, base, v);
+      const lista = view === 'lista' ? '&modo=lista' : '';
+      if (!row) return reply.redirect(`/c/${conn}/flujos/${name}?aviso=sin_cambios${lista}`, 303);
+      if (!v.warnings.length) return reply.redirect(`/c/${conn}/flujos/${name}?aviso=flujo_guardado${lista}`, 303);
+      return editor(req, reply, {
+        conn,
+        owner,
+        name,
+        base: row,
+        advanced: false,
+        view,
+        notice: { kind: 'info', text: `Flujo guardado (versión ${row.version}). Ojo: ${v.warnings.join(' ')}` },
+      });
+    }
     const diff = diffFlows(base, v.definition);
     const csrf = req.session!.csrf_token;
-    const stale = baseRow.version !== active.version;
     return ctx.render(req, reply, {
       title: `Revisar ${flowTitle(name, base)}`,
       current: { id: conn, section: 'flujos' },
@@ -840,16 +887,8 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
     if (v.problems.length > 0 || !v.json || !v.hash) {
       return errorPage(ctx, req, reply, 422, `No se guardó: ${v.problems.join('; ')}`);
     }
-    const row = savePanelFlowVersion(db, owner, name, v.json, v.hash, req.user!.id);
+    const row = commitFlow(req, conn, owner, name, base, v);
     if (!row) return reply.redirect(`/c/${conn}/flujos/${name}?aviso=sin_cambios`, 303);
-    reloadOwner(owner);
-    logPanelAction(db, {
-      userId: req.user!.id,
-      connectionId: conn,
-      action: 'guardar_flujo',
-      detail: { flujo: name, version: row.version, cambios: diffFlows(base, v.definition!).map((d) => d.label) },
-      at: ctx.now(),
-    });
     return reply.redirect(`/c/${conn}/flujos/${name}?aviso=flujo_guardado`, 303);
   });
 

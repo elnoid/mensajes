@@ -390,6 +390,39 @@ describe('flujo de costura: comprobantes', () => {
     expect(t.run()).toMatchObject({ status: 'paid', end_reason: 'secuencia_terminada' });
   });
 
+  it('al terminar de enviar «Si paga» el chat queda con la etiqueta «Pagado» de WhatsApp Business', async () => {
+    const t = await iniciar();
+    t.a.labels.push({ id: '1', name: 'Nuevo cliente', deleted: false }, { id: '4', name: 'Pagado', deleted: false });
+    await hastaUrgencia(t);
+    t.ai.receipts.next.push({ status: 'valid', amount: 10000 });
+    await t.imagen();
+    await t.advance(60 * MIN);
+    expect(t.a.labelsOf(`${CLIENTA.lid}@lid`)).toEqual(['Pagado']);
+    expect(t.a.labels).toHaveLength(2); // usó la que ya había, no creó otra
+    const ev = listFlowEvents(t.db, 'ventas', t.run().id).find((e) => e.event === 'wa_label');
+    expect(JSON.parse(ev!.detail_json!)).toEqual({ etiqueta: 'pagado', creada: false });
+  });
+
+  it('si el número no tiene la etiqueta la crea; si no es WhatsApp Business, igual termina como pagada', async () => {
+    const t = await iniciar();
+    await hastaUrgencia(t);
+    t.ai.receipts.next.push({ status: 'valid' });
+    await t.imagen();
+    await t.advance(60 * MIN);
+    expect(t.a.labels).toEqual([{ id: '1', name: 'Pagado', deleted: false }]);
+    expect(t.a.labelsOf(`${CLIENTA.lid}@lid`)).toEqual(['Pagado']);
+
+    const u = await iniciar();
+    u.a.noBusiness = true;
+    await hastaUrgencia(u);
+    u.ai.receipts.next.push({ status: 'valid' });
+    await u.imagen();
+    await u.advance(60 * MIN);
+    expect(u.run()).toMatchObject({ status: 'paid' });
+    const ev = listFlowEvents(u.db, 'ventas', u.run().id).find((e) => e.event === 'wa_label_failed');
+    expect(JSON.parse(ev!.detail_json!)).toMatchObject({ motivo: 'el número no es de WhatsApp Business' });
+  });
+
   it('comprobante válido días después del seguimiento (sin límite de fecha)', async () => {
     const t = await iniciar();
     await hastaUrgencia(t);

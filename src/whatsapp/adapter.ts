@@ -54,6 +54,9 @@ export type OutgoingMedia =
 /** Presencia visible en el chat: "escribiendo…", "grabando audio…" o nada. */
 export type ChatPresence = 'composing' | 'recording' | 'paused';
 
+/** Resultado de etiquetar un chat en WhatsApp. */
+export type LabelResult = { ok: true; labelId: string; created: boolean } | { ok: false; reason: string };
+
 export type ConnectionStatus = 'connecting' | 'qr' | 'open' | 'reconnecting' | 'logged_out' | 'stopped';
 
 export type AdapterEvents = {
@@ -85,6 +88,11 @@ export interface WhatsAppAdapter {
   /** Muestra "escribiendo…"/"grabando audio…" en el chat. Los errores no deben cortar el flujo. */
   sendPresence(chatId: string, presence: ChatPresence): Promise<void>;
   rejectCall(call: IncomingCall): Promise<void>;
+  /**
+   * Pone al chat una etiqueta de WhatsApp Business (p. ej. «Pagado»); si no existe con ese nombre, la
+   * crea. Solo funciona en números de WhatsApp Business: si no se puede, devuelve el motivo sin lanzar.
+   */
+  labelChat(chatId: string, label: string): Promise<LabelResult>;
   /** Descarga la imagen o documento de un mensaje recibido hace poco (null si no se puede). */
   downloadMedia(msg: IncomingMessage): Promise<Buffer | null>;
   on<E extends keyof AdapterEvents>(event: E, handler: Handler<AdapterEvents[E]>): void;

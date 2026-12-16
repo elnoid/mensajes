@@ -563,6 +563,48 @@ describe('panel: editor en lienzo', () => {
     expect(nueva).toMatchObject({ wait_reply_s: 600, on_timeout: 'continue', on_no: { tag: 'dijo que no' } });
   });
 
+  it('«Guardar cambios» (arriba a la derecha) guarda directo, sin la página de revisión', async () => {
+    const { b, def } = await setup();
+    const page = (await b.get('/c/ventas/flujos/costura')).body;
+    expect(page).toMatch(/<button class="primario boton-chico" form="editor-flujo" name="accion" value="guardar">/);
+    expect(page).toContain('id="editor-flujo"');
+    expect(page).not.toContain('Revisar cambios');
+    const res = await submitEditor(b, { 'texto:bienvenida': `${def.texts.bienvenida} (directo)` }, 'guardar', page);
+    expect(res.statusCode).toBe(303);
+    expect(res.headers.location).toBe('/c/ventas/flujos/costura?aviso=flujo_guardado');
+    const v2 = getActiveFlow(env.db, null, 'costura')!;
+    expect(v2.version).toBe(2);
+    expect((JSON.parse(v2.definition_json) as FlowDefinition).texts.bienvenida).toContain('(directo)');
+    expect(listPanelAudit(env.db, 'ventas').at(-1)).toMatchObject({ action: 'guardar_flujo' });
+
+    // Sin cambios: no crea versión
+    const same = await submitEditor(b, {}, 'guardar', (await b.get('/c/ventas/flujos/costura?modo=lista')).body);
+    expect(same.headers.location).toBe('/c/ventas/flujos/costura?aviso=sin_cambios&modo=lista');
+    expect(listFlowVersions(env.db, null, 'costura')).toHaveLength(2);
+  });
+
+  it('al guardar directo: un error no guarda, otra versión activada a medias se avisa y las advertencias se muestran', async () => {
+    const { b, def } = await setup();
+    const page = (await b.get('/c/ventas/flujos/costura')).body;
+    const vacio = await submitEditor(b, { 'texto:bienvenida': '' }, 'guardar', page);
+    expect(vacio.statusCode).toBe(422);
+    expect(vacio.body).toContain('No se guardó');
+    expect(listFlowVersions(env.db, null, 'costura')).toHaveLength(1);
+
+    // Otra pestaña guarda primero: esta no pisa la versión nueva
+    await submitEditor(b, { 'texto:bienvenida': `${def.texts.bienvenida} (otra)` }, 'guardar', page);
+    const tarde = await submitEditor(b, { 'texto:bienvenida': `${def.texts.bienvenida} (tarde)` }, 'guardar', page);
+    expect(tarde.statusCode).toBe(409);
+    expect(tarde.body).toContain('Mientras editabas se activó otra versión (2)');
+    expect(listFlowVersions(env.db, null, 'costura')).toHaveLength(2);
+
+    // Apagar el flujo se guarda, pero avisa
+    const fresh = (await b.get('/c/ventas/flujos/costura')).body;
+    const apagado = await submitEditor(b, { estado: 'apagado' }, 'guardar', fresh);
+    expect(apagado.statusCode).toBe(200);
+    expect(apagado.body).toContain('Flujo guardado (versión 3). Ojo: El flujo quedará apagado');
+  });
+
   it('sirve los scripts del lienzo y del modo oscuro sin iniciar sesión', async () => {
     env = await panelWithBot();
     for (const url of ['/static/lienzo.js', '/static/tema.js']) {
