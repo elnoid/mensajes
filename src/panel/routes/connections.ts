@@ -1,19 +1,27 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import QRCode from 'qrcode';
+import { adRows, LOSING_DAYS, LOSING_MIN_TRACKED_DAYS, losingAds, salesByAd, spendByAd } from '../../ads/attribution.js';
+import { readMetaConfig } from '../../ads/config.js';
+import { adSpendForDays, type SpendResult } from '../../ads/spend.js';
 import { localDayAt, localParts } from '../../core/time.js';
-import { aiCostSince } from '../../db/repos/ai-calls.js';
+import { firstAdReferralAt } from '../../db/repos/ad-referrals.js';
+import { listFlowsWithOwnAiContext } from '../../db/repos/ai-contexts.js';
 import { type ConnectionRow, getConnection } from '../../db/repos/connections.js';
+import { logPanelAction } from '../../db/repos/panel-auth.js';
 import { countOwnedConnections, isAdmin, listPanelUsers, userConnectionIds } from '../../db/repos/panel-users.js';
-import { BoardDescriber } from '../board.js';
-import { avatar, chatCard } from '../cards.js';
+import { GOAL_KINDS, type GoalKind, getSalesGoal, isGoalKind, parseGoalValue, type SalesGoal, setSalesGoal } from '../../db/repos/sales-goals.js';
+import { salesAlerts } from '../alerts.js';
+import { accountDir } from '../../flows/loader.js';
+import { avatar } from '../cards.js';
 import { columnChart } from '../charts.js';
-import { type PanelContext, query } from '../context.js';
+import { field, type PanelContext } from '../context.js';
 import { dayKey, fmtDay, fmtShort, type Html, html, raw } from '../html.js';
 import { icon } from '../icons.js';
 import { connectionMark, csrfField, statusBadge } from '../layout.js';
 import { usageText } from './accounts.js';
-import { activityByDay, connectionSummary, listBoard } from '../queries.js';
-import { scopeFor, scopeSelector, withScope } from '../scope.js';
+import { bucketer, parsePeriod } from '../period.js';
+import { connectionSummary, listBoard, type SalesPoint, salesByBucket, salesByFlow } from '../queries.js';
+import { type Scope, scopeFor, scopeSelector, withScope } from '../scope.js';
 import { errorPage } from '../server.js';
 import { cloudInfo } from '../../whatsapp/cloud/credentials.js';
 import { countUnreadNotices, listUnreadNotices, markNoticesRead } from '../../db/repos/panel-notices.js';
@@ -93,6 +101,102 @@ function numberLinks(ctx: PanelContext, conn: string): Html {
     ${api ? html`<li><a href="/c/${conn}/api-oficial">Pasar a la API oficial</a><small>Sin QR ni riesgo de bloqueo por bot.</small></li>` : ''}`;
 }
 
+/** Avisos del bot sin leer (lo que en QR llega también al chat «Yo»; la API oficial no tiene ese chat). */
+function noticesCard(ctx: PanelContext, req: FastifyRequest, conn: string, scope: Scope): Html | '' {
+  const unread = countUnreadNotices(ctx.db, scope.ids);
+  if (!unread) return '';
+  const now = ctx.now();
+  const tz = getConnection(ctx.db, conn)!.timezone;
+  const notices = listUnreadNotices(ctx.db, scope.ids, 8);
+  const name = (id: string) => scope.numbers.find((n) => n.id === id)?.name ?? id;
+  return html`<section class="tarjeta avisos-bot" id="avisos">
+    <h2>Avisos del bot <span class="n">${unread}</span></h2>
+    <ul>${notices.map(
+      (n) => html`<li><p>${n.text}</p>
+        <small>${scope.all ? `${name(n.connection_id)} · ` : ''}${fmtShort(n.created_at, now, tz)}</small></li>`,
+    )}</ul>
+    ${unread > notices.length ? html`<p class="sutil">Y ${unread - notices.length} más.</p>` : ''}
+    <form method="post" action="${withScope(scope, `/c/${conn}/avisos/leidos`)}">${csrfField(req.session!.csrf_token)}
+      <button>Marcar como leídos</button></form>
+  </section>`;
+}
+
+const GOAL_LABEL: Record<GoalKind, string> = { monto: 'Monto en pesos', ventas: 'Cantidad de ventas', roas: 'ROAS mínimo' };
+
+const pesos = (n: number) => `$${Math.round(n).toLocaleString('es-CL')}`;
+
+/** Meta escrita como se lee: "$150.000 vendidos", "20 ventas", "ROAS 2,5". */
+export function goalText(g: SalesGoal): string {
+  if (g.kind === 'monto') return `${pesos(g.value)} vendidos`;
+  if (g.kind === 'ventas') return `${g.value.toLocaleString('es-CL')} ${g.value === 1 ? 'venta' : 'ventas'}`;
+  return `ROAS ${g.value.toLocaleString('es-CL', { maximumFractionDigits: 2 })}`;
+}
+
+/** Valor de la meta como se escribe en el formulario ("150.000", "20", "2,5"). */
+const goalInput = (g: SalesGoal | null) => (g ? g.value.toLocaleString('es-CL', { maximumFractionDigits: 2 }) : '');
+
+/** Tarjeta «Meta del día»: avance de hoy en todos los números de la cuenta, y el formulario para cambiarla. */
+/** ROAS de hoy para la meta: null si no hay Meta Ads conectado; `spend` 0 si todavía no hay gasto. */
+type RoasToday = { roas: number; spend: number } | null;
+
+const fmtRoas = (n: number) => n.toLocaleString('es-CL', { maximumFractionDigits: 2 });
+
+function goalCard(req: FastifyRequest, conn: string, goal: SalesGoal | null, today: SalesPoint, numbers: number, roasToday: RoasToday): Html {
+  const csrf = csrfField(req.session?.csrf_token);
+  const form = html`<form method="post" action="/c/${conn}/meta" class="meta-form">${csrf}
+      <label>Tipo de meta <select name="tipo">
+        ${GOAL_KINDS.map((k) => html`<option value="${k}" ${goal?.kind === k ? 'selected' : ''}>${GOAL_LABEL[k]}</option>`)}
+      </select></label>
+      <label>Meta por día <input name="valor" required inputmode="decimal" autocomplete="off" value="${goalInput(goal)}"
+        placeholder="Ej.: 150.000"></label>
+      <button class="primario">Guardar meta</button>
+    </form>`;
+  const where = numbers > 1 ? ` en tus ${numbers} números` : '';
+  if (!goal) {
+    return html`<section id="meta" class="tarjeta meta">
+      <h2>Meta del día</h2>
+      <p class="sutil">Ponte una meta para hoy: un monto en pesos, una cantidad de ventas o un ROAS mínimo. Se mide${where} y
+        vuelve a cero cada día.</p>
+      <details class="meta-editar"><summary>Poner una meta</summary>${form}</details>
+    </section>`;
+  }
+  let progress: Html;
+  if (goal.kind === 'roas' && !roasToday) {
+    progress = html`<p class="sutil">El ROAS se mide con lo que gastas en Meta Ads:
+      <a href="/c/${conn}/meta-ads">conecta tu cuenta publicitaria</a> para ver cómo vas.</p>`;
+  } else if (goal.kind === 'roas' && roasToday!.spend === 0) {
+    progress = html`<p class="sutil">Hoy todavía no hay gasto en Meta Ads: el ROAS se calcula apenas haya.</p>`;
+  } else if (goal.kind === 'roas') {
+    const roas = roasToday!.roas;
+    const pct = Math.min(100, Math.round((roas / goal.value) * 100));
+    progress = html`<div class="meta-avance">
+        <span class="pista" role="progressbar" aria-label="Avance de la meta" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}">
+          <span class="relleno ancho-${pct}${roas >= goal.value ? ' cumplida' : ''}"></span></span>
+        <p><strong>Hoy vas en ROAS ${fmtRoas(roas)}</strong> (${pct} %) ·
+          ${roas >= goal.value ? html`<span class="meta-cumplida">${icon('check')}Meta cumplida</span>` : `te falta llegar a ${fmtRoas(goal.value)}`}</p>
+      </div>`;
+  } else {
+    const done = goal.kind === 'monto' ? today.amount : today.paid;
+    const pct = Math.min(100, Math.round((done / goal.value) * 100));
+    const left = goal.value - done;
+    const fmt = (n: number) => (goal.kind === 'monto' ? pesos(n) : `${n.toLocaleString('es-CL')} ${n === 1 ? 'venta' : 'ventas'}`);
+    progress = html`<div class="meta-avance">
+        <span class="pista" role="progressbar" aria-label="Avance de la meta" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}">
+          <span class="relleno ancho-${pct}${left <= 0 ? ' cumplida' : ''}"></span></span>
+        <p><strong>Llevas ${fmt(done)}</strong> (${pct} %) ·
+          ${left <= 0 ? html`<span class="meta-cumplida">${icon('check')}Meta cumplida</span>` : `faltan ${fmt(left)}`}</p>
+      </div>`;
+  }
+  return html`<section id="meta" class="tarjeta meta">
+    <div class="meta-cabeza"><h2>Meta del día</h2><strong>${goalText(goal)}</strong><span class="sutil">hoy${where}</span></div>
+    ${progress}
+    <details class="meta-editar"><summary>Cambiar meta</summary>
+      ${form}
+      <form method="post" action="/c/${conn}/meta/quitar" class="meta-quitar">${csrf}<button class="enlace">Quitar la meta</button></form>
+    </details>
+  </section>`;
+}
+
 export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void {
   const { db } = ctx;
 
@@ -106,9 +210,11 @@ export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void 
     const card = (c: ConnectionRow) => {
       const s = connectionSummary(db, c.id, now, localDayAt(now, 0, 0, 0, c.timezone));
       const { counts } = listBoard(db, c.id, {}, now, { perLane: 0 });
-      return html`<a class="tarjeta conexion" href="/c/${c.id}">
+      const status = ctx.connectionStatus(c.id);
+      // Un número sin conectar lleva a su página (con el QR); uno conectado, a su resumen de ventas.
+      return html`<a class="tarjeta conexion" href="/c/${c.id}${status === 'open' ? '' : '/numero'}">
         <span class="conexion-cabeza">${connectionMark(c, 'grande')}
-          <span><strong>${c.name}</strong>${statusBadge(ctx.connectionStatus(c.id))}</span></span>
+          <span><strong>${c.name}</strong>${statusBadge(status)}</span></span>
         <span class="conexion-datos">
           <span><strong>${s.startedToday}</strong> ${s.startedToday === 1 ? 'persona escribió' : 'personas escribieron'} hoy</span>
           <span><strong>${s.activeRuns}</strong> en el flujo</span>
@@ -182,157 +288,279 @@ export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void 
     const now = ctx.now();
     const c = getConnection(db, conn)!;
     const tz = c.timezone;
-    const dias = query(req, 'dias') === '30' ? 30 : 7;
+    const q = (req.query ?? {}) as Record<string, string | undefined>;
+    const p = parsePeriod({ periodo: q.periodo, desde: q.desde, hasta: q.hasta, dias: q.dias }, now, tz);
     const scope = scopeFor(ctx, req, conn);
-    const ids = scope.ids;
-    const names = new Map(scope.numbers.map((n) => [n.id, n.name]));
+    const { points, totals } = salesByBucket(db, scope.ids, p.from, p.to, p.buckets.length, bucketer(p, tz));
+    const flows = salesByFlow(db, scope.ids, p.from, p.to);
+    const withAi = new Set(listFlowsWithOwnAiContext(db, c.owner_id));
+    // Meta y avisos: de toda la cuenta y de este momento, sin importar el período ni el número elegido.
+    const accountIds = scope.numbers.map((x) => x.id);
+    const goal = getSalesGoal(db, c.owner_id);
+    const today = parsePeriod({}, now, tz);
+    const todayTotals = salesByBucket(db, accountIds, today.from, today.to, 1, () => 0).totals;
+    const alerts = salesAlerts(db, scope.numbers, (id) => ctx.connectionStatus(id), now, conn);
 
-    // Días locales del período (el último es hoy) y el período anterior, para comparar.
-    const dayList = Array.from({ length: dias }, (_, i) => localDayAt(now, i - dias + 1, 0, 0, tz));
-    const from = dayList[0]!;
-    const to = localDayAt(now, 1, 0, 0, tz);
-    const prevFrom = localDayAt(now, -2 * dias + 1, 0, 0, tz);
-    const dayOf = (iso: string) => dayKey(iso, tz);
-    const cur = activityByDay(db, ids, dayList.map((d) => dayKey(d, tz)), from, to, dayOf);
-    const prev = activityByDay(db, ids, [], prevFrom, from, dayOf).totals;
+    // Meta Ads: el gasto es de toda la cuenta publicitaria, así que se compara con las ventas de todos los números.
+    const metaCfg = ctx.opts.metaAds ? readMetaConfig(accountDir(ctx.opts.dataDir ?? 'data', c.owner_id)) : null;
+    const periodDays = p.byHour ? [dayKey(p.from, tz)] : p.buckets.map((d) => dayKey(d, tz));
+    const todayKey = dayKey(today.from, tz);
+    // Aviso de anuncio que pierde: últimos 7 días, pero solo desde el día siguiente al primer anuncio guardado
+    // (antes no se sabía de qué anuncio venía cada clienta y sus ventas no se contarían).
+    const tracked = firstAdReferralAt(db, accountIds);
+    const trackFrom = tracked ? localDayAt(tracked, 1, 0, 0, tz) : null;
+    const weekFrom = parsePeriod({ periodo: '7' }, now, tz).from;
+    const lossFrom = trackFrom && trackFrom > weekFrom ? trackFrom : weekFrom;
+    const lossReady = trackFrom !== null && now.getTime() - trackFrom.getTime() >= LOSING_MIN_TRACKED_DAYS * 86_400_000;
+    const lossDays = lossReady ? parsePeriod({ periodo: '7' }, now, tz).buckets.filter((d) => d >= lossFrom).map((d) => dayKey(d, tz)) : [];
+    let spend: SpendResult | null = null;
+    if (metaCfg && ctx.opts.metaAds) {
+      const all = [...new Set([...periodDays, todayKey, ...lossDays])];
+      const yesterday = dayKey(parsePeriod({ periodo: 'ayer' }, now, tz).from, tz);
+      spend = await adSpendForDays(db, ctx.opts.metaAds, metaCfg, c.owner_id, all, yesterday, now);
+    }
+    const periodSpend = spend ? periodDays.reduce((a, d) => a + (spend!.byDay.get(d) ?? 0), 0) : 0;
+    const accountSales =
+      scope.all || accountIds.length === 1 ? totals.amount : salesByBucket(db, accountIds, p.from, p.to, 1, () => 0).totals.amount;
+    const todaySpend = spend?.byDay.get(todayKey) ?? 0;
+    const roasToday: RoasToday = spend ? { spend: todaySpend, roas: todaySpend > 0 ? todayTotals.amount / todaySpend : 0 } : null;
+    const roas = spend && periodSpend > 0 ? accountSales / periodSpend : null;
+    const allNumbers = accountIds.length > 1 && !scope.all ? ` de tus ${accountIds.length} números` : '';
+    if (spend?.error && (spend.error.kind === 'token' || spend.error.kind === 'permiso')) {
+      alerts.unshift({ kind: 'meta_ads', text: spend.error.message, href: `/c/${conn}/meta-ads`, action: 'Revisar la conexión' });
+    }
+    // Ventas por anuncio (de todos los números: el gasto es de toda la cuenta publicitaria).
+    const ads = adRows(salesByAd(db, accountIds, p.from, p.to), spend && metaCfg ? spendByAd(db, metaCfg, c.owner_id, periodDays) : null);
+    const showAds = ads.some((r) => r.adId !== null);
+    if (spend && metaCfg && lossDays.length > 0) {
+      const losing = losingAds(adRows(salesByAd(db, accountIds, lossFrom, today.to), spendByAd(db, metaCfg, c.owner_id, lossDays)));
+      const since = lossFrom > weekFrom ? `desde el ${fmtDay(lossFrom, now, tz)}` : `en los últimos ${LOSING_DAYS} días`;
+      for (const a of losing.slice(0, 2)) {
+        alerts.push({
+          kind: 'anuncio_pierde',
+          text: `El anuncio «${a.name}» gastó ${pesos(a.spend!)} ${since} y vendió ${pesos(a.amount)} (ROAS ${fmtRoas(a.amount / a.spend!)}): gasta más de lo que vende.`,
+          href: withScope(scope, `/c/${conn}?periodo=7#anuncios`),
+          action: 'Ver anuncios',
+        });
+      }
+      if (losing.length > 2) {
+        alerts.push({
+          kind: 'anuncio_pierde',
+          text: `Y ${losing.length - 2} ${losing.length - 2 === 1 ? 'anuncio más' : 'anuncios más'} con ROAS menor que 1.`,
+          href: withScope(scope, `/c/${conn}?periodo=7#anuncios`),
+          action: 'Ver anuncios',
+        });
+      }
+    }
 
-    const s = connectionSummary(db, ids, now, localDayAt(now, 0, 0, 0, tz));
-    const { rows, counts } = listBoard(db, ids, {}, now, { carril: 'atencion', perLane: 3 });
-    const describer = new BoardDescriber(db, conn, now, tz);
-    const ai30 = ids
-      .map((id) => aiCostSince(db, id, new Date(now.getTime() - 30 * 86_400_000)))
-      .reduce((a, b) => ({ ...a, calls: a.calls + b.calls, costUsd: a.costUsd + b.costUsd }));
-    const chats = (q: string) => withScope(scope, `/c/${conn}/chats?${q}`);
-
-    const money = (n: number) => `$${n.toLocaleString('es-CL')}`;
-    const plural = (n: number, one: string, many: string) => `${n.toLocaleString('es-CL')} ${n === 1 ? one : many}`;
-    const delta = (a: number, b: number, fmt: (n: number) => string = String) => {
-      const d = a - b;
-      if (d === 0) return html`<small>igual que los ${dias} días anteriores</small>`;
-      return html`<small><span aria-hidden="true">${d > 0 ? '▲' : '▼'}</span> ${d > 0 ? '+' : '−'}${fmt(Math.abs(d))} vs. los ${dias} días anteriores</small>`;
-    };
-    const conversion = cur.totals.started > 0 ? Math.round((cur.totals.paid / cur.totals.started) * 100) : null;
-    const prevConversion = prev.started > 0 ? Math.round((prev.paid / prev.started) * 100) : null;
+    const money = (n: number) => `${n < 0 ? '−' : ''}$${Math.abs(Math.round(n)).toLocaleString('es-CL')}`;
+    const count = (n: number) => n.toLocaleString('es-CL');
+    const percent = (a: number, b: number) =>
+      b > 0 ? `${((a / b) * 100).toLocaleString('es-CL', { maximumFractionDigits: 1 })} %` : '—';
+    const here = (extra: string) => withScope(scope, `/c/${conn}${extra ? `?${extra}` : ''}`);
 
     const shortFmt = new Intl.DateTimeFormat('es-CL', { weekday: 'short', day: 'numeric', timeZone: tz });
-    const label = (d: Date, i: number) => {
-      if (dias === 7) return shortFmt.format(d).replace(/\./g, '').replace(',', '');
-      return i % 5 === (dias - 1) % 5 ? String(localParts(d, tz).day) : '';
-    };
-    const unreadNotices = countUnreadNotices(db, ids);
-    const notices = listUnreadNotices(db, ids, 8);
-    const noticesCard: Html | '' = unreadNotices
-      ? html`<section class="tarjeta avisos-bot" id="avisos">
-          <h2>Avisos del bot <span class="n">${unreadNotices}</span></h2>
-          <ul>${notices.map(
-            (n) => html`<li><p>${n.text}</p>
-              <small>${scope.all ? `${names.get(n.connection_id) ?? n.connection_id} · ` : ''}${fmtShort(n.created_at, now, tz)}</small></li>`,
-          )}</ul>
-          ${unreadNotices > notices.length ? html`<p class="sutil">Y ${unreadNotices - notices.length} más.</p>` : ''}
-          <form method="post" action="${withScope(scope, `/c/${conn}/avisos/leidos`)}">${csrfField(req.session!.csrf_token)}
-            <button >Marcar como leídos</button></form>
-        </section>`
-      : '';
-    const nowItem = (n: number, text: string, href: string, alerta = false) =>
-      html`<li><a href="${href}" class="${alerta && n > 0 ? 'alerta' : ''}"><strong>${n}</strong><span>${text}</span></a></li>`;
+    const short = (d: Date) => shortFmt.format(d).replace(/\./g, '').replace(',', '');
+    const two = (n: number) => String(n).padStart(2, '0');
+    const n = p.buckets.length;
+    const step = n <= 10 ? 1 : Math.ceil(n / 7);
+    const columnLabel = (d: Date, i: number) =>
+      p.byHour ? (i % 3 === 0 ? `${two(i)}h` : '') : step === 1 ? short(d) : (n - 1 - i) % step === 0 ? String(localParts(d, tz).day) : '';
+    const longLabel = (d: Date, i: number) => (p.byHour ? `${two(i)}:00 a ${two((i + 1) % 24)}:00` : fmtDay(d, now, tz));
+    const detail = (x: SalesPoint) =>
+      x.arrived === 0 && x.paid === 0
+        ? 'sin movimiento'
+        : `${count(x.arrived)} ${x.arrived === 1 ? 'llegó' : 'llegaron'} · ${count(x.paid)} ${x.paid === 1 ? 'compró' : 'compraron'}${x.paid ? ` · ${money(x.amount)}` : ''}`;
+    const best = totals.paid > 0 ? points.findIndex((x) => x.paid === Math.max(...points.map((y) => y.paid))) : -1;
+    const badge =
+      best < 0 ? undefined : p.byHour ? `Mejor hora: ${two(best)}:00` : `Mejor día: ${short(p.buckets[best]!)}`;
+
+    const periods: { key: string; label: string; query: string }[] = [
+      { key: 'hoy', label: 'Hoy', query: '' },
+      { key: 'ayer', label: 'Ayer', query: 'periodo=ayer' },
+      { key: '7', label: '7 días', query: 'periodo=7' },
+      { key: '30', label: '30 días', query: 'periodo=30' },
+    ];
+    const kpi = (label: string, value: string, note: string | Html, cls = '') =>
+      html`<div class="kpi${cls}"><span>${label}</span><strong>${value}</strong><small>${note}</small></div>`;
+    const spendNote = !ctx.opts.metaAds
+      ? 'Meta Ads no disponible'
+      : !spend
+        ? html`<a href="/c/${conn}/meta-ads">Conectar Meta Ads</a>`
+        : spend.error
+          ? html`<span class="texto-alerta">No se pudo leer Meta: se muestra lo guardado.</span> <a href="/c/${conn}/meta-ads">Ajustes</a>`
+          : spend.missing > 0
+            ? html`Faltan ${spend.missing} ${spend.missing === 1 ? 'día' : 'días'} por leer · <a href="/c/${conn}/meta-ads">Ajustes</a>`
+            : html`en Meta Ads · <a href="/c/${conn}/meta-ads">Ajustes</a>`;
+    const kept = accountSales - periodSpend;
 
     return ctx.render(req, reply, {
       title: c.name,
       current: { id: conn, section: 'resumen' },
-      body: html`<div class="encabezado"><h1>Resumen</h1>
+      body: html`<div class="tablero-ventas">
+        <div class="encabezado tv-cabeza"><h1>Resumen de ventas</h1>
           <nav class="segmentos" aria-label="Período">
-            <a href="${withScope(scope, `/c/${conn}`)}" class="${dias === 7 ? 'activa' : ''}" ${dias === 7 ? html`aria-current="page"` : ''}>7 días</a>
-            <a href="${withScope(scope, `/c/${conn}?dias=30`)}" class="${dias === 30 ? 'activa' : ''}" ${dias === 30 ? html`aria-current="page"` : ''}>30 días</a>
-          </nav></div>
-        ${scopeSelector(ctx, req, scope, '', dias === 30 ? 'dias=30' : '')}
-        <div class="resumen">
-          <div class="resumen-principal">
-            <div class="kpis">
-              <div class="kpi"><span>Personas que escribieron</span><strong>${cur.totals.started}</strong>${delta(cur.totals.started, prev.started)}</div>
-              <div class="kpi"><span>Aportes confirmados</span><strong>${cur.totals.paid}</strong>
-                <small>${money(cur.totals.amount)} en total</small></div>
-              <div class="kpi"><span>Aportaron</span><strong>${conversion === null ? '—' : `${conversion} %`}</strong>
-                ${conversion !== null && prevConversion !== null
-                  ? delta(conversion, prevConversion, (n) => `${n} pts`)
-                  : html`<small>de las personas que escribieron</small>`}</div>
-            </div>
-            <section class="tarjeta grafico-tarjeta">
-              ${columnChart({
-                id: 'chats',
-                title: 'Mensajes diarios',
-                total: plural(cur.totals.started, 'persona', 'personas'),
-                valueLabel: 'Personas',
-                empty: 'Nadie escribió en este período.',
-                columns: cur.points.map((p, i) => ({
-                  label: label(dayList[i]!, i),
-                  longLabel: fmtDay(dayList[i]!, now, tz),
-                  value: p.started,
-                  detail: p.started ? plural(p.started, 'persona escribió', 'personas escribieron') : 'nadie escribió',
-                })),
-              })}
-            </section>
-            <section class="tarjeta grafico-tarjeta">
-              ${columnChart({
-                id: 'aportes',
-                title: 'Compras diarias',
-                total: `${plural(cur.totals.paid, 'aporte', 'aportes')} · ${money(cur.totals.amount)}`,
-                valueLabel: 'Aportes',
-                empty: 'Todavía no hay aportes confirmados en este período.',
-                columns: cur.points.map((p, i) => ({
-                  label: label(dayList[i]!, i),
-                  longLabel: fmtDay(dayList[i]!, now, tz),
-                  value: p.paid,
-                  detail: p.paid ? `${plural(p.paid, 'aporte', 'aportes')} · ${money(p.amount)}` : 'sin aportes',
-                })),
-              })}
-            </section>
-          </div>
-          <aside class="resumen-lateral">
-            ${noticesCard}
-            ${scope.all
-              ? html`<section class="tarjeta numeros-estado">
-                  <h2>Tus números</h2>
-                  <ul>${scope.numbers.map(
-                    (n) => html`<li><a href="/c/${n.id}">${connectionMark(n)}<span>${n.name}</span></a>
-                      ${statusBadge(ctx.connectionStatus(n.id))}</li>`,
-                  )}</ul>
-                </section>`
-              : html`${await statusFragment(ctx, req, conn)}
-                <section class="tarjeta numero-acciones">
-                  <h2>Ajustes del número</h2>
-                  <ul>
-                    ${numberLinks(ctx, conn)}
-                    <li><a class="peligro-enlace" href="/c/${conn}/eliminar">Eliminar número</a><small>Lo saca del panel y libera un lugar.</small></li>
-                  </ul>
-                </section>`}
-            <section class="tarjeta ahora-tarjeta">
-              <h2>Ahora</h2>
-              <ul class="ahora">
-                ${nowItem(counts.atencion, 'necesitan atención', chats('carril=atencion'), true)}
-                ${nowItem(s.activeRuns, 'en el flujo', chats('estado=en_flujo'))}
-                ${nowItem(s.waitingPayment, 'esperando aporte', chats('estado=esperando_pago'))}
-                ${nowItem(s.paused, 'con el bot pausado', chats('estado=pausado'))}
-              </ul>
-            </section>
-            <section class="tarjeta atencion">
-              <h2>Necesitan atención</h2>
-              ${rows.length === 0
-                ? html`<p class="vacio">Nada pendiente por ahora.</p>`
-                : html`<ul class="chats">${rows.map(
-                    (r) => html`<li>${chatCard(describer.describe(r), now, scope.all ? names.get(r.connection_id) : undefined)}</li>`,
-                  )}</ul>
-                    ${counts.atencion > rows.length
-                      ? html`<p><a href="${chats('carril=atencion')}">Ver las ${counts.atencion}</a></p>`
-                      : ''}`}
-            </section>
-            <p class="sutil pie-resumen">${plural(s.pendingJobs, 'envío programado', 'envíos programados')} · IA: US$
-              ${ai30.costUsd.toFixed(2)} en 30 días (${ai30.calls} llamadas)</p>
+            ${periods.map((x) => {
+              const on = p.key === x.key;
+              return html`<a href="${here(x.query)}" class="${on ? 'activa' : ''}" ${on ? html`aria-current="page"` : ''}>${x.label}</a>`;
+            })}
+          </nav>
+          <details class="rango" ${p.error ? 'open' : ''}>
+            <summary class="${p.key === 'rango' ? 'activa' : ''}">Rango</summary>
+            <form method="get" action="/c/${conn}" class="rango-form">
+              <input type="hidden" name="periodo" value="rango">
+              ${scope.all ? html`<input type="hidden" name="numeros" value="todos">` : ''}
+              <label>Desde <input type="date" name="desde" value="${p.desde}" required></label>
+              <label>Hasta <input type="date" name="hasta" value="${p.hasta}" required></label>
+              <button>Ver</button>
+            </form>
+          </details>
+          ${scopeSelector(ctx, req, scope, '', p.query)}</div>
+        ${p.error ? html`<p class="aviso aviso-error" role="alert">${icon('alerta')}${p.error} Se muestra hoy.</p>` : ''}
+        ${alerts.length === 0
+          ? ''
+          : html`<ul class="avisos-ventas" aria-label="Avisos">${alerts.map(
+              (a) => html`<li class="aviso aviso-error">${icon('alerta')}<span>${a.text}</span><a href="${a.href}">${a.action}</a></li>`,
+            )}</ul>`}
+        <div class="kpis-fila" aria-label="Ventas del período">
+          <div class="kpi kpi-principal"><span class="sobretitulo">Te compraron · ${p.label}</span>
+            <strong class="monto">${money(totals.amount)}</strong>
+            <small>${count(totals.paid)} de ${count(totals.arrived)} ${totals.arrived === 1 ? 'clienta' : 'clientas'} · ${percent(totals.paid, totals.arrived)} conv.</small></div>
+          ${kpi('Conversión', percent(totals.paid, totals.arrived), 'compraron de las que llegaron', ' kpi-conversion')}
+          ${spend
+            ? kpi('ROAS', roas === null ? '—' : `${fmtRoas(roas)}x`, 'ventas ÷ inversión', ` roas${roas !== null && roas < 1 ? ' roas-bajo' : ''}`)
+            : ''}
+          ${kpi('Invertiste (Meta)', spend ? money(periodSpend) : '—', spendNote)}
+          ${kpi(
+            'Te quedó',
+            spend ? money(kept) : '—',
+            spend ? `ventas${allNumbers} − inversión` : 'conecta Meta Ads',
+            spend && kept < 0 ? ' kpi-negativo' : '',
+          )}
+          ${kpi('Compraron', count(totals.paid), 'compras válidas')}
+          ${kpi('Llegaron', count(totals.arrived), 'entraron a un flujo')}
+          ${kpi('Ticket promedio', totals.paid ? money(totals.amount / totals.paid) : '—', 'por compra')}
+          ${kpi('Por clienta', totals.arrived ? money(totals.amount / totals.arrived) : '—', 'monto ÷ llegadas')}
+        </div>
+        <div class="tv-cuerpo">
+          <section class="tarjeta grafico-tarjeta">
+            ${columnChart({
+              id: 'ritmo',
+              title: p.byHour ? 'Ritmo de ventas por hora' : 'Ritmo de ventas por día',
+              total: `${count(totals.arrived)} ${totals.arrived === 1 ? 'llegó' : 'llegaron'} · ${count(totals.paid)} ${totals.paid === 1 ? 'compró' : 'compraron'}`,
+              valueLabel: 'Llegaron · compraron',
+              axisLabel: p.byHour ? 'Hora' : 'Día',
+              empty: 'Nadie llegó ni compró en este período.',
+              series: ['Llegaron', 'Compraron'],
+              badge,
+              columns: points.map((x, i) => ({
+                label: columnLabel(p.buckets[i]!, i),
+                longLabel: longLabel(p.buckets[i]!, i),
+                value: x.arrived,
+                value2: x.paid,
+                detail: detail(x),
+              })),
+            })}
+            <p class="sutil nota-grafico">Las compras se cuentan el día y la hora en que llegó el comprobante válido.</p>
+          </section>
+          <aside class="tv-lado" aria-label="Detalle">
+          ${noticesCard(ctx, req, conn, scope)}
+          ${goalCard(req, conn, goal, todayTotals, accountIds.length, roasToday)}
+          ${showAds
+            ? html`<section id="anuncios" class="tarjeta tabla-flujos tabla-chica">
+                <h2>Ventas por anuncio</h2>
+                <p class="sutil nota-tabla">Último anuncio desde el que escribió la clienta, en los 28 días antes de pagar.
+                  Incluye${allNumbers ? allNumbers.replace(' de', '') : ' todos tus números'}; las que escribieron antes de que el panel
+                  guardara el anuncio quedan «sin anuncio».</p>
+                <div class="tabla-scroll"><table>
+                  <thead><tr><th>Anuncio</th>${spend ? html`<th class="num">Gasto</th>` : ''}<th class="num">Llegaron</th>
+                    <th class="num">Compraron</th><th class="num">Monto</th>${spend ? html`<th class="num">ROAS</th>` : ''}</tr></thead>
+                  <tbody>${ads.map(
+                    (a) => html`<tr class="${a.roas !== null && a.roas < 1 && (a.spend ?? 0) > 0 ? 'fila-pierde' : ''}">
+                      <td>${a.adId === null
+                        ? html`<span class="sutil">Sin anuncio</span>`
+                        : html`${a.name}${a.campaign ? html`<small class="campana">${a.campaign}</small>` : ''}`}</td>
+                      ${spend ? html`<td class="num">${a.spend === null ? '—' : money(a.spend)}</td>` : ''}
+                      <td class="num">${a.adId === null ? '—' : count(a.arrived)}</td>
+                      <td class="num">${count(a.paid)}</td>
+                      <td class="num">${money(a.amount)}</td>
+                      ${spend ? html`<td class="num">${a.roas === null ? '—' : `${fmtRoas(a.roas)}x`}</td>` : ''}
+                    </tr>`,
+                  )}</tbody>
+                </table></div>
+              </section>`
+            : ''}
+          <section class="tarjeta tabla-flujos tabla-chica">
+            <h2>Ventas por flujo</h2>
+            ${flows.length === 0
+              ? html`<p class="vacio">Ningún flujo tuvo llegadas ni compras en este período.</p>`
+              : html`<div class="tabla-scroll"><table>
+                  <thead><tr><th>Flujo</th><th class="num">Llegaron</th><th class="num">Compraron</th><th class="num">Conv.</th>
+                    <th class="num">Monto</th><th>IA</th></tr></thead>
+                  <tbody>${flows.map(
+                    (f) => html`<tr>
+                      <td>${f.name === null
+                        ? html`<span class="sutil">Sin flujo</span>`
+                        : html`<a href="/c/${conn}/flujos/${encodeURIComponent(f.name)}">${f.name}</a>`}</td>
+                      <td class="num">${count(f.arrived)}</td>
+                      <td class="num">${count(f.paid)}</td>
+                      <td class="num">${percent(f.paid, f.arrived)}</td>
+                      <td class="num">${money(f.amount)}</td>
+                      <td>${f.name !== null && withAi.has(f.name)
+                        ? html`<span class="etiqueta etiqueta-ia">${icon('ia')}Con IA</span>`
+                        : html`<span class="sutil">—</span>`}</td>
+                    </tr>`,
+                  )}</tbody>
+                </table></div>`}
+          </section>
           </aside>
+        </div>
+      </div>`,
+    });
+  });
+
+  app.post('/c/:conn/meta', (req, reply) => {
+    const conn = requireConnection(ctx, req, reply);
+    if (!conn) return reply;
+    const owner = getConnection(db, conn)!.owner_id;
+    const kind = field(req.body, 'tipo');
+    const value = isGoalKind(kind) ? parseGoalValue(kind, field(req.body, 'valor')) : null;
+    if (!isGoalKind(kind) || value === null) return reply.redirect(`/c/${conn}?aviso=meta_invalida#meta`, 303);
+    setSalesGoal(db, owner, { kind, value }, req.user!.id, ctx.now());
+    logPanelAction(db, { userId: req.user!.id, connectionId: conn, action: 'meta_del_dia', detail: { tipo: kind, valor: value }, at: ctx.now() });
+    return reply.redirect(`/c/${conn}?aviso=meta_guardada#meta`, 303);
+  });
+
+  app.post('/c/:conn/meta/quitar', (req, reply) => {
+    const conn = requireConnection(ctx, req, reply);
+    if (!conn) return reply;
+    setSalesGoal(db, getConnection(db, conn)!.owner_id, null, req.user!.id, ctx.now());
+    logPanelAction(db, { userId: req.user!.id, connectionId: conn, action: 'meta_quitada', at: ctx.now() });
+    return reply.redirect(`/c/${conn}?aviso=meta_quitada`, 303);
+  });
+
+  app.get('/c/:conn/numero', async (req, reply) => {
+    const conn = requireConnection(ctx, req, reply);
+    if (!conn) return reply;
+    const c = getConnection(db, conn)!;
+    return ctx.render(req, reply, {
+      title: c.name,
+      current: { id: conn, section: 'numero' },
+      body: html`<div class="encabezado"><h1>Número</h1></div>
+        <div class="numero-pagina">
+          ${await statusFragment(ctx, req, conn)}
+          <section class="tarjeta numero-acciones">
+            <h2>Ajustes del número</h2>
+            <ul>
+              ${numberLinks(ctx, conn)}
+              <li><a class="peligro-enlace" href="/c/${conn}/eliminar">Eliminar número</a><small>Lo saca del panel y libera un lugar.</small></li>
+            </ul>
+          </section>
         </div>`,
     });
   });
 
-  /** Los avisos del bot (lo que en QR llega también al chat «Yo») quedan leídos. */
+  /** Los avisos del bot quedan leídos. */
   app.post('/c/:conn/avisos/leidos', (req, reply) => {
     const conn = requireConnection(ctx, req, reply);
     if (!conn) return reply;

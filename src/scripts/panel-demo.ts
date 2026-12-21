@@ -21,7 +21,12 @@ import { flowOwnerOf } from '../db/repos/flows.js';
 import { findContactByPhone } from '../db/repos/contacts.js';
 import { createPanelUser, setConnectionOwner } from '../db/repos/panel-users.js';
 import { addTag } from '../db/repos/tags.js';
-import { loadConnectionSetup, parseFlowFile } from '../flows/loader.js';
+import { accountDir, loadConnectionSetup, parseFlowFile } from '../flows/loader.js';
+import { insertAdReferral } from '../db/repos/ad-referrals.js';
+import { saveMetaConfig } from '../ads/config.js';
+import { FakeMetaAdsClient, FakeMetaLogin } from '../ads/fake-client.js';
+import { dayKey } from '../panel/html.js';
+import { setSalesGoal } from '../db/repos/sales-goals.js';
 import { mediaFiles } from '../flows/schema.js';
 import { hashPassword } from '../panel/passwords.js';
 import { liveFromManager, startPanel } from '../panel/start.js';
@@ -348,6 +353,17 @@ addTag(db, CONN, contact(ana).id, 'clienta frecuente', clock.now());
 addTag(db, CONN, contact(gabi).id, 'consulta', clock.now());
 setPause(db, CONN, contact(gabi).id, new Date(realNow.getTime() + 20 * H), 'panel: demo', clock.now());
 
+// Anuncio de origen (Click to WhatsApp) de varias clientas, en su primer mensaje.
+for (const [c, ad] of [[ana, '9001'], [bea, '9001'], [carla, '9002'], [dani, '9001'], [eli, '9002'], [hilda, '9001'], [jose, '9002'], [lore, '9001']] as const) {
+  const id = contact(c).id;
+  const first = db.prepare('SELECT wa_message_id, wa_timestamp FROM messages WHERE connection_id = ? AND contact_id = ? ORDER BY wa_timestamp LIMIT 1').get(CONN, id) as
+    | { wa_message_id: string; wa_timestamp: string }
+    | undefined;
+  if (!first) continue;
+  const title = ad === '9001' ? 'Aprende a coser desde cero' : 'Lo que dicen nuestras alumnas';
+  insertAdReferral(db, { connectionId: CONN, contactId: id, waMessageId: first.wa_message_id, ad: { id: ad, title }, at: new Date(first.wa_timestamp) });
+}
+
 // ── Desde aquí el tiempo es el real ──
 clock.goLive();
 manager.heartbeat(CONN);
@@ -363,6 +379,37 @@ savePanelAiContext(
   demo.id,
 );
 setAiStage(db, demo.id, 'costura', 'completed', false);
+// Meta del día de la cuenta demo (el Resumen muestra cuánto lleva hoy).
+setSalesGoal(db, demo.id, { kind: 'monto', value: 10000 }, demo.id, clock.now());
+
+// Meta Ads simulado: la cuenta demo tiene conectada una cuenta publicitaria con dos anuncios y gasto
+// inventado de los últimos 40 días (la cuenta de Vale no lo tiene conectado).
+const metaAds = new FakeMetaAdsClient();
+metaAds.info = { id: 'act_100200300', name: 'Costura (demo)', currency: 'CLP', timezone: 'America/Santiago' };
+metaAds.validToken = 'token-demo-no-real';
+for (let i = 0; i < 40; i++) {
+  const day = dayKey(new Date(realNow.getTime() - i * 24 * H), 'America/Santiago');
+  metaAds.rows.push(
+    { day, adId: '9001', adName: 'Video tutorial', campaignId: '7001', campaignName: 'Costura invierno', spend: 300 + ((i * 37) % 250) },
+    { day, adId: '9002', adName: 'Carrusel testimonios', campaignId: '7001', campaignName: 'Costura invierno', spend: 150 + ((i * 53) % 200) },
+  );
+}
+// «Conectar con Facebook» simulado: vuelve al panel sin salir a Facebook y comparte dos cuentas
+// publicitarias (una en dólares, para ver la tasa de cambio). Se prueba con la cuenta de Vale.
+metaAds.accounts = [
+  metaAds.info,
+  { id: 'act_400500600', name: 'Tienda (dólares)', currency: 'USD', timezone: 'America/Santiago', active: true },
+];
+const metaLogin = new FakeMetaLogin(metaAds.validToken);
+saveMetaConfig(accountDir(dataDir, demo.id), {
+  cuenta: 'act_100200300',
+  token: metaAds.validToken,
+  nombre: metaAds.info.name,
+  moneda: 'CLP',
+  zona: 'America/Santiago',
+  pesosPorUnidad: 1,
+  conectadaEl: realNow.toISOString(),
+});
 for (let i = 0; i < 36; i++) {
   insertAiCall(db, {
     connectionId: i % 6 === 0 ? 'respaldo' : CONN,
@@ -410,6 +457,8 @@ const app = await startPanel({
   },
   dataDir,
   aiAvailable: true,
+  metaAds,
+  metaLogin,
   aiTester: { intents: new KeywordIntentClassifier(), when: new SimpleWhenParser(), replies: new DemoReplyWriter() },
   demo: true,
   host: config.panel.host,

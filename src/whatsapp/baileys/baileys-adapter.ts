@@ -24,6 +24,7 @@ import {
   type ChatPresence,
   type Handler,
   type IncomingCall,
+  type AdReferral,
   type IncomingMessage,
   type LabelResult,
   type MessageType,
@@ -397,6 +398,7 @@ export class BaileysAdapter implements WhatsAppAdapter {
         break;
     }
 
+    const ad = adReferralFrom(content as Record<string, unknown>, kind);
     if (type === 'image' || type === 'document') this.rememberMedia(id, raw);
     const ts = Number(raw.messageTimestamp ?? 0);
     return {
@@ -414,6 +416,25 @@ export class BaileysAdapter implements WhatsAppAdapter {
       ...(fileName ? { fileName } : {}),
       ...(raw.pushName ? { pushName: raw.pushName } : {}),
       timestamp: ts > 0 ? new Date(ts * 1000) : new Date(),
+      ...(ad ? { ad } : {}),
     };
   }
+}
+
+/**
+ * Anuncio de origen de un mensaje: WhatsApp lo manda en `contextInfo.externalAdReply` del contenido
+ * (sourceType «ad», sourceId = id del anuncio). null si el mensaje no viene de un anuncio.
+ */
+export function adReferralFrom(content: Record<string, unknown>, kind: string): AdReferral | null {
+  const inner = content[kind] as { contextInfo?: { externalAdReply?: Record<string, unknown> | null } | null } | null | undefined;
+  const ext = inner?.contextInfo?.externalAdReply;
+  if (!ext) return null;
+  const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 500) : undefined);
+  const id = str(ext.sourceId);
+  const sourceType = str(ext.sourceType)?.toLowerCase();
+  if (!id || (sourceType && sourceType !== 'ad')) return null;
+  const title = str(ext.title);
+  const url = str(ext.sourceUrl);
+  const clid = str(ext.ctwaClid);
+  return { id, ...(title ? { title } : {}), ...(url ? { url } : {}), ...(clid ? { clid } : {}) };
 }

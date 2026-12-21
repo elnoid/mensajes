@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { localParts } from '../../src/core/time.js';
 import { getChatState } from '../../src/db/repos/chat-state.js';
 import { findContactByPhone } from '../../src/db/repos/contacts.js';
 import { listPanelAudit } from '../../src/db/repos/panel-auth.js';
+import { insertPayment } from '../../src/db/repos/payments.js';
 import { listContactTags } from '../../src/db/repos/tags.js';
 import { csvCell } from '../../src/panel/routes/export.js';
 import { CLIENTA, CLIENTA2 } from '../helpers.js';
@@ -143,12 +145,56 @@ describe('panel: exportar', () => {
   });
 });
 
+describe('panel: meta del día y avisos del resumen', () => {
+  it('guardar, medir, cambiar y quitar la meta del día; otra cuenta no puede tocarla', async () => {
+    const { b, ana } = await conClientas();
+    expect((await b.get('/c/ventas')).body).toContain('Ponte una meta para hoy');
+
+    const saved = await b.post('/c/ventas/meta', { tipo: 'monto', valor: '$20.000' });
+    expect(saved.headers.location).toBe('/c/ventas?aviso=meta_guardada#meta');
+    insertPayment(env.db, { connectionId: 'ventas', contactId: ana.id, flowRunId: null, waMessageId: 'p1', amount: 15000, status: 'valid', at: env.clock.now() });
+    const page = await b.get('/c/ventas?periodo=30'); // la meta mide hoy, aunque se mire otro período
+    expect(page.body).toContain('<strong>$20.000 vendidos</strong>');
+    expect(page.body).toContain('<strong>Llevas $15.000</strong> (75 %)');
+    expect(page.body).toContain('faltan $5.000');
+    expect(page.body).toContain('aria-valuenow="75"');
+
+    await b.post('/c/ventas/meta', { tipo: 'ventas', valor: '1' });
+    expect((await b.get('/c/ventas')).body).toContain('Meta cumplida');
+    await b.post('/c/ventas/meta', { tipo: 'roas', valor: '2,5' });
+    expect((await b.get('/c/ventas')).body).toContain('<strong>ROAS 2,5</strong>');
+    expect((await b.get('/c/ventas')).body).toContain('se mide con lo que gastas en Meta Ads');
+
+    expect((await b.post('/c/ventas/meta', { tipo: 'monto', valor: 'mucho' })).headers.location).toBe('/c/ventas?aviso=meta_invalida#meta');
+    expect((await b.post('/c/ventas/meta', { tipo: 'otra', valor: '5' })).headers.location).toBe('/c/ventas?aviso=meta_invalida#meta');
+    expect((await b.get('/c/ventas')).body).toContain('<strong>ROAS 2,5</strong>');
+
+    expect((await b.post('/c/ventas/meta/quitar')).headers.location).toBe('/c/ventas?aviso=meta_quitada');
+    expect((await b.get('/c/ventas')).body).toContain('Ponte una meta para hoy');
+    expect(listPanelAudit(env.db, 'ventas').map((a) => a.action)).toEqual(expect.arrayContaining(['meta_del_dia', 'meta_quitada']));
+
+    await addUser(env.db, 'leo', { conns: ['otra'] });
+    const leo = new Browser(env.app);
+    await leo.login('leo');
+    expect((await leo.post('/c/ventas/meta', { tipo: 'ventas', valor: '3' })).statusCode).toBe(404);
+  });
+
+  it('avisa arriba del resumen cuando un número de la cuenta se desconecta', async () => {
+    const { b } = await conClientas();
+    expect((await b.get('/c/ventas')).body).not.toContain('está desconectado');
+    await env.adapter('otra').simulateStatus('logged_out');
+    const page = await b.get('/c/ventas');
+    expect(page.body).toContain('«otra» está desconectado: el bot no responde a nadie en ese número.');
+    expect(page.body).toContain('<a href="/c/otra/numero">Conectar</a>');
+  });
+});
+
 describe('panel: conexión y QR', () => {
   it('muestra el estado en vivo y el QR cuando WhatsApp lo pide', async () => {
     const { b, a } = await conClientas();
     const home = await b.get('/');
     expect(home.body).toContain('Ventas costura');
-    const page = await b.get('/c/ventas');
+    const page = await b.get('/c/ventas/numero');
     expect(page.body).toContain('Conectada');
     expect(page.body).toContain('hx-trigger="every 3s"');
 
@@ -163,18 +209,49 @@ describe('panel: conexión y QR', () => {
     expect((await b.get('/c/ventas/estado')).body).toContain('Conectada');
   });
 
-  it('el resumen cuenta clientas, flujo, atención y dibuja la actividad por día', async () => {
-    const { b } = await conClientas();
-    const res = await b.get('/c/ventas');
+  it('el resumen de ventas cuenta llegadas y compras del período, por hora y por flujo', async () => {
+    const { b, ana } = await conClientas();
+    const run = env.db.prepare('SELECT id FROM flow_runs WHERE contact_id = ?').get(ana.id) as { id: number };
+    const pay = (amount: number, at: Date, flowRunId: number | null) => {
+      insertPayment(env.db, { connectionId: 'ventas', contactId: ana.id, flowRunId, waMessageId: `m${amount}`, amount, status: 'valid', at });
+    };
+    pay(15000, env.clock.now(), run.id);
+    pay(5000, new Date(env.clock.now().getTime() - 2 * 86_400_000), null); // hace dos días, sin flujo
+
+    const hoy = await b.get('/c/ventas');
+    expect(hoy.body).toContain('Resumen de ventas');
+    expect(hoy.body).toContain('aria-current="page">Hoy');
     // Solo cuenta a quienes entraron al flujo: Bea escribió fuera del flujo y no suma.
-    expect(res.body).toMatch(/Personas que escribieron<\/span><strong>1<\/strong>/);
-    expect(res.body).not.toContain('Entraron al flujo');
-    expect(res.body).toMatch(/<strong>1<\/strong><span>en el flujo<\/span>/);
-    expect(res.body).toMatch(/<strong>1<\/strong><span>necesitan atención<\/span>/); // Bea escribió fuera del flujo
-    expect(res.body).toContain('Escribió fuera del flujo');
-    expect(res.body).toContain('aria-label="Hoy: 1 persona escribió"');
-    expect(res.body).toContain('Todavía no hay aportes confirmados en este período.');
-    expect((await b.get('/c/ventas?dias=30')).body).toContain('aria-current="page">30 días');
+    expect(hoy.body).toMatch(/Llegaron<\/span><strong>1<\/strong>/);
+    expect(hoy.body).toMatch(/Compraron<\/span><strong>1<\/strong>/);
+    expect(hoy.body).toContain('class="monto">$15.000<');
+    expect(hoy.body).toContain('1 de 1 clienta · 100 % conv.');
+    expect(hoy.body).toContain('Ritmo de ventas por hora');
+    const hora = localParts(env.clock.now(), 'America/Santiago').hour;
+    const hh = String(hora).padStart(2, '0');
+    expect(hoy.body).toContain(`Mejor hora: ${hh}:00`);
+    expect(hoy.body).toContain(`aria-label="${hh}:00 a ${String((hora + 1) % 24).padStart(2, '0')}:00: 1 llegó · 1 compró · $15.000"`);
+    expect(hoy.body).toMatch(/href="\/c\/ventas\/flujos\/costura">costura<\/a>/);
+    expect(hoy.body).not.toContain('Necesitan atención'); // lo operativo quedó en Chats
+
+    const semana = await b.get('/c/ventas?periodo=7');
+    expect(semana.body).toContain('Ritmo de ventas por día');
+    expect(semana.body).toContain('class="monto">$20.000<');
+    expect(semana.body).toContain('Ticket promedio</span><strong>$10.000<');
+    expect(semana.body).toContain('Sin flujo');
+    expect((await b.get('/c/ventas?periodo=30')).body).toContain('aria-current="page">30 días');
+
+    const ayer = await b.get('/c/ventas?periodo=ayer');
+    expect(ayer.body).toContain('Nadie llegó ni compró en este período.');
+    expect(ayer.body).toContain('Ningún flujo tuvo llegadas ni compras');
+
+    const malo = await b.get('/c/ventas?periodo=rango&desde=2026-13-01&hasta=x');
+    expect(malo.body).toContain('Elige una fecha de inicio y una de fin.');
+    const desde = new Date(env.clock.now().getTime() - 3 * 86_400_000).toISOString().slice(0, 10);
+    const rango = await b.get(`/c/ventas?periodo=rango&desde=${desde}&hasta=2099-01-01`);
+    expect(rango.body).toContain('class="monto">$20.000<');
+    expect(rango.body).toContain('value="2099-01-01"'.replace('2099-01-01', env.clock.now().toISOString().slice(0, 10)));
+    expect(malo.body).toMatch(/<details class="rango" open>/);
   });
 });
 

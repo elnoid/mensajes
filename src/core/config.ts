@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
+import { META_LOGIN_RETURN_PATH, type MetaLoginSettings } from '../ads/login.js';
 
 const EnvSchema = z.object({
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
@@ -15,12 +16,20 @@ const EnvSchema = z.object({
   PANEL_HOST: z.string().min(1).default('127.0.0.1'),
   /** Producción detrás de Caddy (HTTPS): cookie Secure. */
   PANEL_HTTPS: z.enum(['0', '1', 'true', 'false']).default('0'),
-  /** API oficial de WhatsApp (Cloud API): App Secret de la app de Meta (firma del webhook). */
+  /** API oficial de WhatsApp (Cloud API): App Secret de la app de Meta (firma del webhook;
+   *  también la clave de «Conectar con Facebook» si esa app es la misma). */
   META_APP_SECRET: z.string().trim().optional(),
   /** Texto que se escribe en Meta al configurar el webhook (lo inventa la dueña). */
   META_VERIFY_TOKEN: z.string().trim().optional(),
   META_GRAPH_VERSION: z.string().regex(/^v\d+\.\d+$/).default('v24.0'),
+  /** Dirección pública del panel (p. ej. https://panel.midominio.cl), para que Facebook vuelva a él. */
+  PANEL_URL: z.string().optional(),
+  /** App de Meta para «Conectar con Facebook» (ver docs/meta-ads.md). */
+  META_APP_ID: z.string().optional(),
+  META_CONFIG_ID: z.string().optional(),
 });
+
+const META_LOGIN_VARS = ['META_APP_ID', 'META_APP_SECRET', 'META_CONFIG_ID', 'PANEL_URL'] as const;
 
 export type Config = {
   logLevel: z.infer<typeof EnvSchema>['LOG_LEVEL'];
@@ -33,6 +42,8 @@ export type Config = {
   anthropicApiKey: boolean;
   /** API oficial de WhatsApp (webhook). Los valores nunca se registran ni se muestran. */
   meta: { appSecret: string | null; verifyToken: string | null; graphVersion: string };
+  /** «Conectar con Facebook» en la página Meta Ads; null si no está configurado. */
+  metaLogin: MetaLoginSettings | null;
 };
 
 /** Identificador de conexión: minúsculas, dígitos, guion y guion bajo (se usa en rutas de disco). */
@@ -62,6 +73,33 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, envFile = '.env
       verifyToken: parsed.META_VERIFY_TOKEN || null,
       graphVersion: parsed.META_GRAPH_VERSION,
     },
+    metaLogin: metaLoginSettings(parsed),
+  };
+}
+
+/** Las 4 variables o ninguna: si falta alguna, el bot no arranca y dice cuál. META_APP_SECRET
+ *  sola no cuenta (es también la firma del webhook de la API oficial de WhatsApp). */
+function metaLoginSettings(p: z.infer<typeof EnvSchema>): MetaLoginSettings | null {
+  const value = (k: (typeof META_LOGIN_VARS)[number]) => p[k]?.trim() ?? '';
+  const meta = (['META_APP_ID', 'META_CONFIG_ID'] as const).filter((k) => k);
+  if (meta.every((k) => !value(k))) return null;
+  const missing = META_LOGIN_VARS.filter((k) => !value(k));
+  if (missing.length) throw new Error(`«Conectar con Facebook» a medias en .env: falta ${missing.join(', ')} (ver docs/meta-ads.md).`);
+  let base: URL;
+  try {
+    base = new URL(value('PANEL_URL'));
+  } catch {
+    throw new Error('PANEL_URL no es una dirección válida (ejemplo: https://panel.midominio.cl).');
+  }
+  const local = base.hostname === 'localhost' || base.hostname === '127.0.0.1';
+  if (base.protocol !== 'https:' && !(local && base.protocol === 'http:')) {
+    throw new Error('PANEL_URL debe empezar con https:// (Facebook solo vuelve a direcciones seguras; http solo en localhost).');
+  }
+  return {
+    appId: value('META_APP_ID'),
+    appSecret: value('META_APP_SECRET'),
+    configId: value('META_CONFIG_ID'),
+    redirectUri: new URL(META_LOGIN_RETURN_PATH, base.origin).toString(),
   };
 }
 

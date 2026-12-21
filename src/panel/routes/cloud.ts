@@ -130,7 +130,7 @@ export function cloudRoutes(app: FastifyInstance, ctx: PanelContext): void {
     });
     const problem = await startNumber(created.id);
     if (problem) return errorPage(ctx, req, reply, 500, problem);
-    return reply.redirect(`/c/${created.id}?aviso=${subscription === 'fallo' ? 'api_sin_suscripcion' : 'numero_creado_api'}`, 303);
+    return reply.redirect(`/c/${created.id}/numero?aviso=${subscription === 'fallo' ? 'api_sin_suscripcion' : 'numero_creado_api'}`, 303);
   });
 
   // ── pasar a la API / cambiar el token ──
@@ -195,7 +195,7 @@ export function cloudRoutes(app: FastifyInstance, ctx: PanelContext): void {
     });
     const problem = await startNumber(conn);
     if (problem) return errorPage(ctx, req, reply, 500, problem);
-    return reply.redirect(`/c/${conn}?aviso=${subscription === 'fallo' ? 'api_sin_suscripcion' : 'api_guardada'}`, 303);
+    return reply.redirect(`/c/${conn}/numero?aviso=${subscription === 'fallo' ? 'api_sin_suscripcion' : 'api_guardada'}`, 303);
   });
 }
 

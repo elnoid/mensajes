@@ -284,45 +284,30 @@ export function flowDefinitionById(db: DB, flowId: number): unknown {
   }
 }
 
-/* ── Resumen: actividad por día y comparación con el período anterior ── */
+/* ── Resumen de ventas: llegadas y compras por hora o día, y por flujo ── */
 
-export type DayPoint = { day: string; chats: number; started: number; paid: number; amount: number };
-export type PeriodTotals = { chats: number; started: number; paid: number; amount: number };
+/** Una columna del gráfico: clientas que entraron a un flujo y aportes válidos (cantidad y monto). */
+export type SalesPoint = { arrived: number; paid: number; amount: number };
 
 /**
- * Actividad por día local entre `from` (incluido, inicio de un día) y `to` (excluido):
- * clientas que escribieron, que entraron al flujo y aportes válidos (cantidad y monto).
- * `dayOf` convierte un instante en la clave del día local ("2026-12-03").
+ * Llegadas (flujos iniciados) y compras (comprobantes válidos, por el día en que llegaron) entre
+ * `from` (incluido) y `to` (excluido). `bucketOf` dice en qué columna cae cada instante (-1: fuera).
  */
-export function activityByDay(
+export function salesByBucket(
   db: DB,
   numbers: Numbers,
-  days: string[],
   from: Date,
   to: Date,
-  dayOf: (iso: string) => string,
-): { points: DayPoint[]; totals: PeriodTotals } {
+  size: number,
+  bucketOf: (iso: string) => number,
+): { points: SalesPoint[]; totals: SalesPoint } {
   const range = [idsJson(numbers), nowIso(from), nowIso(to)];
-  const byDay = new Map(days.map((d) => [d, { day: d, chats: 0, started: 0, paid: 0, amount: 0 }]));
-  const seen = new Set<string>();
-  for (const r of db
-    .prepare(
-      `SELECT DISTINCT contact_id, wa_timestamp AS at FROM messages
-       WHERE connection_id ${IN_IDS} AND direction = 'in' AND wa_timestamp >= ? AND wa_timestamp < ?`,
-    )
-    .all(...range) as { contact_id: number; at: string }[]) {
-    const day = dayOf(r.at);
-    const key = `${day}|${r.contact_id}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const p = byDay.get(day);
-    if (p) p.chats += 1;
-  }
+  const points = Array.from({ length: size }, () => ({ arrived: 0, paid: 0, amount: 0 }));
   for (const r of db
     .prepare(`SELECT started_at AS at FROM flow_runs WHERE connection_id ${IN_IDS} AND started_at >= ? AND started_at < ?`)
     .all(...range) as { at: string }[]) {
-    const p = byDay.get(dayOf(r.at));
-    if (p) p.started += 1;
+    const p = points[bucketOf(r.at)];
+    if (p) p.arrived += 1;
   }
   for (const r of db
     .prepare(
@@ -330,28 +315,51 @@ export function activityByDay(
        WHERE connection_id ${IN_IDS} AND status = 'valid' AND created_at >= ? AND created_at < ?`,
     )
     .all(...range) as { at: string; amount: number }[]) {
-    const p = byDay.get(dayOf(r.at));
+    const p = points[bucketOf(r.at)];
     if (p) {
       p.paid += 1;
       p.amount += r.amount;
     }
   }
-  const distinct = (
-    db
-      .prepare(
-        `SELECT COUNT(DISTINCT contact_id) n FROM messages
-         WHERE connection_id ${IN_IDS} AND direction = 'in' AND wa_timestamp >= ? AND wa_timestamp < ?`,
-      )
-      .get(...range) as { n: number }
-  ).n;
-  const points = [...byDay.values()];
-  return {
-    points,
-    totals: {
-      chats: distinct,
-      started: points.reduce((a, p) => a + p.started, 0),
-      paid: points.reduce((a, p) => a + p.paid, 0),
-      amount: points.reduce((a, p) => a + p.amount, 0),
-    },
+  const totals = points.reduce(
+    (a, p) => ({ arrived: a.arrived + p.arrived, paid: a.paid + p.paid, amount: a.amount + p.amount }),
+    { arrived: 0, paid: 0, amount: 0 },
+  );
+  return { points, totals };
+}
+
+/** Ventas de un flujo en el período; `name` null = aportes que no vienen de ningún flujo. */
+export type FlowSales = SalesPoint & { name: string | null };
+
+/** Llegadas y compras del período agrupadas por nombre de flujo, de más a menos monto. */
+export function salesByFlow(db: DB, numbers: Numbers, from: Date, to: Date): FlowSales[] {
+  const range = [idsJson(numbers), nowIso(from), nowIso(to)];
+  const rows = new Map<string | null, FlowSales>();
+  const row = (name: string | null) => {
+    let r = rows.get(name);
+    if (!r) rows.set(name, (r = { name, arrived: 0, paid: 0, amount: 0 }));
+    return r;
   };
+  for (const r of db
+    .prepare(
+      `SELECT f.name, COUNT(*) n FROM flow_runs r JOIN flows f ON f.id = r.flow_id
+       WHERE r.connection_id ${IN_IDS} AND r.started_at >= ? AND r.started_at < ? GROUP BY f.name`,
+    )
+    .all(...range) as { name: string; n: number }[]) {
+    row(r.name).arrived = r.n;
+  }
+  for (const r of db
+    .prepare(
+      `SELECT f.name, COUNT(*) n, SUM(COALESCE(p.amount, 0)) amount FROM payments p
+       LEFT JOIN flow_runs r ON r.id = p.flow_run_id LEFT JOIN flows f ON f.id = r.flow_id
+       WHERE p.connection_id ${IN_IDS} AND p.status = 'valid' AND p.created_at >= ? AND p.created_at < ? GROUP BY f.name`,
+    )
+    .all(...range) as { name: string | null; n: number; amount: number }[]) {
+    const x = row(r.name);
+    x.paid = r.n;
+    x.amount = r.amount;
+  }
+  return [...rows.values()].sort(
+    (a, b) => b.amount - a.amount || b.paid - a.paid || b.arrived - a.arrived || (a.name ?? '\uffff').localeCompare(b.name ?? '\uffff'),
+  );
 }

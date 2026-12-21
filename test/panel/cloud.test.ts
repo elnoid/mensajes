@@ -48,12 +48,12 @@ describe('panel: números por la API oficial', () => {
 
     const res = await b.post('/numeros/nuevo-api', { nombre: 'Ventas API', phone_number_id: PNID, token: TOKEN, waba_id: '' });
     expect(res.statusCode).toBe(303);
-    expect(res.headers.location).toBe('/c/ventas-api?aviso=numero_creado_api');
+    expect(res.headers.location).toBe('/c/ventas-api/numero?aviso=numero_creado_api');
     expect(v.revisados).toEqual([{ phoneNumberId: PNID, token: TOKEN }]);
     expect(JSON.parse(readFileSync(meta('ventas-api'), 'utf8'))).toEqual({ phone_number_id: PNID, token: TOKEN });
     if (process.platform !== 'win32') expect(statSync(meta('ventas-api')).mode & 0o777).toBe(0o600);
 
-    const pagina = await b.get('/c/ventas-api');
+    const pagina = await b.get('/c/ventas-api/numero');
     expect(pagina.body).toContain('API oficial de WhatsApp');
     expect(pagina.body).toContain('Datos de la API oficial');
     expect(pagina.body).not.toContain(TOKEN);
@@ -90,19 +90,19 @@ describe('panel: números por la API oficial', () => {
 
   it('pasar un número de QR a la API: se cierra la sesión por QR y responde por la API; el token vacío conserva el guardado', async () => {
     const { b, v, meta } = await iniciar();
-    const resumen = await b.get('/c/ventas');
+    const resumen = await b.get('/c/ventas/numero');
     expect(resumen.body).toContain('QR (dispositivo vinculado)');
     expect(resumen.body).toContain('href="/c/ventas/api-oficial"');
     expect((await b.get('/c/ventas/api-oficial')).body).toContain('se cierra la sesión por QR');
 
     const res = await b.post('/c/ventas/api-oficial', { phone_number_id: PNID, token: TOKEN });
-    expect(res.headers.location).toBe('/c/ventas?aviso=api_guardada');
+    expect(res.headers.location).toBe('/c/ventas/numero?aviso=api_guardada');
     expect(existsSync(meta('ventas'))).toBe(true);
     expect(listPanelAudit(env.db).map((a) => a.action)).toContain('pasar_a_api_oficial');
 
     // Cambiar solo el identificador de la cuenta: sin escribir el token otra vez
     const otra = await b.post('/c/ventas/api-oficial', { phone_number_id: PNID, token: '', waba_id: '987654321' });
-    expect(otra.headers.location).toBe('/c/ventas?aviso=api_guardada');
+    expect(otra.headers.location).toBe('/c/ventas/numero?aviso=api_guardada');
     expect(v.revisados.at(-1)).toEqual({ phoneNumberId: PNID, token: TOKEN, wabaId: '987654321' });
     expect(JSON.parse(readFileSync(meta('ventas'), 'utf8'))).toEqual({ phone_number_id: PNID, token: TOKEN, waba_id: '987654321' });
     expect(listPanelAudit(env.db).map((a) => a.action)).toContain('cambiar_api_oficial');
@@ -115,9 +115,9 @@ describe('panel: números por la API oficial', () => {
     const confirmar = await b.get('/c/ventas/desvincular');
     expect(confirmar.body).toContain('Desconectar de la API oficial');
     const res = await b.post('/c/ventas/desvincular');
-    expect(res.headers.location).toBe('/c/ventas?aviso=api_desconectada');
+    expect(res.headers.location).toBe('/c/ventas/numero?aviso=api_desconectada');
     expect(existsSync(meta('ventas'))).toBe(false);
-    expect((await b.get('/c/ventas')).body).toContain('QR (dispositivo vinculado)');
+    expect((await b.get('/c/ventas/numero')).body).toContain('QR (dispositivo vinculado)');
 
     await b.get('/c/otra/eliminar');
     await b.post('/c/otra/eliminar');
@@ -142,7 +142,7 @@ describe('panel: números por la API oficial', () => {
     await b.login('anto');
     expect((await b.get('/numeros/nuevo')).body).not.toContain('nuevo-api');
     expect((await b.get('/c/ventas/api-oficial')).statusCode).toBe(404);
-    expect((await b.get('/c/ventas')).body).not.toContain('api-oficial');
+    expect((await b.get('/c/ventas/numero')).body).not.toContain('api-oficial');
   });
 });
 
@@ -180,7 +180,7 @@ describe('panel: suscripción de la app a la cuenta de WhatsApp Business', () =>
     await b.post('/numeros/nuevo-api', { nombre: 'Sin cuenta', phone_number_id: PNID, token: TOKEN, waba_id: '' });
     expect(suscritas).toEqual([]);
     const res = await b.post('/c/sin-cuenta/api-oficial', { phone_number_id: PNID, token: '', waba_id: '555666777' });
-    expect(res.headers.location).toBe('/c/sin-cuenta?aviso=api_guardada');
+    expect(res.headers.location).toBe('/c/sin-cuenta/numero?aviso=api_guardada');
     expect(suscritas).toEqual(['555666777']);
     expect(listPanelAudit(env.db).at(-1)!.detail_json).toContain('"suscripcion":"ok"');
   });
@@ -188,7 +188,7 @@ describe('panel: suscripción de la app a la cuenta de WhatsApp Business', () =>
   it('si Meta no suscribe la app, el número queda guardado pero se avisa', async () => {
     const { b, meta } = await iniciar({ ok: false, reason: 'Meta respondió 400.' });
     const res = await b.post('/numeros/nuevo-api', { nombre: 'Ventas API', phone_number_id: PNID, token: TOKEN, waba_id: '555666777' });
-    expect(res.headers.location).toBe('/c/ventas-api?aviso=api_sin_suscripcion');
+    expect(res.headers.location).toBe('/c/ventas-api/numero?aviso=api_sin_suscripcion');
     expect(existsSync(meta('ventas-api'))).toBe(true);
     expect((await b.get('/c/ventas-api?aviso=api_sin_suscripcion')).body).toContain('Meta no suscribió tu app');
   });

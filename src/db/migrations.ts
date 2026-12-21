@@ -408,16 +408,73 @@ export const migrations: string[] = [
   UPDATE connections SET ai_enabled = 1;
   DELETE FROM ai_stages_off WHERE stage = 'sin_flujo';
   `,
-  // 11: avisos del bot que se muestran en el panel (pedido del 2026-12-21, API oficial: no tiene chat «Yo»).
-  // Los números por QR también los guardan aquí, además de mandarlos al chat «Yo».
+  // 11: meta del día de cada cuenta en el Resumen de ventas (owner null = números sin dueña): un monto
+  // en pesos, una cantidad de ventas o un ROAS mínimo (este último se mide con el gasto de Meta Ads).
   `
-  CREATE TABLE panel_notices (
+  CREATE TABLE sales_goals (
+    id         INTEGER PRIMARY KEY,
+    owner_id   INTEGER REFERENCES panel_users(id),
+    kind       TEXT NOT NULL CHECK (kind IN ('monto', 'ventas', 'roas')),
+    value      REAL NOT NULL CHECK (value > 0),
+    updated_at TEXT NOT NULL DEFAULT ${NOW},
+    updated_by INTEGER REFERENCES panel_users(id)
+  );
+  CREATE UNIQUE INDEX sales_goals_owner ON sales_goals(COALESCE(owner_id, 0));
+  `,
+  // 12: gasto de Meta Ads leído de la Graph API, por cuenta del panel, cuenta publicitaria, día y anuncio
+  // (en la moneda de la cuenta publicitaria). ad_spend_days marca los días ya consultados, aunque no
+  // hayan tenido gasto, para no volver a pedirlos.
+  `
+  CREATE TABLE ad_spend (
+    owner_id      INTEGER REFERENCES panel_users(id),
+    ad_account    TEXT NOT NULL,
+    day           TEXT NOT NULL,
+    ad_id         TEXT NOT NULL,
+    ad_name       TEXT,
+    campaign_id   TEXT,
+    campaign_name TEXT,
+    spend         REAL NOT NULL
+  );
+  CREATE UNIQUE INDEX ad_spend_unique ON ad_spend(COALESCE(owner_id, 0), ad_account, day, ad_id);
+
+  CREATE TABLE ad_spend_days (
+    owner_id   INTEGER REFERENCES panel_users(id),
+    ad_account TEXT NOT NULL,
+    day        TEXT NOT NULL,
+    fetched_at TEXT NOT NULL
+  );
+  CREATE UNIQUE INDEX ad_spend_days_unique ON ad_spend_days(COALESCE(owner_id, 0), ad_account, day);
+  `,
+  // 13: anuncio de Meta del que llegó cada clienta (mensajes de «Click to WhatsApp»): con él el Resumen
+  // reparte las ventas por anuncio y calcula el ROAS de cada uno. Se guarda desde esta versión; las
+  // clientas anteriores quedan «sin anuncio».
+  `
+  CREATE TABLE ad_referrals (
+    id            INTEGER PRIMARY KEY,
+    connection_id TEXT NOT NULL REFERENCES connections(id),
+    contact_id    INTEGER NOT NULL REFERENCES contacts(id),
+    wa_message_id TEXT NOT NULL,
+    ad_id         TEXT NOT NULL,
+    ad_title      TEXT,
+    source_url    TEXT,
+    ctwa_clid     TEXT,
+    at            TEXT NOT NULL
+  );
+  CREATE UNIQUE INDEX ad_referrals_message ON ad_referrals(connection_id, wa_message_id);
+  CREATE INDEX ad_referrals_contact ON ad_referrals(connection_id, contact_id, at);
+  CREATE INDEX ad_referrals_at ON ad_referrals(connection_id, at);
+  `,
+  // 14: avisos del bot que se muestran en el panel (pedido del 2026-12-21, API oficial: no tiene chat «Yo»).
+  // Los números por QR también los guardan aquí, además de mandarlos al chat «Yo». Iba a ser la 11, pero esa
+  // quedó para sales_goals al juntar la rama del Resumen de ventas; IF NOT EXISTS por si alguna base la tuvo.
+  `
+  CREATE TABLE IF NOT EXISTS panel_notices (
     id            INTEGER PRIMARY KEY,
     connection_id TEXT NOT NULL REFERENCES connections(id),
     text          TEXT NOT NULL,
     created_at    TEXT NOT NULL,
     read_at       TEXT
   );
-  CREATE INDEX panel_notices_conn ON panel_notices(connection_id, read_at, id);
+  CREATE INDEX IF NOT EXISTS panel_notices_conn ON panel_notices(connection_id, read_at, id);
   `,
 ];

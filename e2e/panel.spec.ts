@@ -28,17 +28,23 @@ test('login: clave incorrecta y luego correcta', async ({ page }) => {
   await expect(page.getByText('Datos de demostración')).toBeVisible();
 });
 
-test('resumen de la conexión, estado y QR de la conexión sin vincular', async ({ page }) => {
+test('resumen de ventas, página del número y QR de la conexión sin vincular', async ({ page }) => {
   await login(page);
   await page.locator('a.tarjeta', { hasText: 'Costura (demo)' }).click();
+  await expect(page.getByRole('heading', { name: 'Resumen de ventas' })).toBeVisible();
+  await expect(page.getByText('Ritmo de ventas por hora')).toBeVisible();
+  await page.getByRole('link', { name: '7 días' }).click();
+  await expect(page.getByText('Ritmo de ventas por día')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Ventas por flujo' })).toBeVisible();
+  await page.getByRole('navigation', { name: 'Secciones' }).getByRole('link', { name: 'Número' }).click();
   await expect(page.locator('#estado')).toContainText('Conectada');
-  await expect(page.locator('.atencion').getByText('comprobante por revisar')).toBeVisible();
-  // Los avisos del bot (lo que llega al chat «Yo») también quedan en el panel y se marcan como leídos.
+  // Los avisos del bot (lo que llega al chat «Yo») también quedan en el Resumen y se marcan como leídos.
+  await page.goto('/c/costura');
   const avisos = page.locator('#avisos');
   await expect(avisos).toContainText('Comprobante por revisar');
   await avisos.getByRole('button', { name: 'Marcar como leídos' }).click();
   await expect(page.locator('#avisos')).toHaveCount(0);
-  await page.goto('/c/prueba');
+  await page.goto('/c/prueba/numero');
   await expect(page.locator('#estado')).toContainText('Esperando QR');
   await expect(page.locator('#estado svg')).toBeVisible();
 });
@@ -197,7 +203,8 @@ test('flujos de la cuenta: dónde funciona y «Todos mis números»', async ({ p
   await expect(page).toHaveURL(/numeros=todos/);
   await expect(page.locator('.ficha-numero').first()).toHaveText('Costura (demo)');
   await page.goto('/c/costura?numeros=todos');
-  await expect(page.getByRole('heading', { name: 'Tus números' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Todos mis números' })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('heading', { name: 'Resumen de ventas' })).toBeVisible();
 });
 
 test('pedir una cuenta: queda pendiente, se aprueba y la administradora le asigna un número', async ({ page, browser }) => {
@@ -268,7 +275,7 @@ test('agregar un número: QR, escaneo simulado, desvincular y eliminar', async (
   await expect(page.getByText('Tienes 1 de 5 números')).toBeVisible();
   await page.getByLabel('Nombre del número').fill('Clases de tejido');
   await page.getByRole('button', { name: /Agregar y mostrar el QR/ }).click();
-  await expect(page).toHaveURL(/\/c\/clases-de-tejido/);
+  await expect(page).toHaveURL(/\/c\/clases-de-tejido\/numero/);
   await expect(page.getByRole('status')).toContainText('Número agregado');
   await expect(page.locator('#estado')).toContainText('Esperando QR');
   await expect(page.locator('#estado svg')).toBeVisible();
