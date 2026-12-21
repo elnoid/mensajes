@@ -86,6 +86,17 @@ se prueba todo sin tocar ningún número real.
    fuentes requiere ser Tech Provider o pasar por un proveedor (BSP) — verificar con Meta antes de empezar
    este paso. Si no se puede directo: número solo por API y responder desde el panel (paso extra: enviar
    mensajes a mano desde «Chats»).
+   **Revisión del 2026-12-21** (no se pudo abrir developers.facebook.com desde el entorno de desarrollo;
+   coinciden varias fuentes externas — verificar con Meta):
+   - La coexistencia solo se activa con el «Embedded Signup» de una app que sea **Tech Provider** o
+     **Solution Partner (BSP)**: no se puede encender desde una app propia de desarrolladora.
+   - Requisitos del número: WhatsApp Business app ≥ 2.24.17, usada activamente en el teléfono (algunas fuentes
+     dicen al menos 7 días). Una cuenta (WABA) creada desde una app de desarrolladora no se puede pasar a coexistencia.
+   - Al conectar se pueden traer los chats de los últimos 6 meses (plazo de 24 h); si el teléfono queda unos 14
+     días sin abrir WhatsApp Business, el número se desconecta de la API; tope de 20 mensajes por segundo.
+   - Caminos: (a) volverse Tech Provider (empresa verificada + revisión de la app por Meta, semanas) y hacer el
+     Embedded Signup en el panel; (b) conectar los números a través de un BSP (pago mensual; otro adaptador);
+     (c) número solo por la API, sin app en el teléfono, y responder a mano desde «Chats» del panel.
 5. **Servidor**: el webhook necesita la URL pública con HTTPS (Caddy ya la da). Se configura en la app de
    Meta: `https://<dominio>/meta/webhook`.
 
