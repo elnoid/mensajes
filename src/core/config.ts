@@ -15,6 +15,11 @@ const EnvSchema = z.object({
   PANEL_HOST: z.string().min(1).default('127.0.0.1'),
   /** Producción detrás de Caddy (HTTPS): cookie Secure. */
   PANEL_HTTPS: z.enum(['0', '1', 'true', 'false']).default('0'),
+  /** API oficial de WhatsApp (Cloud API): App Secret de la app de Meta (firma del webhook). */
+  META_APP_SECRET: z.string().trim().optional(),
+  /** Texto que se escribe en Meta al configurar el webhook (lo inventa la dueña). */
+  META_VERIFY_TOKEN: z.string().trim().optional(),
+  META_GRAPH_VERSION: z.string().regex(/^v\d+\.\d+$/).default('v24.0'),
 });
 
 export type Config = {
@@ -26,6 +31,8 @@ export type Config = {
   panel: { port: number; host: string; https: boolean };
   /** true si hay ANTHROPIC_API_KEY (el valor nunca se guarda ni se muestra). */
   anthropicApiKey: boolean;
+  /** API oficial de WhatsApp (webhook). Los valores nunca se registran ni se muestran. */
+  meta: { appSecret: string | null; verifyToken: string | null; graphVersion: string };
 };
 
 /** Identificador de conexión: minúsculas, dígitos, guion y guion bajo (se usa en rutas de disco). */
@@ -50,6 +57,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, envFile = '.env
       https: parsed.PANEL_HTTPS === '1' || parsed.PANEL_HTTPS === 'true',
     },
     anthropicApiKey: Boolean(env.ANTHROPIC_API_KEY?.trim()),
+    meta: {
+      appSecret: parsed.META_APP_SECRET || null,
+      verifyToken: parsed.META_VERIFY_TOKEN || null,
+      graphVersion: parsed.META_GRAPH_VERSION,
+    },
   };
 }
 

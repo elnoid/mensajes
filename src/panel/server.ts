@@ -14,6 +14,7 @@ import { aiRoutes } from './routes/ai.js';
 import { aiTestRoutes } from './routes/ai-test.js';
 import { flowRoutes } from './routes/flows.js';
 import { funnelRoutes } from './routes/funnel.js';
+import { META_WEBHOOK_PATH, metaWebhookRoutes } from './routes/meta-webhook.js';
 import { loadSession } from './session.js';
 import { CSS } from './styles.js';
 import type { PanelOptions } from './types.js';
@@ -94,8 +95,10 @@ export async function buildPanel(opts: PanelOptions): Promise<FastifyInstance> {
   });
 
   app.addHook('preHandler', async (req, reply) => {
-    loadSession(opts.db, req, https, ctx.now());
     const url = req.url.split('?')[0]!;
+    // El webhook de Meta no tiene sesión ni CSRF: lo protege su firma (routes/meta-webhook.ts).
+    if (opts.metaWebhook && url === META_WEBHOOK_PATH) return;
+    loadSession(opts.db, req, https, ctx.now());
     if (req.method === 'POST') {
       if (!sameOrigin(req)) return errorPage(ctx, req, reply, 403, 'Solicitud rechazada (origen distinto).');
       if (req.session) {
@@ -141,6 +144,7 @@ export async function buildPanel(opts: PanelOptions): Promise<FastifyInstance> {
   flowRoutes(app, ctx);
   aiRoutes(app, ctx);
   aiTestRoutes(app, ctx);
+  if (opts.metaWebhook) await metaWebhookRoutes(app, opts.log, opts.metaWebhook);
 
   app.setNotFoundHandler((req, reply) => errorPage(ctx, req, reply, 404, 'Esta página no existe o no tienes acceso.'));
   app.setErrorHandler((err, req, reply) => {

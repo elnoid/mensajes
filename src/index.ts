@@ -18,6 +18,9 @@ import { flowOwnerOf } from './db/repos/flows.js';
 import { countPanelUsers } from './db/repos/panel-users.js';
 import { liveFromManager, startPanel } from './panel/start.js';
 import { BaileysAdapter } from './whatsapp/baileys/baileys-adapter.js';
+import { CloudAdapter } from './whatsapp/cloud/cloud-adapter.js';
+import { readCloudCredentials } from './whatsapp/cloud/credentials.js';
+import { CloudWebhookHub } from './whatsapp/cloud/webhook.js';
 
 /**
  * Uso:
@@ -76,6 +79,9 @@ async function main(): Promise<void> {
     log.warn('falta ANTHROPIC_API_KEY en el archivo .env: la IA queda apagada en todos los números');
   }
 
+  // Avisos del webhook de la API oficial (panel) → adaptador de cada número.
+  const cloudHub = new CloudWebhookHub();
+
   const manager = new ConnectionManager({
     db,
     log,
@@ -83,8 +89,17 @@ async function main(): Promise<void> {
     basicAi: simpleAi,
     timeScale: config.devTimeScale,
     setup: setupFor,
-    factory: (connectionId) =>
-      new BaileysAdapter({ connectionId, authDir: authStateDir(config, connectionId), logger: log }),
+    // Con data/conexiones/<id>/meta.json el número va por la API oficial de WhatsApp; si no, por QR.
+    factory: (connectionId) => {
+      const credentials = readCloudCredentials(config.dataDir, connectionId);
+      if (credentials) {
+        if (!config.meta.appSecret || config.panel.port === 0) {
+          log.warn({ connectionId }, 'número por la API oficial: sin META_APP_SECRET o sin panel no llegan los mensajes (webhook)');
+        }
+        return new CloudAdapter({ connectionId, credentials, hub: cloudHub, logger: log, graphVersion: config.meta.graphVersion });
+      }
+      return new BaileysAdapter({ connectionId, authDir: authStateDir(config, connectionId), logger: log });
+    },
     onQr: (connectionId, qr) => {
       log.info({ connectionId }, 'escanea el QR con WhatsApp > Dispositivos vinculados');
       qrcode.generate(qr, { small: true });
@@ -106,6 +121,7 @@ async function main(): Promise<void> {
           dataDir: config.dataDir,
           host: config.panel.host,
           port: config.panel.port,
+          metaWebhook: { hub: cloudHub, appSecret: config.meta.appSecret, verifyToken: config.meta.verifyToken },
         })
       : null;
   if (panel) {

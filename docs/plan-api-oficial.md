@@ -47,9 +47,9 @@ se prueba todo sin tocar ningún número real.
   `X-Hub-Signature-256` (HMAC del cuerpo crudo con el App Secret) obligatoria. Reparte cada evento al
   adaptador del número por `phone_number_id`; responde 200 rápido. Mensajes repetidos: se descartan por id
   (ya hay idempotencia por id de mensaje).
-- **Tipo de conexión**: `connections.transport` = `'qr' | 'cloud'` (migración nueva al final) y
-  `connections.cloud_phone_number_id`. El **token** no va en la base ni en git: `data/conexiones/<id>/meta.json`
-  (permisos 600), como el banco. El App Secret y el verify token van en `.env` (`META_APP_SECRET`,
+- **Tipo de conexión** (hecho en el paso 1): si existe `data/conexiones/<id>/meta.json` (permisos 600:
+  `phone_number_id`, `token`, `waba_id` opcional), el número va por la API oficial; si no, por QR. El
+  **token** no va en la base ni en git, como el banco. Sin migración. El App Secret y el verify token van en `.env` (`META_APP_SECRET`,
   `META_VERIFY_TOKEN`): una app de Meta para todo el servidor.
 - **Ventana de 24 h**: la base ya guarda el último mensaje de cada clienta. Antes de enviar fuera de la
   ventana, el motor no manda texto libre: si el flujo tiene plantilla para ese paso, la usa; si no, lo
@@ -62,8 +62,10 @@ se prueba todo sin tocar ningún número real.
 
 ## Pasos (cada uno con su verificación)
 
-1. **Adaptador + webhook** con el número de prueba de Meta: recibir texto/imagen/PDF/audio, responder,
-   enviar media. Verificación: `npm run check` (tests con fetch falso y webhooks firmados).
+1. ✅ **Adaptador + webhook** (2026-12-21): `src/whatsapp/cloud/` (`cloud-adapter.ts`, `webhook.ts`,
+   `credentials.ts`) y `src/panel/routes/meta-webhook.ts`. Verificación: `npm run check`
+   (`test/unit/cloud-adapter.test.ts`, `test/panel/meta-webhook.test.ts`, Meta simulada en `test/cloud-fakes.ts`).
+   Falta probarlo con el número de prueba de Meta (necesita el servidor con HTTPS para el webhook).
 2. **Panel**: agregar/editar un número por API, token en `data/`, estado. Verificación: tests de rutas + e2e.
 3. **Límites de la API**: ventana de 24 h (plantillas o aviso), avisos en el panel en vez de «Yo», sin
    etiquetas ni llamadas. Verificación: tests del motor con reloj falso.

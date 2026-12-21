@@ -6,6 +6,7 @@ import type { PanelSessionRow } from '../db/repos/panel-auth.js';
 import type { PanelUserRow } from '../db/repos/panel-users.js';
 import type { ConnectionSetup } from '../flows/loader.js';
 import type { ConnectionStatus } from '../whatsapp/adapter.js';
+import type { MetaWebhookOptions } from './routes/meta-webhook.js';
 
 /**
  * Lo que el panel necesita del bot que corre en el mismo proceso. En los tests y en
@@ -47,6 +48,8 @@ export type PanelOptions = {
   aiTester?: AiTester;
   /** Muestra un aviso de "datos de demostración" en todas las páginas. */
   demo?: boolean;
+  /** Webhook de la API oficial de WhatsApp (`/meta/webhook`); sin esto la ruta no existe. */
+  metaWebhook?: MetaWebhookOptions;
 };
 
 declare module 'fastify' {
