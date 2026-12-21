@@ -9,7 +9,7 @@ Plataforma propia (uso personal y de personas de confianza) conectada a WhatsApp
 
 ## Fuera de alcance
 
-API oficial de WhatsApp, permisos por rol más allá de administradora/cuenta, venta del servicio a terceros, más de 3 o 4 conexiones, enviar archivos a mano desde el panel (v1; responder con texto o plantilla sí está, desde el 2026-12-21).
+Coexistencia de la API oficial con la app del teléfono (requiere Tech Provider o BSP; ver `docs/plan-api-oficial.md`), permisos por rol más allá de administradora/cuenta, venta del servicio a terceros, más de 3 o 4 conexiones, enviar archivos a mano desde el panel (v1; responder con texto o plantilla sí está, desde el 2026-12-21).
 
 ## Decisiones
 
