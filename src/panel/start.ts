@@ -1,6 +1,9 @@
 import type { FastifyInstance } from 'fastify';
 import type { ConnectionManager } from '../connections/manager.js';
+import { getContact } from '../db/repos/contacts.js';
 import type { ConnectionSetup } from '../flows/loader.js';
+import { sendManual } from '../pipeline/manual.js';
+import { replyWindow } from '../pipeline/window.js';
 import { buildPanel } from './server.js';
 import type { PanelLive, PanelOptions } from './types.js';
 
@@ -36,6 +39,17 @@ export function liveFromManager(
         }
       }
       manager.engine(id)?.reloadFlows();
+    },
+    replyWindow: (id, contactId) => {
+      const rt = manager.runtime(id);
+      return rt ? replyWindow(rt, contactId) : null;
+    },
+    sendManual: async (id, contactId, msg) => {
+      const rt = manager.runtime(id);
+      if (!rt || manager.status(id) !== 'open') return { ok: false, reason: 'El número no está conectado: revisa su estado en «Resumen».' };
+      const contact = getContact(rt.db, id, contactId);
+      if (!contact) return { ok: false, reason: 'No existe ese chat.' };
+      return sendManual(rt, contact, msg);
     },
     timeScale,
   };

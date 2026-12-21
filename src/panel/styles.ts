@@ -722,6 +722,14 @@ a.agregar-tarjeta:hover { border-color: var(--acento); background: var(--acento-
 .avisos-bot li small { color: var(--sutil); }
 .aviso-bot-enlace { margin: 0 0 .8rem; }
 .aviso-bot-enlace a { display: inline-flex; gap: .4rem; align-items: center; font-weight: 600; }
+.responder { border-top: 1px solid var(--borde); margin-top: .8rem; padding-top: .8rem; }
+.responder textarea { width: 100%; resize: vertical; }
+.responder-pie { display: flex; justify-content: space-between; align-items: center; gap: .6rem; margin-top: .4rem; flex-wrap: wrap; }
+.responder > .sutil { font-size: .85rem; margin: .5rem 0 0; }
+.responder-plantilla label { display: block; margin-top: .4rem; }
+.responder-plantilla input, .responder-plantilla textarea { width: 100%; }
+.responder-plantilla button { margin-top: .6rem; }
+.mensaje.por-human .burbuja { border-left: 3px solid var(--acento); }
 .plantilla-meta { margin-top: .5rem; font-size: .9rem; }
 .plantilla-meta summary { cursor: pointer; color: var(--sutil); }
 .plantilla-meta label { display: block; margin-top: .4rem; }

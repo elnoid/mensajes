@@ -24,7 +24,7 @@ import {
 import { type ContactRow, getContact, toRef } from '../db/repos/contacts.js';
 import { lastEventSince, logFlowEvent } from '../db/repos/events.js';
 import { countAiCalls } from '../db/repos/ai-calls.js';
-import { hasIncomingAfter, incomingTextsAfter, lastIncomingAt, listMessages, type MessageRow, setMessageMediaPath } from '../db/repos/messages.js';
+import { hasIncomingAfter, incomingTextsAfter, listMessages, type MessageRow, setMessageMediaPath } from '../db/repos/messages.js';
 import { findOperationUsedByOther, insertPayment } from '../db/repos/payments.js';
 import {
   activeFlowsForConnection,
@@ -63,9 +63,10 @@ import { describeSituation } from './situation.js';
 import { describeContact } from '../pipeline/format.js';
 import type { ConnectionRuntime } from '../pipeline/runtime.js';
 import { sendMediaToContact, sendTemplateToContact, sendToContact } from '../pipeline/sender.js';
+import { replyWindow } from '../pipeline/window.js';
 import { applyQuiet, isQuiet, type QuietHours, quietEnd } from '../scheduler/quiet.js';
 import { Scheduler } from '../scheduler/scheduler.js';
-import { type ChatPresence, type IncomingMessage, type OutgoingMedia, SERVICE_WINDOW_MS } from '../whatsapp/adapter.js';
+import type { ChatPresence, IncomingMessage, OutgoingMedia } from '../whatsapp/adapter.js';
 import { chatJidFor, selfChatJid } from '../whatsapp/jid.js';
 import { type ConnectionSetup, flowVariables, parseFlowDefinition } from './loader.js';
 import { isClearNo, matchesTrigger, mightBeNo } from './normalize.js';
@@ -1009,9 +1010,7 @@ export class FlowEngine {
 
   /** API oficial: true mientras se puede escribir libremente (menos de 24 h desde el último mensaje de la clienta). */
   private windowOpen(contact: ContactRow): boolean {
-    if (!this.rt.adapter.official) return true;
-    const last = lastIncomingAt(this.rt.db, this.rt.connectionId, contact.id);
-    return last !== null && this.rt.now().getTime() - new Date(last).getTime() < SERVICE_WINDOW_MS;
+    return replyWindow(this.rt, contact.id).open;
   }
 
   /**

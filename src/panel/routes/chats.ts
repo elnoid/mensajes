@@ -10,9 +10,11 @@ import { logPanelAction } from '../../db/repos/panel-auth.js';
 import { listPayments } from '../../db/repos/payments.js';
 import { listRuns } from '../../db/repos/runs.js';
 import { addTag, listContactTags } from '../../db/repos/tags.js';
+import { TemplateSchema, type TemplateDef } from '../../flows/schema.js';
 import { formatPhone } from '../../pipeline/format.js';
+import { MAX_MANUAL_TEXT, type ManualMessage } from '../../pipeline/manual.js';
 import { field, type PanelContext, query } from '../context.js';
-import { dayKey, fmtDateTime, fmtDay, fmtShort, fmtTime, html, whatsappText } from '../html.js';
+import { dayKey, fmtDateTime, fmtDay, fmtShort, fmtTime, type Html, html, whatsappText } from '../html.js';
 import { END_REASON, JOB_KIND, messagePreview, PAYMENT_STATUS, RUN_STATUS, SENT_BY } from '../labels.js';
 import { csrfField } from '../layout.js';
 import { BoardDescriber, type Card, humanize } from '../board.js';
@@ -58,6 +60,9 @@ function pauseOptions(defaultMin: number): { min: number; label: string }[] {
   for (const m of [60, 7 * 1440]) if (m !== defaultMin) opts.push({ min: m, label: label(m) });
   return opts;
 }
+
+/** Lo que se reenvía a la página del chat cuando una respuesta no salió (para no perder lo escrito). */
+type ChatExtra = { error?: string; draft?: string; template?: TemplateDef };
 
 export function chatRoutes(app: FastifyInstance, ctx: PanelContext): void {
   const { db } = ctx;
@@ -160,9 +165,43 @@ export function chatRoutes(app: FastifyInstance, ctx: PanelContext): void {
     return { conn, contact };
   };
 
-  app.get('/c/:conn/chats/:contact', (req, reply) => {
-    const found = contactFor(req, reply);
-    if (!found) return reply;
+  /** Cuadro para responder a la clienta desde el panel (texto; fuera de las 24 h de la API oficial, plantilla). */
+  const composer = (conn: string, contact: ContactRow, csrf: string, paused: boolean, timeZone: string, extra: ChatExtra): Html => {
+    const action = `/c/${conn}/chats/${contact.id}/responder`;
+    const error = extra.error ? html`<p class="aviso aviso-error" role="alert">${extra.error}</p>` : '';
+    if (ctx.connectionStatus(conn) !== 'open') {
+      return html`<div class="responder" id="responder"><p class="sutil">Para responder desde aquí, el número tiene que estar conectado
+        (revisa su estado en «Resumen»).</p></div>`;
+    }
+    const w = ctx.opts.live.replyWindow(conn, contact.id);
+    const pauseHint = paused ? '' : html`<p class="sutil">El bot sigue activo en este chat: si vas a atenderla tú, pausa el bot (a la derecha).</p>`;
+    if (w && !w.open) {
+      const t = extra.template;
+      return html`<div class="responder" id="responder">${error}
+        <p class="aviso aviso-info">${w.lastIncoming ? 'Pasaron más de 24 horas desde su último mensaje' : 'Esta clienta todavía no te ha escrito'}:
+          por la API oficial solo se le puede escribir con una <strong>plantilla aprobada por Meta</strong> (se paga por envío).
+          Cuando ella vuelva a escribir, podrás responder libremente.</p>
+        <form method="post" action="${action}" class="responder-plantilla">${csrfField(csrf)}<input type="hidden" name="tipo" value="plantilla">
+          <div class="plantilla-campos">
+            <label>Nombre de la plantilla <input name="plantilla" required value="${t?.name ?? ''}" placeholder="recordatorio_aporte" autocomplete="off" spellcheck="false"></label>
+            <label>Idioma <input name="idioma" value="${t?.language ?? 'es'}" size="6" autocomplete="off" spellcheck="false"></label>
+          </div>
+          <label>Valores de {{1}}, {{2}}… (uno por línea; opcional) <textarea name="valores" rows="2">${(t?.params ?? []).join('\n')}</textarea></label>
+          <button class="primario">Enviar plantilla</button>
+        </form>${pauseHint}</div>`;
+    }
+    return html`<div class="responder" id="responder">${error}
+      <form method="post" action="${action}">${csrfField(csrf)}<input type="hidden" name="tipo" value="texto">
+        <label><span class="oculto">Mensaje para la clienta</span>
+          <textarea name="texto" rows="3" maxlength="${MAX_MANUAL_TEXT}" required placeholder="Escribe tu respuesta…">${extra.draft ?? ''}</textarea></label>
+        <div class="responder-pie">
+          ${w?.official && w.closesAt ? html`<small class="sutil">Puedes escribirle libremente hasta el ${fmtDateTime(w.closesAt, timeZone)}.</small>` : html`<span></span>`}
+          <button class="primario">Enviar</button>
+        </div>
+      </form>${pauseHint}</div>`;
+  };
+
+  const chatPage = (req: FastifyRequest, reply: FastifyReply, found: { conn: string; contact: ContactRow }, extra: ChatExtra = {}) => {
     const { conn, contact } = found;
     const now = ctx.now();
     const csrf = req.session!.csrf_token;
@@ -202,6 +241,7 @@ export function chatRoutes(app: FastifyInstance, ctx: PanelContext): void {
               </li>`;
             })}
           </ol></div>
+          ${composer(conn, contact, csrf, Boolean(paused), c.timezone, extra)}
         </section>
         <aside id="panel-contacto" class="lateral">
           <section class="tarjeta">
@@ -268,9 +308,60 @@ export function chatRoutes(app: FastifyInstance, ctx: PanelContext): void {
         </aside>
       </div>`,
     });
+  };
+
+  app.get('/c/:conn/chats/:contact', (req, reply) => {
+    const found = contactFor(req, reply);
+    if (!found) return reply;
+    return chatPage(req, reply, found);
   });
 
   const back = (conn: string, contact: ContactRow, aviso: string) => `/c/${conn}/chats/${contact.id}?aviso=${aviso}`;
+
+  /** Responder desde el panel: texto, o plantilla de Meta si pasaron 24 h (API oficial). */
+  app.post('/c/:conn/chats/:contact/responder', async (req, reply) => {
+    const found = contactFor(req, reply);
+    if (!found) return reply;
+    const { conn, contact } = found;
+    let msg: ManualMessage;
+    const extra: ChatExtra = {};
+    if (field(req.body, 'tipo') === 'plantilla') {
+      const parsed = TemplateSchema.safeParse({
+        name: field(req.body, 'plantilla').trim(),
+        language: field(req.body, 'idioma').trim() || 'es',
+        params: field(req.body, 'valores').split(/\r?\n/).map((v) => v.trim()).filter(Boolean),
+      });
+      if (!parsed.success) {
+        reply.code(400);
+        return chatPage(req, reply, found, {
+          error: 'Revisa la plantilla: el nombre lleva solo minúsculas, números y _ (como en el Administrador de WhatsApp) y el idioma se escribe como es, es_CL o es_MX.',
+        });
+      }
+      msg = { kind: 'template', template: parsed.data };
+      extra.template = parsed.data;
+    } else {
+      const text = field(req.body, 'texto').replace(/\r\n/g, '\n').trim();
+      extra.draft = text;
+      if (!text || text.length > MAX_MANUAL_TEXT) {
+        reply.code(400);
+        return chatPage(req, reply, found, { ...extra, error: text ? `El mensaje es muy largo (máximo ${MAX_MANUAL_TEXT} caracteres).` : 'Escribe un mensaje.' });
+      }
+      msg = { kind: 'text', text };
+    }
+    const result = await ctx.opts.live.sendManual(conn, contact.id, msg);
+    if (!result.ok) {
+      reply.code(422);
+      return chatPage(req, reply, found, { ...extra, error: result.reason });
+    }
+    logPanelAction(db, {
+      userId: req.user!.id,
+      connectionId: conn,
+      action: 'responder_chat',
+      detail: { contacto: contact.id, tipo: msg.kind === 'text' ? 'texto' : 'plantilla', ...(msg.kind === 'template' ? { plantilla: msg.template.name } : {}) },
+      at: ctx.now(),
+    });
+    return reply.redirect(`${back(conn, contact, 'respuesta_enviada')}#responder`, 303);
+  });
 
   app.post('/c/:conn/chats/:contact/pausar', (req, reply) => {
     const found = contactFor(req, reply);

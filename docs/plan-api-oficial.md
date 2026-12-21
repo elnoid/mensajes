@@ -81,7 +81,11 @@ se prueba todo sin tocar ningún número real.
    falso), `test/unit/cloud-adapter.test.ts` (envío de plantillas), `test/panel/flows.test.ts` y
    `test/panel/cloud.test.ts`. Falta: crear y aprobar la plantilla en Meta (la dueña, en el Administrador de
    WhatsApp) cuando el número esté por la API.
-4. **Coexistencia** (usar la app en el teléfono y la API a la vez): la conexión de un número existente se
+4. ✅ **Responder desde el panel** (2026-12-21, camino (c) elegido): cuadro «Responder» en cada chat
+   (texto; pasadas 24 h, plantilla de Meta). Verificación: `test/panel/chats.test.ts` y el e2e «responder a una
+   clienta desde el chat». La coexistencia (abajo) queda para cuando se pueda ser Tech Provider o usar un BSP.
+
+   **Coexistencia** (pendiente) (usar la app en el teléfono y la API a la vez): la conexión de un número existente se
    hace con el «Embedded Signup» de Meta (la clienta escanea un código desde WhatsApp Business). Según varias
    fuentes requiere ser Tech Provider o pasar por un proveedor (BSP) — verificar con Meta antes de empezar
    este paso. Si no se puede directo: número solo por API y responder desde el panel (paso extra: enviar

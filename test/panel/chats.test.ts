@@ -177,3 +177,68 @@ describe('panel: conexión y QR', () => {
     expect((await b.get('/c/ventas?dias=30')).body).toContain('aria-current="page">30 días');
   });
 });
+
+describe('panel: responder desde el chat', () => {
+  it('por QR: el mensaje sale por WhatsApp, queda como «Escrito por ti» y en el registro; el bot no se pausa solo', async () => {
+    const { b, ana, a } = await conClientas();
+    const pagina = (await b.get(`/c/ventas/chats/${ana.id}`)).body;
+    expect(pagina).toContain(`action="/c/ventas/chats/${ana.id}/responder"`);
+    expect(pagina).toContain('El bot sigue activo en este chat');
+
+    const res = await b.post(`/c/ventas/chats/${ana.id}/responder`, { tipo: 'texto', texto: '  Hola Ana, te escribo yo 😊\r\nCualquier duda me dices  ' });
+    expect(res.statusCode).toBe(303);
+    expect(res.headers.location).toBe(`/c/ventas/chats/${ana.id}?aviso=respuesta_enviada#responder`);
+    expect(a.sent.at(-1)).toMatchObject({ chatId: `${CLIENTA.lid}@lid`, kind: 'text', text: 'Hola Ana, te escribo yo 😊\nCualquier duda me dices' });
+    const despues = (await b.get(`/c/ventas/chats/${ana.id}`)).body;
+    expect(despues).toContain('Escrito por ti');
+    expect(listPanelAudit(env.db, 'ventas').at(-1)).toMatchObject({ action: 'responder_chat' });
+    expect(listPanelAudit(env.db, 'ventas').at(-1)!.detail_json).not.toContain('Hola Ana');
+    expect(getChatState(env.db, 'ventas', ana.id)?.paused_until ?? null).toBeNull();
+  });
+
+  it('un mensaje vacío no se envía; si WhatsApp falla se muestra el motivo y no se pierde lo escrito', async () => {
+    const { b, ana, a } = await conClientas();
+    const antes = a.sent.length;
+    expect((await b.post(`/c/ventas/chats/${ana.id}/responder`, { tipo: 'texto', texto: '   ' })).statusCode).toBe(400);
+    a.failNextSends = 1;
+    const fallo = await b.post(`/c/ventas/chats/${ana.id}/responder`, { tipo: 'texto', texto: 'Hola <b>Ana</b>' });
+    expect(fallo.statusCode).toBe(422);
+    expect(fallo.body).toContain('WhatsApp no aceptó el mensaje: envío falso fallido');
+    expect(fallo.body).toContain('Hola &lt;b&gt;Ana&lt;/b&gt;</textarea>');
+    expect(a.sent.length).toBe(antes);
+  });
+
+  it('API oficial: dentro de 24 h dice hasta cuándo; después solo deja enviar una plantilla', async () => {
+    const { b, ana, a } = await conClientas();
+    a.official = true;
+    expect((await b.get(`/c/ventas/chats/${ana.id}`)).body).toContain('Puedes escribirle libremente hasta el');
+
+    await env.advance(25 * 60 * 60_000);
+    const pagina = (await b.get(`/c/ventas/chats/${ana.id}`)).body;
+    expect(pagina).toContain('Pasaron más de 24 horas desde su último mensaje');
+    expect(pagina).toContain('name="plantilla"');
+    expect(pagina).not.toContain('name="texto"');
+
+    const texto = await b.post(`/c/ventas/chats/${ana.id}/responder`, { tipo: 'texto', texto: 'hola' });
+    expect(texto.statusCode).toBe(422);
+    expect(texto.body).toContain('solo se le puede escribir con una plantilla');
+    expect((await b.post(`/c/ventas/chats/${ana.id}/responder`, { tipo: 'plantilla', plantilla: 'Mal Nombre' })).statusCode).toBe(400);
+
+    const ok = await b.post(`/c/ventas/chats/${ana.id}/responder`, { tipo: 'plantilla', plantilla: 'retomar_conversacion', idioma: 'es_CL', valores: 'Ana\n' });
+    expect(ok.statusCode).toBe(303);
+    expect(a.sent.at(-1)).toMatchObject({ kind: 'template', template: { name: 'retomar_conversacion', language: 'es_CL', params: ['Ana'] } });
+    expect((await b.get(`/c/ventas/chats/${ana.id}`)).body).toContain('📋 Plantilla «retomar_conversacion»: Ana');
+  });
+
+  it('sin acceso al número no se puede responder; con el número desconectado no se ofrece', async () => {
+    const { b, ana } = await conClientas();
+    await addUser(env.db, 'leo', { conns: ['otra'] });
+    const leo = new Browser(env.app);
+    await leo.login('leo');
+    expect((await leo.post(`/c/ventas/chats/${ana.id}/responder`, { tipo: 'texto', texto: 'hola' })).statusCode).toBe(404);
+    await env.adapter('ventas').stop();
+    const pagina = (await b.get(`/c/ventas/chats/${ana.id}`)).body;
+    expect(pagina).toContain('el número tiene que estar conectado');
+    expect((await b.post(`/c/ventas/chats/${ana.id}/responder`, { tipo: 'texto', texto: 'hola' })).statusCode).toBe(422);
+  });
+});

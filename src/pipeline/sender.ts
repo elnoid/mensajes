@@ -5,7 +5,8 @@ import type { MessageType, OutgoingMedia, OutgoingTemplate } from '../whatsapp/a
 import { chatJidFor } from '../whatsapp/jid.js';
 import type { ConnectionRuntime } from './runtime.js';
 
-type BotSender = Exclude<SentBy, 'contact' | 'human'>;
+/** Quién envía: el bot (flujo, IA, sistema) o la dueña desde el panel (`human`). */
+type BotSender = Exclude<SentBy, 'contact'>;
 
 function record(
   rt: ConnectionRuntime,

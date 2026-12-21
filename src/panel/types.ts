@@ -5,6 +5,8 @@ import type { DB } from '../db/database.js';
 import type { PanelSessionRow } from '../db/repos/panel-auth.js';
 import type { PanelUserRow } from '../db/repos/panel-users.js';
 import type { ConnectionSetup } from '../flows/loader.js';
+import type { ManualMessage, ManualResult } from '../pipeline/manual.js';
+import type { ReplyWindow } from '../pipeline/window.js';
 import type { ConnectionStatus } from '../whatsapp/adapter.js';
 import type { CloudCheck } from '../whatsapp/cloud/cloud-adapter.js';
 import type { CloudCredentials } from '../whatsapp/cloud/credentials.js';
@@ -29,6 +31,10 @@ export interface PanelLive {
   unlink(connectionId: string): Promise<void>;
   /** El número cambió de dueña: usa el banco, los archivos y los flujos de la cuenta nueva. */
   ownerChanged(connectionId: string): void;
+  /** Ventana de 24 h de la clienta (null si el número no está corriendo en este proceso). */
+  replyWindow(connectionId: string, contactId: number): ReplyWindow | null;
+  /** Envía lo que la dueña escribió en el panel (solo con el número conectado). */
+  sendManual(connectionId: string, contactId: number, msg: ManualMessage): Promise<ManualResult>;
   /** Solo en panel:demo: simula que se escaneó el QR. */
   simulateScan?: (connectionId: string) => Promise<void>;
   /** Solo desarrollo: acelera la duración de las pausas, igual que #pausa. */

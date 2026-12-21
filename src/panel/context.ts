@@ -9,6 +9,7 @@ import type { PanelOptions } from './types.js';
 export const NOTICES: Record<string, { kind: 'ok' | 'error' | 'info'; text: string }> = {
   pausado: { kind: 'ok', text: 'Bot pausado en este chat.' },
   reanudado: { kind: 'ok', text: 'Bot reactivado en este chat.' },
+  respuesta_enviada: { kind: 'ok', text: 'Mensaje enviado.' },
   etiqueta: { kind: 'ok', text: 'Etiqueta agregada.' },
   etiqueta_quitada: { kind: 'ok', text: 'Etiqueta quitada.' },
   flujo_guardado: { kind: 'ok', text: 'Flujo guardado: las clientas nuevas reciben esta versión.' },

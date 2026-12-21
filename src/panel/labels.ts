@@ -33,7 +33,7 @@ export const SENT_BY: Record<string, string> = {
   contact: 'Clienta',
   flow: 'Flujo',
   ai: 'IA',
-  human: 'Desde el teléfono',
+  human: 'Escrito por ti',
   system: 'Sistema',
 };
 

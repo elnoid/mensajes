@@ -437,3 +437,18 @@ test('cambiar de sección no recarga la página', async ({ page }) => {
   await expect(page.locator('.lz-lienzo.listo')).toBeVisible();
   expect(await marca()).toBe(1);
 });
+
+test('responder a una clienta desde el chat, sin recargar la página', async ({ page }) => {
+  await login(page);
+  await page.goto('/c/costura/chats');
+  await page.locator('ul.chats > li a').first().click();
+  await listo(page);
+  await page.evaluate(() => ((globalThis as unknown as { marca: number }).marca = 1));
+  await page.getByLabel('Mensaje para la clienta').fill('Hola, te escribo desde el panel 😊');
+  await page.locator('#responder').getByRole('button', { name: 'Enviar' }).click();
+  await expect(page.getByRole('status')).toContainText('Mensaje enviado');
+  await expect(page.locator('.mensaje.por-human').last()).toContainText('Hola, te escribo desde el panel 😊');
+  await expect(page.locator('.mensaje.por-human').last()).toContainText('Escrito por ti');
+  await expect(page.getByLabel('Mensaje para la clienta')).toHaveValue('');
+  expect(await page.evaluate(() => (globalThis as unknown as { marca?: number }).marca)).toBe(1);
+});
