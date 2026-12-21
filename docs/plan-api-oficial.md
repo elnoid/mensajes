@@ -1,0 +1,78 @@
+# Plan: conexión por la API oficial de WhatsApp (Cloud API de Meta)
+
+Pedido del 2026-12-21: «han bloqueado muchos números por QR y prefiero evitar eso». Hoy cada número se
+conecta como un dispositivo vinculado (Baileys, QR), que WhatsApp no autoriza para bots y puede bloquear.
+La alternativa es la **Cloud API** de Meta: oficial, sin QR, con webhooks.
+
+Todo lo de abajo que viene de fuentes externas está marcado «(verificar)»: varias son blogs de proveedores
+y se deben confirmar con la documentación de Meta al implementar.
+
+## Qué cambia para quien usa el bot
+
+| Tema | Hoy (QR) | Con la API oficial |
+|---|---|---|
+| Riesgo de bloqueo por «cliente no oficial» | Sí | No. Meta sí puede bajar la calidad o limitar un número si muchas clientas lo bloquean o denuncian. |
+| Responder a clientas que escriben primero | Gratis | Gratis dentro de la ventana de 24 h desde su último mensaje (desde oct-2026 podría cobrarse sobre 1.000 al mes por número — verificar). |
+| Escribir pasadas 24 h del último mensaje de la clienta (p. ej. un recordatorio de pago en 3 días) | Gratis | Solo con una **plantilla aprobada por Meta**, pagada (Chile aprox. USD 0,02 utilidad / USD 0,09 marketing — verificar). |
+| Usar el número desde el teléfono | Sí | Solo con **coexistencia** (WhatsApp Business app ≥ 2.24.17 + API en el mismo número). Sin coexistencia, el número sale de la app y se atiende solo desde el panel. |
+| Etiqueta «Pagado» en WhatsApp Business | Sí | No (la API no maneja etiquetas): queda solo la etiqueta del panel. |
+| Avisos al chat «Yo» y comandos desde él | Sí | No existe chat «Yo» en la API: los avisos pasan al panel (y opcionalmente a otro número tuyo, dentro de la ventana o con plantilla). |
+| Rechazar llamadas | Sí | No (con coexistencia las llamadas siguen en el teléfono). |
+| «Escribiendo…», notas de voz, imágenes, PDF | Sí | Sí (nota de voz = OGG Opus con marca de voz — verificar). |
+| Pausar el bot cuando la dueña escribe desde el teléfono | Sí | Con coexistencia sí (Meta avisa los mensajes enviados desde la app — verificar). |
+
+En el flujo de costura casi nada cambia: el seguimiento es a los 30 minutos (dentro de las 24 h). Lo que
+sale de la ventana es el **recordatorio** de «pago más tarde» cuando la fecha queda a más de 24 h.
+
+## Qué necesita la dueña en Meta (una vez)
+
+1. Portafolio comercial en business.facebook.com (idealmente **verificado**: sube los límites y lo pide la coexistencia).
+2. Cuenta de desarrolladora en developers.facebook.com, una app de tipo «Empresa» con el producto WhatsApp.
+3. Un usuario del sistema con **token permanente** (permisos `whatsapp_business_messaging` y `whatsapp_business_management`).
+4. Método de pago en la cuenta de WhatsApp Business (para plantillas).
+5. Por cada número: su **Phone Number ID** (y el WABA ID).
+
+Para desarrollar, Meta da un **número de prueba gratis** que puede escribir a hasta 5 números verificados:
+se prueba todo sin tocar ningún número real.
+
+## Diseño técnico
+
+- **`src/whatsapp/cloud/cloud-adapter.ts`**: otra implementación de `WhatsAppAdapter` (el resto del bot no
+  cambia). Envía con `POST https://graph.facebook.com/<versión>/<phone_number_id>/messages`; sube la media
+  con `/<phone_number_id>/media`; descarga la recibida con el id de media; «escribiendo…» con el indicador
+  de escritura; `labelChat` devuelve `{ ok: false, reason: 'la API oficial no tiene etiquetas' }`;
+  `rejectCall` no hace nada; `start()` revisa el token y deja el estado en `open` (no hay QR).
+- **Webhook en el panel** (`src/panel/routes/meta-webhook.ts`): `GET /meta/webhook` (verificación con
+  `hub.verify_token`) y `POST /meta/webhook`, públicos, sin sesión ni CSRF, pero **con la firma**
+  `X-Hub-Signature-256` (HMAC del cuerpo crudo con el App Secret) obligatoria. Reparte cada evento al
+  adaptador del número por `phone_number_id`; responde 200 rápido. Mensajes repetidos: se descartan por id
+  (ya hay idempotencia por id de mensaje).
+- **Tipo de conexión**: `connections.transport` = `'qr' | 'cloud'` (migración nueva al final) y
+  `connections.cloud_phone_number_id`. El **token** no va en la base ni en git: `data/conexiones/<id>/meta.json`
+  (permisos 600), como el banco. El App Secret y el verify token van en `.env` (`META_APP_SECRET`,
+  `META_VERIFY_TOKEN`): una app de Meta para todo el servidor.
+- **Ventana de 24 h**: la base ya guarda el último mensaje de cada clienta. Antes de enviar fuera de la
+  ventana, el motor no manda texto libre: si el flujo tiene plantilla para ese paso, la usa; si no, lo
+  registra (`flow_events: fuera_de_ventana`) y lo avisa en el panel. Plantillas como datos del flujo
+  (nombre e idioma de la plantilla aprobada), nunca en el código.
+- **Avisos «Yo»**: en números por API se muestran en el panel (aviso en «Resumen» y «Chats»).
+- **Panel → «Agregar un número»**: dos caminos, «Con QR» (como hoy) y «API oficial» (Phone Number ID +
+  token, revisa que funcionen antes de guardar). Estado del webhook visible en el número.
+- **Tests**: con `fetch` falso (nunca la API real) y webhooks firmados de ejemplo, con `fastify.inject`.
+
+## Pasos (cada uno con su verificación)
+
+1. **Adaptador + webhook** con el número de prueba de Meta: recibir texto/imagen/PDF/audio, responder,
+   enviar media. Verificación: `npm run check` (tests con fetch falso y webhooks firmados).
+2. **Panel**: agregar/editar un número por API, token en `data/`, estado. Verificación: tests de rutas + e2e.
+3. **Límites de la API**: ventana de 24 h (plantillas o aviso), avisos en el panel en vez de «Yo», sin
+   etiquetas ni llamadas. Verificación: tests del motor con reloj falso.
+4. **Coexistencia** (usar la app en el teléfono y la API a la vez): la conexión de un número existente se
+   hace con el «Embedded Signup» de Meta (la clienta escanea un código desde WhatsApp Business). Según varias
+   fuentes requiere ser Tech Provider o pasar por un proveedor (BSP) — verificar con Meta antes de empezar
+   este paso. Si no se puede directo: número solo por API y responder desde el panel (paso extra: enviar
+   mensajes a mano desde «Chats»).
+5. **Servidor**: el webhook necesita la URL pública con HTTPS (Caddy ya la da). Se configura en la app de
+   Meta: `https://<dominio>/meta/webhook`.
+
+Los números por QR siguen funcionando igual mientras se migra.
