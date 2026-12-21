@@ -10,6 +10,7 @@ import { authRoutes } from './routes/auth.js';
 import { chatRoutes } from './routes/chats.js';
 import { numberRoutes } from './routes/numbers.js';
 import { cloudRoutes } from './routes/cloud.js';
+import { metaAppRoutes } from './routes/meta-app.js';
 import { connectionRoutes } from './routes/connections.js';
 import { aiRoutes } from './routes/ai.js';
 import { aiTestRoutes } from './routes/ai-test.js';
@@ -141,6 +142,7 @@ export async function buildPanel(opts: PanelOptions): Promise<FastifyInstance> {
   connectionRoutes(app, ctx);
   numberRoutes(app, ctx);
   cloudRoutes(app, ctx);
+  metaAppRoutes(app, ctx);
   chatRoutes(app, ctx);
   funnelRoutes(app, ctx);
   flowRoutes(app, ctx);

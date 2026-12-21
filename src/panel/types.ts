@@ -8,7 +8,7 @@ import type { ConnectionSetup } from '../flows/loader.js';
 import type { ManualMessage, ManualResult } from '../pipeline/manual.js';
 import type { ReplyWindow } from '../pipeline/window.js';
 import type { ConnectionStatus } from '../whatsapp/adapter.js';
-import type { CloudCheck } from '../whatsapp/cloud/cloud-adapter.js';
+import type { CloudCheck, CloudSubscribe } from '../whatsapp/cloud/cloud-adapter.js';
 import type { CloudCredentials } from '../whatsapp/cloud/credentials.js';
 import type { MetaWebhookOptions } from './routes/meta-webhook.js';
 
@@ -60,6 +60,8 @@ export type PanelOptions = {
   metaWebhook?: MetaWebhookOptions;
   /** Revisa con Meta un número de la API oficial antes de guardarlo; sin esto no se ofrece la API en el panel. */
   cloudVerifier?: (credentials: CloudCredentials) => Promise<CloudCheck>;
+  /** Suscribe la app de Meta a la cuenta de WhatsApp Business del número (para que lleguen los mensajes). */
+  cloudSubscriber?: (credentials: CloudCredentials) => Promise<CloudSubscribe>;
 };
 
 declare module 'fastify' {

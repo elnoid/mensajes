@@ -150,6 +150,7 @@ export function accountRoutes(app: FastifyInstance, ctx: PanelContext): void {
           <span class="sutil">${activeCount} ${activeCount === 1 ? 'cuenta activa' : 'cuentas activas'}${pending.length
             ? ` · ${pending.length} ${pending.length === 1 ? 'solicitud pendiente' : 'solicitudes pendientes'}`
             : ''}</span>
+          ${ctx.opts.metaWebhook ? html`<a class="boton" href="/meta">Conexión con Meta</a>` : ''}
         </div>
         <div class="columnas columnas-editor">
           <div>

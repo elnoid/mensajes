@@ -722,6 +722,12 @@ a.agregar-tarjeta:hover { border-color: var(--acento); background: var(--acento-
 .avisos-bot li small { color: var(--sutil); }
 .aviso-bot-enlace { margin: 0 0 .8rem; }
 .aviso-bot-enlace a { display: inline-flex; gap: .4rem; align-items: center; font-weight: 600; }
+.lista-estado { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; }
+.lista-estado li { display: flex; gap: .5rem; align-items: flex-start; }
+.lista-estado li.ok svg { color: #16a34a; }
+.lista-estado li.falta svg { color: var(--alerta); }
+input.copiable { width: 100%; font-family: ui-monospace, monospace; font-size: .85rem; margin-top: .25rem; }
+.pasos-solicitud label { display: block; margin-top: .5rem; }
 .responder { border-top: 1px solid var(--borde); margin-top: .8rem; padding-top: .8rem; }
 .responder textarea { width: 100%; resize: vertical; }
 .responder-pie { display: flex; justify-content: space-between; align-items: center; gap: .6rem; margin-top: .4rem; flex-wrap: wrap; }

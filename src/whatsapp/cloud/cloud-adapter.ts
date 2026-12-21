@@ -454,3 +454,29 @@ export async function verifyCloudCredentials(
     return { ok: false, reason: `No se pudo hablar con Meta (${err instanceof Error ? err.message : String(err)}). Intenta de nuevo.` };
   }
 }
+
+export type CloudSubscribe = { ok: true } | { ok: false; reason: string };
+
+/**
+ * Suscribe la app de Meta a la cuenta de WhatsApp Business (WABA) del número: sin esto Meta no manda
+ * los mensajes de las clientas al webhook. Se puede repetir sin problema.
+ */
+export async function subscribeCloudApp(
+  credentials: CloudCredentials,
+  opts: { graphVersion?: string; fetch?: typeof fetch } = {},
+): Promise<CloudSubscribe> {
+  if (!credentials.wabaId) return { ok: false, reason: 'Falta el identificador de la cuenta de WhatsApp Business.' };
+  const fetchFn = opts.fetch ?? fetch;
+  try {
+    const res = await fetchFn(`${GRAPH}/${opts.graphVersion ?? DEFAULT_GRAPH_VERSION}/${credentials.wabaId}/subscribed_apps`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${credentials.token}` },
+      signal: AbortSignal.timeout(20_000),
+    });
+    const json = (await res.json().catch(() => ({}))) as { success?: boolean; error?: { message?: string } };
+    if (res.ok && json.success !== false) return { ok: true };
+    return { ok: false, reason: `Meta respondió ${res.status}${json.error?.message ? `: ${json.error.message}` : ''}.` };
+  } catch (err) {
+    return { ok: false, reason: `No se pudo hablar con Meta (${err instanceof Error ? err.message : String(err)}).` };
+  }
+}

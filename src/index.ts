@@ -18,7 +18,8 @@ import { flowOwnerOf } from './db/repos/flows.js';
 import { countPanelUsers } from './db/repos/panel-users.js';
 import { liveFromManager, startPanel } from './panel/start.js';
 import { BaileysAdapter } from './whatsapp/baileys/baileys-adapter.js';
-import { CloudAdapter, verifyCloudCredentials } from './whatsapp/cloud/cloud-adapter.js';
+import { MetaAppConfig } from './whatsapp/cloud/app-config.js';
+import { CloudAdapter, subscribeCloudApp, verifyCloudCredentials } from './whatsapp/cloud/cloud-adapter.js';
 import { readCloudCredentials } from './whatsapp/cloud/credentials.js';
 import { CloudWebhookHub } from './whatsapp/cloud/webhook.js';
 
@@ -81,6 +82,9 @@ async function main(): Promise<void> {
 
   // Avisos del webhook de la API oficial (panel) → adaptador de cada número.
   const cloudHub = new CloudWebhookHub();
+  // App Secret y token de verificación del webhook: del .env o de data/meta-app.json (se completan en el panel).
+  const metaApp = new MetaAppConfig(config.dataDir, { appSecret: config.meta.appSecret, verifyToken: config.meta.verifyToken });
+  metaApp.ensureVerifyToken();
 
   const manager = new ConnectionManager({
     db,
@@ -93,8 +97,8 @@ async function main(): Promise<void> {
     factory: (connectionId) => {
       const credentials = readCloudCredentials(config.dataDir, connectionId);
       if (credentials) {
-        if (!config.meta.appSecret || config.panel.port === 0) {
-          log.warn({ connectionId }, 'número por la API oficial: sin META_APP_SECRET o sin panel no llegan los mensajes (webhook)');
+        if (!metaApp.appSecret() || config.panel.port === 0) {
+          log.warn({ connectionId }, 'número por la API oficial: sin App Secret de Meta o sin panel no llegan los mensajes (webhook)');
         }
         return new CloudAdapter({ connectionId, credentials, hub: cloudHub, logger: log, graphVersion: config.meta.graphVersion });
       }
@@ -121,8 +125,9 @@ async function main(): Promise<void> {
           dataDir: config.dataDir,
           host: config.panel.host,
           port: config.panel.port,
-          metaWebhook: { hub: cloudHub, appSecret: config.meta.appSecret, verifyToken: config.meta.verifyToken },
+          metaWebhook: { hub: cloudHub, app: metaApp },
           cloudVerifier: (credentials) => verifyCloudCredentials(credentials, { graphVersion: config.meta.graphVersion }),
+          cloudSubscriber: (credentials) => subscribeCloudApp(credentials, { graphVersion: config.meta.graphVersion }),
         })
       : null;
   if (panel) {

@@ -9,6 +9,12 @@ import type { PanelOptions } from './types.js';
 export const NOTICES: Record<string, { kind: 'ok' | 'error' | 'info'; text: string }> = {
   pausado: { kind: 'ok', text: 'Bot pausado en este chat.' },
   reanudado: { kind: 'ok', text: 'Bot reactivado en este chat.' },
+  api_sin_suscripcion: {
+    kind: 'error',
+    text: 'Se guardó, pero Meta no suscribió tu app a la cuenta de WhatsApp Business: puede que no te lleguen los mensajes. Revisa el identificador de la cuenta en «Datos de la API oficial» y vuelve a guardar.',
+  },
+  meta_guardado: { kind: 'ok', text: 'App Secret guardado.' },
+  meta_token_nuevo: { kind: 'info', text: 'Token nuevo creado: pégalo de nuevo en Meta (paso 1).' },
   respuesta_enviada: { kind: 'ok', text: 'Mensaje enviado.' },
   etiqueta: { kind: 'ok', text: 'Etiqueta agregada.' },
   etiqueta_quitada: { kind: 'ok', text: 'Etiqueta quitada.' },

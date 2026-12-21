@@ -23,7 +23,9 @@ export const CLOUD_HELP = html`<ol class="pasos-solicitud">
     «Identificador del número de teléfono» y, si quieres, el «Identificador de la cuenta de WhatsApp Business».</span></li>
   <li><span>2</span><span>En <strong>business.facebook.com</strong> › Configuración › Usuarios del sistema: genera un token
     <strong>permanente</strong> con los permisos <code>whatsapp_business_messaging</code> y <code>whatsapp_business_management</code>.</span></li>
-  <li><span>3</span><span>El panel revisa con Meta que funcionen antes de guardarlos. El token queda solo en el servidor
+  <li><span>3</span><span>Una sola vez para todos los números: la administradora configura la «Conexión con Meta» (en
+    «Cuentas»), para que lleguen los mensajes de las clientas.</span></li>
+  <li><span>4</span><span>El panel revisa con Meta que funcionen antes de guardarlos. El token queda solo en el servidor
     (<code>data/</code>), nunca en la base ni a la vista.</span></li>
 </ol>`;
 
@@ -33,7 +35,8 @@ export function cloudFields(o: { phoneNumberId?: string; wabaId?: string; keepTo
       pattern="[0-9]{5,30}" maxlength="30" value="${o.phoneNumberId ?? ''}" autocomplete="off" placeholder="Ej.: 123456789012345"></label>
     <label>Token permanente <input name="token" type="password" ${o.keepToken ? '' : html`required`} autocomplete="off"
       placeholder="${o.keepToken ? 'Déjalo vacío para mantener el actual' : 'EAAG…'}"></label>
-    <label>Identificador de la cuenta de WhatsApp Business <small class="sutil">(opcional)</small>
+    <label>Identificador de la cuenta de WhatsApp Business <small class="sutil">(recomendado: con él, el panel suscribe tu app
+      a la cuenta para que te lleguen los mensajes)</small>
       <input name="waba_id" inputmode="numeric" pattern="[0-9]{5,30}" maxlength="30" value="${o.wabaId ?? ''}" autocomplete="off"></label>`;
 }
 
@@ -47,6 +50,14 @@ export function cloudRoutes(app: FastifyInstance, ctx: PanelContext): void {
   const dataDir = ctx.opts.dataDir ?? 'data';
   const verify = ctx.opts.cloudVerifier;
   if (!verify) return;
+
+  /** Suscribe la app a la cuenta de WhatsApp Business (si se dio su identificador). No corta el guardado. */
+  const subscribe = async (credentials: CloudCredentials): Promise<'ok' | 'fallo' | 'sin_waba'> => {
+    if (!credentials.wabaId || !ctx.opts.cloudSubscriber) return 'sin_waba';
+    const r = await ctx.opts.cloudSubscriber(credentials);
+    if (!r.ok) ctx.opts.log.warn({ motivo: r.reason }, 'Meta no suscribió la app a la cuenta de WhatsApp Business');
+    return r.ok ? 'ok' : 'fallo';
+  };
 
   /** El mismo número de Meta no puede estar en dos números del panel. */
   const usedBy = (phoneNumberId: string, except?: string): string | null => {
@@ -109,16 +120,17 @@ export function cloudRoutes(app: FastifyInstance, ctx: PanelContext): void {
     if (!created.ok) return back('No se pudo crear el número (¿llegaste a tu tope?).');
     saveCloudCredentials(dataDir, created.id, c.credentials);
     ensureLocalConfig(dataDir, created.id);
+    const subscription = await subscribe(c.credentials);
     logPanelAction(db, {
       userId: user.id,
       connectionId: created.id,
       action: 'crear_numero',
-      detail: { nombre: name, via: 'api_oficial', telefono: c.phone },
+      detail: { nombre: name, via: 'api_oficial', telefono: c.phone, suscripcion: subscription },
       at: ctx.now(),
     });
     const problem = await startNumber(created.id);
     if (problem) return errorPage(ctx, req, reply, 500, problem);
-    return reply.redirect(`/c/${created.id}?aviso=numero_creado_api`, 303);
+    return reply.redirect(`/c/${created.id}?aviso=${subscription === 'fallo' ? 'api_sin_suscripcion' : 'numero_creado_api'}`, 303);
   });
 
   // ── pasar a la API / cambiar el token ──
@@ -173,16 +185,17 @@ export function cloudRoutes(app: FastifyInstance, ctx: PanelContext): void {
     await ctx.opts.live.unlink(conn);
     saveCloudCredentials(dataDir, conn, c.credentials);
     ensureLocalConfig(dataDir, conn);
+    const subscription = await subscribe(c.credentials);
     logPanelAction(db, {
       userId: req.user!.id,
       connectionId: conn,
       action: info.cloud ? 'cambiar_api_oficial' : 'pasar_a_api_oficial',
-      detail: { telefono: c.phone },
+      detail: { telefono: c.phone, suscripcion: subscription },
       at: ctx.now(),
     });
     const problem = await startNumber(conn);
     if (problem) return errorPage(ctx, req, reply, 500, problem);
-    return reply.redirect(`/c/${conn}?aviso=api_guardada`, 303);
+    return reply.redirect(`/c/${conn}?aviso=${subscription === 'fallo' ? 'api_sin_suscripcion' : 'api_guardada'}`, 303);
   });
 }
 

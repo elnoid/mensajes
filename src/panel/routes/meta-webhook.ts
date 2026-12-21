@@ -1,15 +1,17 @@
 import type { FastifyInstance } from 'fastify';
 import type { Logger } from '../../core/logger.js';
+import type { MetaAppConfig } from '../../whatsapp/cloud/app-config.js';
 import { type CloudWebhookHub, validSignature } from '../../whatsapp/cloud/webhook.js';
 
 export const META_WEBHOOK_PATH = '/meta/webhook';
 
 export type MetaWebhookOptions = {
   hub: CloudWebhookHub;
-  /** App Secret de la app de Meta: sin él no se acepta ningún aviso (no se puede revisar la firma). */
-  appSecret: string | null;
-  /** Texto que Meta repite al configurar el webhook. */
-  verifyToken: string | null;
+  /**
+   * App Secret (sin él no se acepta ningún aviso: no se puede revisar la firma) y token de verificación
+   * (Meta lo repite al guardar la URL). Se leen en cada pedido: se pueden cambiar desde el panel.
+   */
+  app: MetaAppConfig;
 };
 
 /**
@@ -25,23 +27,28 @@ export async function metaWebhookRoutes(app: FastifyInstance, log: Logger, opts:
     // Meta lo llama una vez al guardar la URL del webhook: hay que devolver hub.challenge.
     sub.get(META_WEBHOOK_PATH, async (req, reply) => {
       const q = req.query as Record<string, string | undefined>;
-      if (q['hub.mode'] === 'subscribe' && opts.verifyToken && q['hub.verify_token'] === opts.verifyToken && q['hub.challenge']) {
+      const token = opts.app.verifyToken();
+      if (q['hub.mode'] === 'subscribe' && token && q['hub.verify_token'] === token && q['hub.challenge']) {
         log.info('webhook de Meta verificado');
+        opts.app.stats.verifiedAt = new Date();
         return reply.type('text/plain; charset=utf-8').send(q['hub.challenge']);
       }
-      log.warn('verificación del webhook de Meta rechazada (¿META_VERIFY_TOKEN distinto?)');
+      log.warn('verificación del webhook de Meta rechazada (¿token de verificación distinto?)');
       return reply.code(403).type('text/plain; charset=utf-8').send('Token de verificación incorrecto');
     });
 
     sub.post(META_WEBHOOK_PATH, async (req, reply) => {
       const raw = req.body;
-      if (!opts.appSecret) {
-        log.error('llegó un aviso de Meta pero falta META_APP_SECRET en .env: se rechaza');
+      const secret = opts.app.appSecret();
+      if (!secret) {
+        log.error('llegó un aviso de Meta pero falta el App Secret (panel → «Conexión con Meta»): se rechaza');
         return reply.code(503).type('text/plain; charset=utf-8').send('Falta configurar el App Secret');
       }
       const signature = req.headers['x-hub-signature-256'];
-      if (!Buffer.isBuffer(raw) || !validSignature(raw, typeof signature === 'string' ? signature : undefined, opts.appSecret)) {
+      if (!Buffer.isBuffer(raw) || !validSignature(raw, typeof signature === 'string' ? signature : undefined, secret)) {
         log.warn('aviso de Meta con firma inválida: se rechaza');
+        opts.app.stats.rejected += 1;
+        opts.app.stats.lastRejectedAt = new Date();
         return reply.code(401).type('text/plain; charset=utf-8').send('Firma inválida');
       }
       let body: unknown;
@@ -50,6 +57,7 @@ export async function metaWebhookRoutes(app: FastifyInstance, log: Logger, opts:
       } catch {
         return reply.code(400).type('text/plain; charset=utf-8').send('JSON inválido');
       }
+      opts.app.stats.lastDeliveryAt = new Date();
       // Se responde al tiro (Meta reintenta si tarda); el bot procesa después. Los repetidos se
       // descartan por el id del mensaje.
       setImmediate(() => {

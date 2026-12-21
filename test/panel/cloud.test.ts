@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { getConnection } from '../../src/db/repos/connections.js';
 import { listPanelAudit } from '../../src/db/repos/panel-auth.js';
 import { addPanelNotice, countUnreadNotices } from '../../src/db/repos/panel-notices.js';
-import type { CloudCheck } from '../../src/whatsapp/cloud/cloud-adapter.js';
+import type { CloudCheck, CloudSubscribe } from '../../src/whatsapp/cloud/cloud-adapter.js';
 import { type CloudCredentials, cloudCredentialsPath, saveCloudCredentials } from '../../src/whatsapp/cloud/credentials.js';
 import { addUser, Browser, panelWithBot } from './helpers.js';
 
@@ -23,13 +23,20 @@ function verificador() {
   return { fn, revisados };
 }
 
-async function iniciar() {
+async function iniciar(suscripcion: CloudSubscribe = { ok: true }) {
   const v = verificador();
-  env = await panelWithBot(['ventas', 'otra'], { cloudVerifier: v.fn });
+  const suscritas: string[] = [];
+  env = await panelWithBot(['ventas', 'otra'], {
+    cloudVerifier: v.fn,
+    cloudSubscriber: async (c) => {
+      suscritas.push(c.wabaId ?? '');
+      return suscripcion;
+    },
+  });
   await addUser(env.db, 'anto');
   const b = new Browser(env.app);
   await b.login('anto');
-  return { b, v, meta: (id: string) => cloudCredentialsPath(env.dataDir, id) };
+  return { b, v, suscritas, meta: (id: string) => cloudCredentialsPath(env.dataDir, id) };
 }
 
 describe('panel: números por la API oficial', () => {
@@ -164,5 +171,25 @@ describe('panel: avisos del bot', () => {
     expect(countUnreadNotices(env.db, ['otra'])).toBe(1);
     expect((await b.get('/c/ventas')).body).not.toContain('Avisos del bot');
     expect((await b.get('/c/ventas/chats')).body).not.toContain('sin leer');
+  });
+});
+
+describe('panel: suscripción de la app a la cuenta de WhatsApp Business', () => {
+  it('con el identificador de la cuenta, suscribe la app al guardar; sin él, no lo intenta', async () => {
+    const { b, suscritas } = await iniciar();
+    await b.post('/numeros/nuevo-api', { nombre: 'Sin cuenta', phone_number_id: PNID, token: TOKEN, waba_id: '' });
+    expect(suscritas).toEqual([]);
+    const res = await b.post('/c/sin-cuenta/api-oficial', { phone_number_id: PNID, token: '', waba_id: '555666777' });
+    expect(res.headers.location).toBe('/c/sin-cuenta?aviso=api_guardada');
+    expect(suscritas).toEqual(['555666777']);
+    expect(listPanelAudit(env.db).at(-1)!.detail_json).toContain('"suscripcion":"ok"');
+  });
+
+  it('si Meta no suscribe la app, el número queda guardado pero se avisa', async () => {
+    const { b, meta } = await iniciar({ ok: false, reason: 'Meta respondió 400.' });
+    const res = await b.post('/numeros/nuevo-api', { nombre: 'Ventas API', phone_number_id: PNID, token: TOKEN, waba_id: '555666777' });
+    expect(res.headers.location).toBe('/c/ventas-api?aviso=api_sin_suscripcion');
+    expect(existsSync(meta('ventas-api'))).toBe(true);
+    expect((await b.get('/c/ventas-api?aviso=api_sin_suscripcion')).body).toContain('Meta no suscribió tu app');
   });
 });

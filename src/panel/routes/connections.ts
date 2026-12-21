@@ -68,9 +68,9 @@ async function statusFragment(ctx: PanelContext, req: FastifyRequest, conn: stri
     <p>${help[status] ?? ''}</p>
     ${svg ? html`<figure class="qr">${raw(svg)}<figcaption>El código cambia cada ~20 segundos; esta página se actualiza sola.</figcaption></figure>` : ''}
     ${cloud.cloud && cloud.problem ? html`<p class="aviso aviso-error" role="alert">${icon('alerta')}${cloud.problem}</p>` : ''}
-    ${cloud.cloud && webhook && !webhook.appSecret
-      ? html`<p class="aviso aviso-error" role="alert">${icon('alerta')}Falta <code>META_APP_SECRET</code> en el archivo .env del servidor:
-          los mensajes de las clientas no llegan.</p>`
+    ${cloud.cloud && webhook && !webhook.app.appSecret()
+      ? html`<p class="aviso aviso-error" role="alert">${icon('alerta')}Falta el App Secret de Meta: los mensajes de las clientas no
+          llegan. ${req.user && isAdmin(req.user) ? html`Ponlo en <a href="/meta">Conexión con Meta</a>.` : 'Avísale a la administradora.'}</p>`
       : ''}
     ${action}
     <dl class="datos">

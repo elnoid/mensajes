@@ -20,6 +20,7 @@ export function fakeMeta(opts: { status?: number; errorCode?: number } = {}) {
     if (opts.status && opts.status >= 400) return json({ error: { message: 'Invalid OAuth access token', code: opts.errorCode ?? 190 } }, opts.status);
     if (url.startsWith('https://lookaside.example/')) return new Response(Buffer.from('bytes-del-comprobante'));
     if (url.includes(`/${PNID}?fields=`)) return json({ display_phone_number: '+56 9 5555 0000', verified_name: 'Costura' });
+    if (url.endsWith('/subscribed_apps')) return json({ success: true });
     if (url.endsWith(`/${PNID}/media`)) return json({ id: `media-${++n}` });
     if (url.endsWith(`/${PNID}/messages`)) {
       if (call.json?.status === 'read') return json({ success: true });

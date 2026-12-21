@@ -1,3 +1,5 @@
+import { readFileSync, statSync } from 'node:fs';
+import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { FakeIntentClassifier, FakeReceiptReader, FakeReplyWriter, FakeWhenParser } from '../../src/ai/fakes.js';
 import { FakeClock } from '../../src/core/clock.js';
@@ -11,19 +13,22 @@ import { loadConnectionSetup } from '../../src/flows/loader.js';
 import { buildPanel } from '../../src/panel/server.js';
 import { liveFromManager } from '../../src/panel/start.js';
 import { CloudAdapter } from '../../src/whatsapp/cloud/cloud-adapter.js';
+import { MetaAppConfig } from '../../src/whatsapp/cloud/app-config.js';
 import { CloudWebhookHub, signBody } from '../../src/whatsapp/cloud/webhook.js';
 import { FLOWS_DIR, makeDataDir } from '../fixtures.js';
 import { silentLog } from '../helpers.js';
 import { AHORA, fakeMeta, mensajeDeTexto, PNID } from '../cloud-fakes.js';
+import { addUser, Browser } from './helpers.js';
 
-const SECRETO = 'app-secret-de-prueba';
+/** App Secret de mentira (32 hexadecimales, como los de Meta). */
+const SECRETO = '0123456789abcdef0123456789abcdef';
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
   for (const c of cleanups.splice(0)) await c();
 });
 
 /** Bot con el número «ventas» por la API oficial (Meta simulada) y el panel con su webhook. */
-async function iniciar(opts: { appSecret?: string | null } = {}) {
+async function iniciar(opts: { appSecret?: string | null; desdePanel?: boolean } = {}) {
   const { dataDir, cleanup } = makeDataDir(['ventas']);
   const db = openDatabase(':memory:');
   const clock = new FakeClock(AHORA.toISOString());
@@ -54,13 +59,18 @@ async function iniciar(opts: { appSecret?: string | null } = {}) {
       }),
   });
   await manager.start('ventas');
+  // Por defecto, como con el .env; `desdePanel`: sin nada en el .env (se completa en «Conexión con Meta»).
+  const metaApp = opts.desdePanel
+    ? new MetaAppConfig(dataDir)
+    : new MetaAppConfig(dataDir, { appSecret: opts.appSecret === undefined ? SECRETO : opts.appSecret, verifyToken: 'palabra-secreta' });
+  metaApp.ensureVerifyToken();
   const app = await buildPanel({
     db,
     log: silentLog,
     clock,
     live: liveFromManager(manager, setupFor, 1, setupFor),
     dataDir,
-    metaWebhook: { hub, appSecret: opts.appSecret === undefined ? SECRETO : opts.appSecret, verifyToken: 'palabra-secreta' },
+    metaWebhook: { hub, app: metaApp },
   });
   cleanups.push(async () => {
     await app.close();
@@ -77,7 +87,7 @@ async function iniciar(opts: { appSecret?: string | null } = {}) {
     });
   /** El webhook responde al tiro y el bot procesa después: se espera a que termine. */
   const procesado = () => new Promise<void>((r) => setTimeout(r, 30));
-  return { db, app, meta, manager, post, procesado };
+  return { db, app, meta, manager, post, procesado, metaApp, dataDir };
 }
 
 describe('webhook de la API oficial (/meta/webhook)', () => {
@@ -124,5 +134,68 @@ describe('webhook de la API oficial (/meta/webhook)', () => {
     expect((await t.post(mensajeDeTexto('hola'))).statusCode).toBe(200);
     const panel = await t.app.inject({ url: '/c/ventas' });
     expect(panel.statusCode).toBe(303);
+  });
+});
+
+describe('panel: «Conexión con Meta» (administradora)', () => {
+  it('muestra la URL y el token; el App Secret se guarda en data/ (600) y desde ahí se aceptan los avisos', async () => {
+    const t = await iniciar({ desdePanel: true });
+    await addUser(t.db, 'admin');
+    await addUser(t.db, 'anto', { conns: ['ventas'] });
+    const b = new Browser(t.app);
+    await b.login('admin');
+    const token = t.metaApp.verifyToken()!;
+    expect(token).toMatch(/^[\w-]{24}$/);
+
+    const pagina = await b.get('/meta');
+    expect(pagina.statusCode).toBe(200);
+    expect(pagina.body).toContain('value="http://localhost:80/meta/webhook"');
+    expect(pagina.body).toContain(`value="${token}"`);
+    expect(pagina.body).toContain('Falta el App Secret');
+    expect((await b.get('/cuentas')).body).toContain('href="/meta"');
+
+    // Sin App Secret no entra nada; Meta sí puede verificar la URL con el token creado al azar.
+    expect((await t.post(mensajeDeTexto('hola'))).statusCode).toBe(503);
+    const verificacion = await t.app.inject({ url: `/meta/webhook?hub.mode=subscribe&hub.verify_token=${token}&hub.challenge=77` });
+    expect(verificacion.body).toBe('77');
+
+    expect((await b.post('/meta/app-secret', { app_secret: 'no-es-un-secreto' })).statusCode).toBe(400);
+    const guardado = await b.post('/meta/app-secret', { app_secret: SECRETO });
+    expect(guardado.headers.location).toBe('/meta?aviso=meta_guardado');
+    const archivo = path.join(t.dataDir, 'meta-app.json');
+    expect(JSON.parse(readFileSync(archivo, 'utf8'))).toEqual({ verify_token: token, app_secret: SECRETO });
+    if (process.platform !== 'win32') expect(statSync(archivo).mode & 0o777).toBe(0o600);
+    const despues = (await b.get('/meta')).body;
+    expect(despues).not.toContain(SECRETO);
+    expect(despues).toContain('App Secret guardado.');
+    expect(despues).toContain('Meta verificó la dirección del webhook');
+
+    expect((await t.post(mensajeDeTexto('Hola! Quiero coser 😊'))).statusCode).toBe(200);
+    await t.procesado();
+    expect(findContactByPhone(t.db, 'ventas', '56911111111')).toBeDefined();
+    expect((await b.get('/meta')).body).not.toContain('ninguno desde que arrancó el bot');
+
+    // Un token nuevo reemplaza al anterior.
+    await b.post('/meta/token-nuevo', {});
+    expect(t.metaApp.verifyToken()).not.toBe(token);
+
+    // Una cuenta normal no ve ni cambia nada.
+    const anto = new Browser(t.app);
+    await anto.login('anto');
+    expect((await anto.get('/meta')).statusCode).toBe(404);
+    expect((await anto.post('/meta/app-secret', { app_secret: 'a'.repeat(32) })).statusCode).toBe(404);
+    expect(t.metaApp.appSecret()).toBe(SECRETO);
+  });
+
+  it('con el App Secret y el token en el .env, el panel no los cambia', async () => {
+    const t = await iniciar();
+    await addUser(t.db, 'admin');
+    const b = new Browser(t.app);
+    await b.login('admin');
+    const pagina = (await b.get('/meta')).body;
+    expect(pagina).toContain('META_APP_SECRET');
+    expect(pagina).not.toContain('name="app_secret"');
+    await b.post('/meta/app-secret', { app_secret: 'b'.repeat(32) });
+    expect(t.metaApp.appSecret()).toBe(SECRETO);
   });
 });

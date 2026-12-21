@@ -1,9 +1,10 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { IncomingMessage } from '../../src/whatsapp/adapter.js';
-import { CloudAdapter } from '../../src/whatsapp/cloud/cloud-adapter.js';
+import { CloudAdapter, subscribeCloudApp } from '../../src/whatsapp/cloud/cloud-adapter.js';
+import { MetaAppConfig, validAppSecret } from '../../src/whatsapp/cloud/app-config.js';
 import { readCloudCredentials } from '../../src/whatsapp/cloud/credentials.js';
 import { CloudWebhookHub, signBody, validSignature } from '../../src/whatsapp/cloud/webhook.js';
 import { silentLog } from '../helpers.js';
@@ -229,5 +230,37 @@ describe('API oficial: firma y credenciales', () => {
       chmodSync(file, 0o644);
       expect(() => readCloudCredentials(dir, 'ventas')).toThrow(/chmod 600/);
     }
+  });
+});
+
+describe('API oficial: conexión con la app de Meta', () => {
+  it('suscribe la app a la cuenta de WhatsApp Business (y sin cuenta no lo intenta)', async () => {
+    const meta = fakeMeta();
+    const ok = await subscribeCloudApp({ phoneNumberId: PNID, token: 'EAAG-token-de-prueba-123456', wabaId: '987654321' }, { fetch: meta.fetch });
+    expect(ok).toEqual({ ok: true });
+    expect(meta.calls[0]).toMatchObject({ method: 'POST', url: 'https://graph.facebook.com/v24.0/987654321/subscribed_apps' });
+    expect(meta.calls[0]!.headers.authorization).toBe('Bearer EAAG-token-de-prueba-123456');
+    expect(await subscribeCloudApp({ phoneNumberId: PNID, token: 'x' }, { fetch: meta.fetch })).toMatchObject({ ok: false });
+    const malo = await subscribeCloudApp({ phoneNumberId: PNID, token: 'x', wabaId: '1' }, { fetch: fakeMeta({ status: 400, errorCode: 100 }).fetch });
+    expect(malo).toMatchObject({ ok: false, reason: expect.stringContaining('Meta respondió 400') });
+  });
+
+  it('App Secret y token de verificación: del .env o de data/meta-app.json (600); el token se crea solo', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'meta-app-'));
+    dirs.push(dir);
+    const a = new MetaAppConfig(dir);
+    expect(a.appSecret()).toBeNull();
+    const token = a.ensureVerifyToken();
+    expect(a.ensureVerifyToken()).toBe(token);
+    a.saveAppSecret('0123456789abcdef0123456789abcdef');
+    const b = new MetaAppConfig(dir);
+    expect(b.verifyToken()).toBe(token);
+    expect(b.appSecret()).toBe('0123456789abcdef0123456789abcdef');
+    if (process.platform !== 'win32') expect(statSync(path.join(dir, 'meta-app.json')).mode & 0o777).toBe(0o600);
+    const env = new MetaAppConfig(dir, { appSecret: 'del-env', verifyToken: 'token-env' });
+    expect([env.appSecret(), env.verifyToken()]).toEqual(['del-env', 'token-env']);
+    expect(env.fromEnv()).toEqual({ appSecret: true, verifyToken: true });
+    expect(validAppSecret('0123456789ABCDEF0123456789abcdef')).toBe(true);
+    expect(validAppSecret('corto')).toBe(false);
   });
 });

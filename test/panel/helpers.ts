@@ -132,7 +132,12 @@ export class Browser {
  */
 export async function panelWithBot(
   ids: string[] = ['ventas', 'otra'],
-  opts: { demo?: boolean; aiAvailable?: boolean; cloudVerifier?: PanelOptions['cloudVerifier'] } = {},
+  opts: {
+    demo?: boolean;
+    aiAvailable?: boolean;
+    cloudVerifier?: PanelOptions['cloudVerifier'];
+    cloudSubscriber?: PanelOptions['cloudSubscriber'];
+  } = {},
 ) {
   const { dataDir, cleanup } = makeDataDir(ids);
   const bot = setupBot({ dataDir });
@@ -165,6 +170,7 @@ export async function panelWithBot(
     demo: opts.demo ?? false,
     ...(opts.aiAvailable !== undefined ? { aiAvailable: opts.aiAvailable } : {}),
     ...(opts.cloudVerifier ? { cloudVerifier: opts.cloudVerifier } : {}),
+    ...(opts.cloudSubscriber ? { cloudSubscriber: opts.cloudSubscriber } : {}),
   });
   return {
     ...bot,
