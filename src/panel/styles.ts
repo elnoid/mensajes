@@ -711,6 +711,8 @@ a.agregar-tarjeta:hover { border-color: var(--acento); background: var(--acento-
 .agregar-lleno { color: var(--sutil); }
 .agregar-lleno:hover { border-color: var(--borde); background: none; }
 .agregar-numero { margin-top: .5rem; }
+.agregar-api { margin-top: 1.2rem; border-top: 1px solid var(--borde); padding-top: 1rem; }
+.agregar-api summary { cursor: pointer; font-weight: 600; margin-bottom: .6rem; }
 .uso-texto { margin: -.6rem 0 1rem; font-size: .9rem; }
 .estado-accion { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem .8rem; margin: 0 0 .8rem; }
 .estado-accion small { font-size: .8rem; }

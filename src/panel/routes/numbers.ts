@@ -9,6 +9,8 @@ import { icon } from '../icons.js';
 import { connectionMark, csrfField } from '../layout.js';
 import { errorPage } from '../server.js';
 import { usageText } from './accounts.js';
+import { cloudInfo, removeCloudCredentials } from '../../whatsapp/cloud/credentials.js';
+import { newCloudForm } from './cloud.js';
 import { requireConnection } from './connections.js';
 
 /** Nombre visible de un número: 1 a 40 caracteres, con al menos una letra o número. */
@@ -65,7 +67,14 @@ export function numberRoutes(app: FastifyInstance, ctx: PanelContext): void {
                       placeholder="Ej.: Ventas tejido" autocomplete="off"></label>
                     <button class="primario ancho-completo">${icon('mas')} Agregar y mostrar el QR</button>
                   </form>
-                  <p class="acceso-pie">Parte sin flujos: no responde a nadie hasta que le crees uno.</p>`}
+                  <p class="acceso-pie">Parte sin flujos: no responde a nadie hasta que le crees uno.</p>
+                  ${ctx.opts.cloudVerifier
+                    ? html`<details class="agregar-api">
+                        <summary>O conéctalo por la <strong>API oficial de WhatsApp</strong> (sin QR)</summary>
+                        <p class="sutil">Sin riesgo de bloqueo por conectar un bot por QR. Necesitas una app en Meta con WhatsApp.</p>
+                        ${newCloudForm(req)}
+                      </details>`
+                    : ''}`}
           </section>
         </div>`,
     });
@@ -129,6 +138,18 @@ export function numberRoutes(app: FastifyInstance, ctx: PanelContext): void {
   app.get('/c/:conn/desvincular', (req, reply) => {
     const conn = requireConnection(ctx, req, reply);
     if (!conn) return reply;
+    if (cloudInfo(dataDir, conn).cloud) {
+      return confirmPage(req, reply, conn, {
+        title: 'Desconectar de la API oficial',
+        points: [
+          'El bot deja de responder en este número y se borra el token guardado en el servidor.',
+          'El número sigue en tu cuenta de Meta; las conversaciones, pagos y flujos quedan guardados.',
+          'Después puedes volver a conectarlo por la API (con un token) o por QR.',
+        ],
+        action: `/c/${conn}/desvincular`,
+        button: 'Sí, desconectar',
+      });
+    }
     return confirmPage(req, reply, conn, {
       title: 'Desvincular WhatsApp',
       points: [
@@ -144,9 +165,11 @@ export function numberRoutes(app: FastifyInstance, ctx: PanelContext): void {
   app.post('/c/:conn/desvincular', async (req, reply) => {
     const conn = requireConnection(ctx, req, reply);
     if (!conn) return reply;
+    const cloud = cloudInfo(dataDir, conn).cloud;
     await ctx.opts.live.unlink(conn);
-    logPanelAction(db, { userId: req.user!.id, connectionId: conn, action: 'desvincular_numero', at: ctx.now() });
-    return reply.redirect(`/c/${conn}?aviso=desvinculado`, 303);
+    if (cloud) removeCloudCredentials(dataDir, conn);
+    logPanelAction(db, { userId: req.user!.id, connectionId: conn, action: cloud ? 'desconectar_api_oficial' : 'desvincular_numero', at: ctx.now() });
+    return reply.redirect(`/c/${conn}?aviso=${cloud ? 'api_desconectada' : 'desvinculado'}`, 303);
   });
 
   app.get('/c/:conn/eliminar', (req, reply) => {
@@ -168,6 +191,7 @@ export function numberRoutes(app: FastifyInstance, ctx: PanelContext): void {
     const conn = requireConnection(ctx, req, reply);
     if (!conn) return reply;
     await ctx.opts.live.unlink(conn);
+    removeCloudCredentials(dataDir, conn); // el token no queda guardado en un número eliminado
     archiveConnection(db, conn, ctx.now());
     logPanelAction(db, { userId: req.user!.id, connectionId: conn, action: 'eliminar_numero', at: ctx.now() });
     return reply.redirect('/?aviso=numero_eliminado', 303);

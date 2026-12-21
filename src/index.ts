@@ -18,7 +18,7 @@ import { flowOwnerOf } from './db/repos/flows.js';
 import { countPanelUsers } from './db/repos/panel-users.js';
 import { liveFromManager, startPanel } from './panel/start.js';
 import { BaileysAdapter } from './whatsapp/baileys/baileys-adapter.js';
-import { CloudAdapter } from './whatsapp/cloud/cloud-adapter.js';
+import { CloudAdapter, verifyCloudCredentials } from './whatsapp/cloud/cloud-adapter.js';
 import { readCloudCredentials } from './whatsapp/cloud/credentials.js';
 import { CloudWebhookHub } from './whatsapp/cloud/webhook.js';
 
@@ -122,6 +122,7 @@ async function main(): Promise<void> {
           host: config.panel.host,
           port: config.panel.port,
           metaWebhook: { hub: cloudHub, appSecret: config.meta.appSecret, verifyToken: config.meta.verifyToken },
+          cloudVerifier: (credentials) => verifyCloudCredentials(credentials, { graphVersion: config.meta.graphVersion }),
         })
       : null;
   if (panel) {

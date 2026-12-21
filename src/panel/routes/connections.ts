@@ -8,13 +8,14 @@ import { BoardDescriber } from '../board.js';
 import { avatar, chatCard } from '../cards.js';
 import { columnChart } from '../charts.js';
 import { type PanelContext, query } from '../context.js';
-import { dayKey, fmtDay, fmtShort, html, raw } from '../html.js';
+import { dayKey, fmtDay, fmtShort, type Html, html, raw } from '../html.js';
 import { icon } from '../icons.js';
 import { connectionMark, csrfField, statusBadge } from '../layout.js';
 import { usageText } from './accounts.js';
 import { activityByDay, connectionSummary, listBoard } from '../queries.js';
 import { scopeFor, scopeSelector, withScope } from '../scope.js';
 import { errorPage } from '../server.js';
+import { cloudInfo } from '../../whatsapp/cloud/credentials.js';
 
 /** Un QR de WhatsApp dura ~20 s; pasado este plazo ya no sirve mostrarlo. */
 const QR_MAX_AGE_MS = 60_000;
@@ -42,11 +43,20 @@ async function statusFragment(ctx: PanelContext, req: FastifyRequest, conn: stri
       ? 'El bot está apagado para este número. Pulsa «Conectar» para encenderlo.'
       : 'Este número todavía no está vinculado. Pulsa «Conectar» para mostrar el código QR.',
   };
+  const cloud = cloudInfo(ctx.opts.dataDir ?? 'data', conn);
+  if (cloud.cloud) {
+    help.open = 'Conectado por la API oficial de WhatsApp (sin QR). El bot está respondiendo.';
+    help.connecting = 'Revisando el número con Meta…';
+    help.reconnecting = 'No se pudo hablar con Meta; el bot reintenta solo.';
+    help.logged_out = 'Meta rechazó el token (venció o se revocó). Pon uno nuevo en «Datos de la API oficial».';
+    help.stopped = 'El bot está apagado para este número. Pulsa «Conectar» para encenderlo por la API oficial.';
+  }
+  const webhook = ctx.opts.metaWebhook;
   const csrf = csrfField(req.session?.csrf_token);
   const action =
     status === 'stopped' || status === 'logged_out'
       ? html`<form method="post" action="/c/${conn}/conectar" class="estado-accion">${csrf}
-          <button class="primario">${status === 'logged_out' ? 'Vincular de nuevo' : 'Conectar'}</button></form>`
+          <button class="primario">${status === 'logged_out' && !cloud.cloud ? 'Vincular de nuevo' : 'Conectar'}</button></form>`
       : status === 'qr' && ctx.opts.demo
         ? html`<form method="post" action="/c/${conn}/simular-escaneo" class="estado-accion">${csrf}
             <button class="primario">Simular escaneo</button><small>Solo en la demostración.</small></form>`
@@ -56,12 +66,30 @@ async function statusFragment(ctx: PanelContext, req: FastifyRequest, conn: stri
     <h2>Conexión ${statusBadge(status)}</h2>
     <p>${help[status] ?? ''}</p>
     ${svg ? html`<figure class="qr">${raw(svg)}<figcaption>El código cambia cada ~20 segundos; esta página se actualiza sola.</figcaption></figure>` : ''}
+    ${cloud.cloud && cloud.problem ? html`<p class="aviso aviso-error" role="alert">${icon('alerta')}${cloud.problem}</p>` : ''}
+    ${cloud.cloud && webhook && !webhook.appSecret
+      ? html`<p class="aviso aviso-error" role="alert">${icon('alerta')}Falta <code>META_APP_SECRET</code> en el archivo .env del servidor:
+          los mensajes de las clientas no llegan.</p>`
+      : ''}
     ${action}
     <dl class="datos">
+      <dt>Conexión</dt><dd>${cloud.cloud ? 'API oficial de WhatsApp' : 'QR (dispositivo vinculado)'}</dd>
       <dt>Número</dt><dd>${row.self_phone ? `+${row.self_phone}` : '—'}</dd>
       <dt>Última actividad</dt><dd>${fmtShort(row.last_online_at, ctx.now())}</dd>
     </dl>
   </div>`;
+}
+
+/** Enlaces de «Ajustes del número» según cómo está conectado. */
+function numberLinks(ctx: PanelContext, conn: string): Html {
+  const cloud = cloudInfo(ctx.opts.dataDir ?? 'data', conn).cloud;
+  const api = ctx.opts.cloudVerifier;
+  if (cloud) {
+    return html`${api ? html`<li><a href="/c/${conn}/api-oficial">Datos de la API oficial</a><small>Cambia el token o el número de Meta.</small></li>` : ''}
+      <li><a href="/c/${conn}/desvincular">Desconectar de la API</a><small>Borra el token; los datos quedan.</small></li>`;
+  }
+  return html`<li><a href="/c/${conn}/desvincular">Desvincular WhatsApp</a><small>Cierra la sesión; los datos quedan.</small></li>
+    ${api ? html`<li><a href="/c/${conn}/api-oficial">Pasar a la API oficial</a><small>Sin QR ni riesgo de bloqueo por bot.</small></li>` : ''}`;
 }
 
 export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void {
@@ -257,7 +285,7 @@ export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void 
                 <section class="tarjeta numero-acciones">
                   <h2>Ajustes del número</h2>
                   <ul>
-                    <li><a href="/c/${conn}/desvincular">Desvincular WhatsApp</a><small>Cierra la sesión; los datos quedan.</small></li>
+                    ${numberLinks(ctx, conn)}
                     <li><a class="peligro-enlace" href="/c/${conn}/eliminar">Eliminar número</a><small>Lo saca del panel y libera un lugar.</small></li>
                   </ul>
                 </section>`}

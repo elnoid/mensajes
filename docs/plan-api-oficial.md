@@ -66,7 +66,12 @@ se prueba todo sin tocar ningún número real.
    `credentials.ts`) y `src/panel/routes/meta-webhook.ts`. Verificación: `npm run check`
    (`test/unit/cloud-adapter.test.ts`, `test/panel/meta-webhook.test.ts`, Meta simulada en `test/cloud-fakes.ts`).
    Falta probarlo con el número de prueba de Meta (necesita el servidor con HTTPS para el webhook).
-2. **Panel**: agregar/editar un número por API, token en `data/`, estado. Verificación: tests de rutas + e2e.
+2. ✅ **Panel** (2026-12-21): «Agregar un número» ofrece también «API oficial» (nombre, identificador del
+   número, token y, opcional, identificador de la cuenta); «Pasar a la API oficial» / «Datos de la API oficial»
+   (`/c/:conn/api-oficial`, token vacío = conserva el guardado); «Desconectar de la API» borra el token
+   (`meta.json`), igual que eliminar el número. Antes de guardar se revisa con Meta (`verifyCloudCredentials`) y
+   que el mismo número de Meta no esté en otro número del panel. El resumen muestra «Conexión: API oficial / QR»
+   y avisa si falta `META_APP_SECRET`. Verificación: `test/panel/cloud.test.ts`.
 3. **Límites de la API**: ventana de 24 h (plantillas o aviso), avisos en el panel en vez de «Yo», sin
    etiquetas ni llamadas. Verificación: tests del motor con reloj falso.
 4. **Coexistencia** (usar la app en el teléfono y la API a la vez): la conexión de un número existente se

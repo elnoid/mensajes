@@ -396,3 +396,36 @@ function mimeOfImage(file: string): string {
   if (ext === '.webp') return 'image/webp';
   return 'image/jpeg';
 }
+
+export type CloudCheck = { ok: true; phone: string; name: string | null } | { ok: false; reason: string };
+
+/** Revisa con Meta un token y un número antes de guardarlos (panel). Nunca lanza. */
+export async function verifyCloudCredentials(
+  credentials: CloudCredentials,
+  opts: { graphVersion?: string; fetch?: typeof fetch } = {},
+): Promise<CloudCheck> {
+  const fetchFn = opts.fetch ?? fetch;
+  try {
+    const res = await fetchFn(
+      `${GRAPH}/${opts.graphVersion ?? DEFAULT_GRAPH_VERSION}/${credentials.phoneNumberId}?fields=display_phone_number,verified_name`,
+      { headers: { authorization: `Bearer ${credentials.token}` }, signal: AbortSignal.timeout(20_000) },
+    );
+    const json = (await res.json().catch(() => ({}))) as {
+      display_phone_number?: string;
+      verified_name?: string;
+      error?: { message?: string; code?: number };
+    };
+    if (!res.ok) {
+      if (res.status === 401 || json.error?.code === 190) return { ok: false, reason: 'Meta rechazó el token (vencido, mal copiado o sin permisos de WhatsApp).' };
+      if (json.error?.code === 100 || res.status === 404 || res.status === 400) {
+        return { ok: false, reason: 'Ese identificador no corresponde a un número que este token pueda usar. Revisa el «Identificador del número de teléfono».' };
+      }
+      return { ok: false, reason: `Meta respondió ${res.status}${json.error?.message ? `: ${json.error.message}` : ''}.` };
+    }
+    const phone = (json.display_phone_number ?? '').replace(/\D/g, '');
+    if (!phone) return { ok: false, reason: 'Meta no devolvió el número de teléfono.' };
+    return { ok: true, phone, name: json.verified_name ?? null };
+  } catch (err) {
+    return { ok: false, reason: `No se pudo hablar con Meta (${err instanceof Error ? err.message : String(err)}). Intenta de nuevo.` };
+  }
+}

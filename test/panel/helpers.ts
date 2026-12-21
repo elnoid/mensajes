@@ -4,6 +4,7 @@ import type { DB } from '../../src/db/database.js';
 import { createPanelUser, setConnectionOwner } from '../../src/db/repos/panel-users.js';
 import { hashPassword } from '../../src/panel/passwords.js';
 import { buildPanel } from '../../src/panel/server.js';
+import type { PanelOptions } from '../../src/panel/types.js';
 import { liveFromManager } from '../../src/panel/start.js';
 import { flowOwnerOf } from '../../src/db/repos/flows.js';
 import { loadConnectionSetup } from '../../src/flows/loader.js';
@@ -129,7 +130,10 @@ export class Browser {
 /**
  * Bot completo (conexiones con WhatsApp falso y flujo de costura) + panel sobre la misma base.
  */
-export async function panelWithBot(ids: string[] = ['ventas', 'otra'], opts: { demo?: boolean; aiAvailable?: boolean } = {}) {
+export async function panelWithBot(
+  ids: string[] = ['ventas', 'otra'],
+  opts: { demo?: boolean; aiAvailable?: boolean; cloudVerifier?: PanelOptions['cloudVerifier'] } = {},
+) {
   const { dataDir, cleanup } = makeDataDir(ids);
   const bot = setupBot({ dataDir });
   for (const id of ids) createConnection(bot.db, id, id === 'ventas' ? 'Ventas costura' : id);
@@ -160,6 +164,7 @@ export async function panelWithBot(ids: string[] = ['ventas', 'otra'], opts: { d
     aiTester: tester,
     demo: opts.demo ?? false,
     ...(opts.aiAvailable !== undefined ? { aiAvailable: opts.aiAvailable } : {}),
+    ...(opts.cloudVerifier ? { cloudVerifier: opts.cloudVerifier } : {}),
   });
   return {
     ...bot,

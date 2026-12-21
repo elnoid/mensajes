@@ -6,6 +6,8 @@ import type { PanelSessionRow } from '../db/repos/panel-auth.js';
 import type { PanelUserRow } from '../db/repos/panel-users.js';
 import type { ConnectionSetup } from '../flows/loader.js';
 import type { ConnectionStatus } from '../whatsapp/adapter.js';
+import type { CloudCheck } from '../whatsapp/cloud/cloud-adapter.js';
+import type { CloudCredentials } from '../whatsapp/cloud/credentials.js';
 import type { MetaWebhookOptions } from './routes/meta-webhook.js';
 
 /**
@@ -50,6 +52,8 @@ export type PanelOptions = {
   demo?: boolean;
   /** Webhook de la API oficial de WhatsApp (`/meta/webhook`); sin esto la ruta no existe. */
   metaWebhook?: MetaWebhookOptions;
+  /** Revisa con Meta un número de la API oficial antes de guardarlo; sin esto no se ofrece la API en el panel. */
+  cloudVerifier?: (credentials: CloudCredentials) => Promise<CloudCheck>;
 };
 
 declare module 'fastify' {
