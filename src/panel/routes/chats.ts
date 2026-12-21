@@ -5,6 +5,7 @@ import { getConnection } from '../../db/repos/connections.js';
 import { type ContactRow, getContact } from '../../db/repos/contacts.js';
 import { listJobs } from '../../db/repos/jobs.js';
 import { listMessages } from '../../db/repos/messages.js';
+import { countUnreadNotices } from '../../db/repos/panel-notices.js';
 import { logPanelAction } from '../../db/repos/panel-auth.js';
 import { listPayments } from '../../db/repos/payments.js';
 import { listRuns } from '../../db/repos/runs.js';
@@ -21,7 +22,7 @@ import { CARRILES, type Carril, type ChatFilters, ESTADOS, type Estado, listBoar
 import { errorPage } from '../server.js';
 import { requireConnection } from './connections.js';
 import { exportChats } from './export.js';
-import { scopeFor, scopeSelector } from '../scope.js';
+import { scopeFor, scopeSelector, withScope } from '../scope.js';
 
 const PAGE = 50;
 /** Tarjetas por carril en el tablero; el resto con "Ver las N". */
@@ -93,7 +94,12 @@ export function chatRoutes(app: FastifyInstance, ctx: PanelContext): void {
       </section>`;
 
     const shown = carril ? counts[carril] : total;
+    const unreadNotices = countUnreadNotices(db, scope.ids);
     const list = html`<div id="lista">
+      ${unreadNotices
+        ? html`<p class="aviso-bot-enlace"><a href="${withScope(scope, `/c/${conn}`)}#avisos">${icon('alerta')}
+            ${unreadNotices === 1 ? '1 aviso del bot sin leer' : `${unreadNotices} avisos del bot sin leer`}</a></p>`
+        : ''}
       <p class="sutil resumen-lista">${shown} ${shown === 1 ? 'chat' : 'chats'}${!carril && counts.atencion
         ? html` · <strong>${counts.atencion} ${counts.atencion === 1 ? 'necesita' : 'necesitan'} atención</strong>`
         : ''}${carril && shown > PAGE ? ` · mostrando ${offset + 1}–${Math.min(offset + PAGE, shown)}` : ''}</p>

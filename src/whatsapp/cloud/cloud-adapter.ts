@@ -11,6 +11,7 @@ import {
   type LabelResult,
   type MessageType,
   type OutgoingMedia,
+  type OutgoingTemplate,
   type WhatsAppAdapter,
 } from '../adapter.js';
 import { type ContactRef, parseJid } from '../jid.js';
@@ -61,6 +62,14 @@ export class CloudApiError extends Error {
   }
 }
 
+/** Errores frecuentes de Meta, explicados. */
+const ERROR_HINTS: Record<number, string> = {
+  131047: 'pasaron más de 24 horas desde el último mensaje de la clienta: solo se puede escribir con una plantilla aprobada',
+  132001: 'la plantilla no existe con ese nombre e idioma (o aún no está aprobada)',
+  132000: 'la cantidad de valores no coincide con las variables {{1}}, {{2}}… de la plantilla',
+  131026: 'el número de la clienta no puede recibir el mensaje (no tiene WhatsApp o no aceptó las condiciones)',
+};
+
 /** Meta identifica a las clientas por su número (wa_id): «569…». */
 function phoneOf(chatId: string): string {
   const ref = parseJid(chatId);
@@ -84,6 +93,7 @@ const IGNORED = new Set(['reaction', 'system', 'ephemeral', 'request_welcome', '
 
 export class CloudAdapter implements WhatsAppAdapter {
   readonly connectionId: string;
+  readonly official = true;
   private readonly log: Logger;
   private readonly emitter: AdapterEmitter;
   private readonly fetchFn: typeof fetch;
@@ -167,6 +177,16 @@ export class CloudAdapter implements WhatsAppAdapter {
 
   async sendText(chatId: string, text: string): Promise<string> {
     return this.sendMessage(chatId, { type: 'text', text: { body: text, preview_url: false } });
+  }
+
+  async sendTemplate(chatId: string, template: OutgoingTemplate): Promise<string> {
+    const components = template.params.length
+      ? [{ type: 'body', parameters: template.params.map((text) => ({ type: 'text', text })) }]
+      : undefined;
+    return this.sendMessage(chatId, {
+      type: 'template',
+      template: { name: template.name, language: { code: template.language }, ...(components ? { components } : {}) },
+    });
   }
 
   async sendMedia(chatId: string, media: OutgoingMedia): Promise<string> {
@@ -293,7 +313,12 @@ export class CloudAdapter implements WhatsAppAdapter {
     if (!res.ok) {
       const error = (json as { error?: { message?: string; code?: number; error_data?: { details?: string } } } | null)?.error;
       const detail = error?.error_data?.details ? ` (${error.error_data.details})` : '';
-      throw new CloudApiError(`Meta respondió ${res.status}: ${error?.message ?? text.slice(0, 200)}${detail}`, res.status, error?.code);
+      const hint = error?.code !== undefined ? ERROR_HINTS[error.code] : undefined;
+      throw new CloudApiError(
+        `Meta respondió ${res.status}: ${error?.message ?? text.slice(0, 200)}${detail}${hint ? ` — ${hint}` : ''}`,
+        res.status,
+        error?.code,
+      );
     }
     return json ?? {};
   }

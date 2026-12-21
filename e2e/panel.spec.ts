@@ -32,7 +32,12 @@ test('resumen de la conexión, estado y QR de la conexión sin vincular', async 
   await login(page);
   await page.locator('a.tarjeta', { hasText: 'Costura (demo)' }).click();
   await expect(page.locator('#estado')).toContainText('Conectada');
-  await expect(page.getByText('comprobante por revisar')).toBeVisible();
+  await expect(page.locator('.atencion').getByText('comprobante por revisar')).toBeVisible();
+  // Los avisos del bot (lo que llega al chat «Yo») también quedan en el panel y se marcan como leídos.
+  const avisos = page.locator('#avisos');
+  await expect(avisos).toContainText('Comprobante por revisar');
+  await avisos.getByRole('button', { name: 'Marcar como leídos' }).click();
+  await expect(page.locator('#avisos')).toHaveCount(0);
   await page.goto('/c/prueba');
   await expect(page.locator('#estado')).toContainText('Esperando QR');
   await expect(page.locator('#estado svg')).toBeVisible();

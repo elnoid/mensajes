@@ -24,7 +24,7 @@ import {
 import { type ContactRow, getContact, toRef } from '../db/repos/contacts.js';
 import { lastEventSince, logFlowEvent } from '../db/repos/events.js';
 import { countAiCalls } from '../db/repos/ai-calls.js';
-import { hasIncomingAfter, incomingTextsAfter, listMessages, type MessageRow, setMessageMediaPath } from '../db/repos/messages.js';
+import { hasIncomingAfter, incomingTextsAfter, lastIncomingAt, listMessages, type MessageRow, setMessageMediaPath } from '../db/repos/messages.js';
 import { findOperationUsedByOther, insertPayment } from '../db/repos/payments.js';
 import {
   activeFlowsForConnection,
@@ -57,14 +57,15 @@ import {
   isActiveStatus,
   updateRun,
 } from '../db/repos/runs.js';
+import { addPanelNotice } from '../db/repos/panel-notices.js';
 import { addTag, listContactTags } from '../db/repos/tags.js';
 import { describeSituation } from './situation.js';
 import { describeContact } from '../pipeline/format.js';
 import type { ConnectionRuntime } from '../pipeline/runtime.js';
-import { sendMediaToContact, sendToContact } from '../pipeline/sender.js';
+import { sendMediaToContact, sendTemplateToContact, sendToContact } from '../pipeline/sender.js';
 import { applyQuiet, isQuiet, type QuietHours, quietEnd } from '../scheduler/quiet.js';
 import { Scheduler } from '../scheduler/scheduler.js';
-import type { ChatPresence, IncomingMessage, OutgoingMedia } from '../whatsapp/adapter.js';
+import { type ChatPresence, type IncomingMessage, type OutgoingMedia, SERVICE_WINDOW_MS } from '../whatsapp/adapter.js';
 import { chatJidFor, selfChatJid } from '../whatsapp/jid.js';
 import { type ConnectionSetup, flowVariables, parseFlowDefinition } from './loader.js';
 import { isClearNo, matchesTrigger, mightBeNo } from './normalize.js';
@@ -592,7 +593,17 @@ export class FlowEngine {
       finishJob(db, connectionId, job.id, 'cancelled', this.rt.now());
       return;
     }
-    await this.sendStep(def, contact, step);
+    if (!this.windowOpen(contact)) {
+      // API oficial, más de 24 h sin que la clienta escriba: solo un mensaje con plantilla puede seguir.
+      const key = step.send === 'text' ? step.text : null;
+      if (!(await this.sendOutsideWindow(run, def, contact, key, step.id))) {
+        db.transaction(() => {
+          finishJob(db, connectionId, job.id, 'cancelled', this.rt.now());
+          this.stopRun(run, 'cancelled', 'fuera_de_ventana');
+        })();
+        return;
+      }
+    } else await this.sendStep(def, contact, step);
     const now = this.rt.now();
     const hint = db.transaction((): PresenceHint => {
       finishJob(db, connectionId, job.id, 'done', now);
@@ -640,12 +651,14 @@ export class FlowEngine {
       finishJob(db, connectionId, job.id, 'cancelled', this.rt.now());
       return;
     }
-    await this.reply(contact, def, text);
+    let sent = true;
+    if (this.windowOpen(contact)) await this.reply(contact, def, text);
+    else sent = await this.sendOutsideWindow(run, def, contact, text, job.step_id);
     const now = this.rt.now();
     db.transaction(() => {
       finishJob(db, connectionId, job.id, 'done', now);
       if (job.kind === 'reminder') updateRun(db, connectionId, run.id, { status: 'waiting_payment' });
-      this.event(run, job.step_id, `${job.kind}_sent`);
+      if (sent) this.event(run, job.step_id, `${job.kind}_sent`);
     })();
   }
 
@@ -778,6 +791,12 @@ export class FlowEngine {
       return;
     }
 
+    if (result.respond && !this.windowOpen(contact)) {
+      // Raro (respuesta muy atrasada): fuera de la ventana de 24 h la API oficial no deja escribir.
+      finishJob(db, connectionId, job.id, 'done', this.rt.now());
+      this.contactEvent(contact.id, run?.id ?? null, 'ai_reply_outside_window');
+      return;
+    }
     if (result.respond) {
       await this.rt.adapter.sendPresence(chatJidFor(toRef(contact)), 'composing').catch(() => {});
       await this.rt.clock.sleep(this.humanize(typingMs(result.reply)));
@@ -968,8 +987,17 @@ export class FlowEngine {
     await sendToContact(this.rt, contact, text, 'flow');
   }
 
-  /** Aviso al chat "Yo" de la conexión. Nunca corta el flujo si falla. */
+  /**
+   * Aviso para la dueña: queda en el panel («Resumen» y «Chats») y, en números por QR, también llega al
+   * chat «Yo» (la API oficial no tiene ese chat). Nunca corta el flujo si falla.
+   */
   async notifySelf(text: string): Promise<void> {
+    try {
+      addPanelNotice(this.rt.db, this.rt.connectionId, text, this.rt.now());
+    } catch (err) {
+      this.rt.log.error({ err }, 'no se pudo guardar el aviso del panel');
+    }
+    if (this.rt.adapter.official) return;
     const self = this.rt.adapter.self();
     if (!self) return;
     try {
@@ -977,6 +1005,43 @@ export class FlowEngine {
     } catch (err) {
       this.rt.log.error({ err }, 'no se pudo avisar al chat "Yo"');
     }
+  }
+
+  /** API oficial: true mientras se puede escribir libremente (menos de 24 h desde el último mensaje de la clienta). */
+  private windowOpen(contact: ContactRow): boolean {
+    if (!this.rt.adapter.official) return true;
+    const last = lastIncomingAt(this.rt.db, this.rt.connectionId, contact.id);
+    return last !== null && this.rt.now().getTime() - new Date(last).getTime() < SERVICE_WINDOW_MS;
+  }
+
+  /**
+   * Fuera de la ventana de 24 h: envía la plantilla de Meta que el flujo tiene para ese texto. Sin
+   * plantilla (o si es una nota de voz, imagen o PDF: `key` null) no envía nada, lo anota
+   * (`fuera_de_ventana`) y avisa en el panel. Devuelve true si se envió la plantilla.
+   */
+  private async sendOutsideWindow(
+    run: FlowRunRow,
+    def: FlowDefinition,
+    contact: ContactRow,
+    key: string | null,
+    stepId: string | null,
+  ): Promise<boolean> {
+    const template = key ? def.templates?.[key] : undefined;
+    if (template && this.rt.adapter.sendTemplate) {
+      const vars = this.flowVars(def.name);
+      const params = template.params.map((p) => renderText(p, vars));
+      await sendTemplateToContact(this.rt, contact, { name: template.name, language: template.language, params }, 'flow');
+      this.event(run, stepId, 'template_sent', { plantilla: template.name, idioma: template.language });
+      return true;
+    }
+    this.event(run, stepId, 'fuera_de_ventana', { texto: key });
+    const what = key && def.texts[key] ? `«${firstLine(def.texts[key])}»` : 'un mensaje del flujo';
+    await this.notifySelf(
+      `⏰ No le envié ${what} a ${describeContact(contact)}: pasaron más de 24 horas desde su último mensaje y ` +
+        `la API oficial solo deja escribirle con una plantilla aprobada por Meta.` +
+        (key ? ` Puedes ponerle una plantilla a ese mensaje en el flujo «${def.name}» o escribirle tú.` : ' Escríbele tú si hace falta.'),
+    );
+    return false;
   }
 
   // ───────────────────────────── utilidades ─────────────────────────────
@@ -1101,4 +1166,10 @@ export function formatClp(amount: number): string {
 /** "Escribiendo…" proporcional al largo de la respuesta: entre 2 y 6 segundos. */
 function typingMs(text: string): number {
   return Math.min(6_000, Math.max(2_000, 1_000 + text.length * 30));
+}
+
+/** Primera línea de un texto, acortada (para avisos). */
+function firstLine(text: string, max = 60): string {
+  const line = text.split('\n')[0]!.trim();
+  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
 }

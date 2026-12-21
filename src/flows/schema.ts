@@ -82,6 +82,20 @@ const IntentAction = z.strictObject({
   confirm: TextKey.optional(),
 });
 
+/**
+ * Plantilla aprobada por Meta para un texto del flujo: en números por la API oficial, si pasaron más de
+ * 24 h desde el último mensaje de la clienta, se envía esta plantilla en vez del texto. `params` son los
+ * valores de {{1}}, {{2}}… del cuerpo de la plantilla y pueden usar los datos de la cuenta ({{banco}}…).
+ */
+export const TemplateSchema = z.strictObject({
+  name: z.string().regex(/^[a-z0-9_]{1,512}$/, 'nombre de plantilla: solo minúsculas, números y _'),
+  language: z
+    .string()
+    .regex(/^[a-z]{2,3}(_[A-Z]{2})?$/, 'idioma de la plantilla: p. ej. es, es_CL o es_MX')
+    .default('es'),
+  params: z.array(z.string().min(1)).max(20).default([]),
+});
+
 export const FlowSchema = z
   .strictObject({
     name: Id,
@@ -93,6 +107,8 @@ export const FlowSchema = z
     /** Secuencia que se inicia con el disparador. */
     start: Id.default('inicio'),
     texts: z.record(TextKey, z.string().min(1)),
+    /** Plantillas de Meta por texto (solo se usan en la API oficial, fuera de la ventana de 24 h). */
+    templates: z.record(TextKey, TemplateSchema).optional(),
     sequences: z.record(Id, Sequence),
     intents: z
       .strictObject({
@@ -146,6 +162,7 @@ export const FlowSchema = z
       hasText(action.reminder, ['intents', name, 'reminder']);
       hasText(action.confirm, ['intents', name, 'confirm']);
     }
+    for (const key of Object.keys(flow.templates ?? {})) hasText(key, ['templates', key]);
     if (flow.receipt && !(flow.receipt.valid.sequence in flow.sequences)) {
       issue(['receipt', 'valid', 'sequence'], `no existe la secuencia "${flow.receipt.valid.sequence}"`);
     }
@@ -156,6 +173,7 @@ export type Step = z.infer<typeof StepSchema>;
 export type SendStepDef = z.infer<typeof SendStep>;
 export type SequenceDef = z.infer<typeof Sequence>;
 export type IntentActionDef = z.infer<typeof IntentAction>;
+export type TemplateDef = z.infer<typeof TemplateSchema>;
 
 export function isWaitStep(step: Step): step is z.infer<typeof WaitStep> {
   return 'wait_reply_s' in step;
@@ -177,7 +195,8 @@ export const RUNTIME_SAMPLE: Record<(typeof RUNTIME_VARIABLES)[number], string> 
 /** Variables {{x}} de configuración usadas en los textos (sin las que pone el motor). */
 export function textVariables(flow: FlowDefinition): string[] {
   const vars = new Set<string>();
-  for (const text of Object.values(flow.texts)) {
+  const all = [...Object.values(flow.texts), ...Object.values(flow.templates ?? {}).flatMap((t) => t.params)];
+  for (const text of all) {
     for (const m of text.matchAll(/\{\{\s*([a-z0-9_]+)\s*\}\}/g)) vars.add(m[1]!);
   }
   return [...vars].filter((v) => !(RUNTIME_VARIABLES as readonly string[]).includes(v));

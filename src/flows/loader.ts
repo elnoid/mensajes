@@ -246,6 +246,16 @@ export function checkFlowResources(
         problems.push(`texto "${key}": ${(err as Error).message}`);
       }
     }
+    // Los valores de las plantillas se arman al enviar, solo con los datos de la cuenta (sin {{cuando}}).
+    for (const [key, t] of Object.entries(def.templates ?? {})) {
+      for (const p of t.params) {
+        try {
+          renderText(p, variables);
+        } catch (err) {
+          problems.push(`plantilla de Meta del texto "${key}": ${(err as Error).message}`);
+        }
+      }
+    }
   }
   return problems;
 }

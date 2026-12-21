@@ -713,6 +713,20 @@ a.agregar-tarjeta:hover { border-color: var(--acento); background: var(--acento-
 .agregar-numero { margin-top: .5rem; }
 .agregar-api { margin-top: 1.2rem; border-top: 1px solid var(--borde); padding-top: 1rem; }
 .agregar-api summary { cursor: pointer; font-weight: 600; margin-bottom: .6rem; }
+.avisos-bot { border-left: 4px solid var(--c-espera, #f59e0b); }
+.avisos-bot h2 .n { display: inline-block; min-width: 1.4rem; margin-left: .35rem; padding: 0 .4rem; border-radius: 999px;
+  background: var(--acento-suave); color: var(--acento); font-size: .8rem; text-align: center; }
+.avisos-bot ul { list-style: none; margin: 0 0 .8rem; padding: 0; display: grid; gap: .6rem; }
+.avisos-bot li { border-bottom: 1px solid var(--borde); padding-bottom: .5rem; }
+.avisos-bot li p { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+.avisos-bot li small { color: var(--sutil); }
+.aviso-bot-enlace { margin: 0 0 .8rem; }
+.aviso-bot-enlace a { display: inline-flex; gap: .4rem; align-items: center; font-weight: 600; }
+.plantilla-meta { margin-top: .5rem; font-size: .9rem; }
+.plantilla-meta summary { cursor: pointer; color: var(--sutil); }
+.plantilla-meta label { display: block; margin-top: .4rem; }
+.plantilla-meta input, .plantilla-meta textarea { width: 100%; }
+.plantilla-campos { display: grid; grid-template-columns: 1fr 6rem; gap: .5rem; }
 .uso-texto { margin: -.6rem 0 1rem; font-size: .9rem; }
 .estado-accion { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem .8rem; margin: 0 0 .8rem; }
 .estado-accion small { font-size: .8rem; }

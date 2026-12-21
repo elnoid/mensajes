@@ -178,6 +178,22 @@ export function applyFields(def: FlowDefinition, body: unknown): string[] {
     else delete def.enabled;
   }
   for (const key of Object.keys(def.texts)) if (has(body, `texto:${key}`)) def.texts[key] = cleanText(field(body, `texto:${key}`));
+  // Plantilla de Meta de cada texto (API oficial, fuera de la ventana de 24 h): nombre vacío = sin plantilla.
+  for (const key of Object.keys(def.texts)) {
+    if (!has(body, `plantilla_campo:${key}`)) continue;
+    const name = cleanText(field(body, `plantilla:${key}`)).trim();
+    if (!name) {
+      if (def.templates) delete def.templates[key];
+      continue;
+    }
+    const language = cleanText(field(body, `idioma:${key}`)).trim() || 'es';
+    const params = cleanText(field(body, `valores:${key}`))
+      .split('\n')
+      .map((t) => t.trim())
+      .filter(Boolean);
+    (def.templates ??= {})[key] = { name, language, params };
+  }
+  if (def.templates && Object.keys(def.templates).length === 0) delete def.templates;
 
   const time = (name: string, id: string, units: Unit[], set: (s: number) => void) => {
     if (!has(body, name)) return;
@@ -258,6 +274,11 @@ export function friendlyProblems(def: FlowDefinition): string[] {
       if (f.delay_min < 1 || f.delay_min > 30 * 24 * 60) out.push(`${where.get(f.id) ?? 'Un seguimiento'}: debe ser de 1 minuto a 30 días.`);
     }
   }
+  for (const [key, t] of Object.entries(def.templates ?? {})) {
+    const w = where.get(`texto:${key}`) ?? 'Un mensaje';
+    if (!/^[a-z0-9_]+$/.test(t.name)) out.push(`${w}: el nombre de la plantilla de Meta lleva solo minúsculas, números y _ (como en el Administrador de WhatsApp).`);
+    if (!/^[a-z]{2,3}(_[A-Z]{2})?$/.test(t.language)) out.push(`${w}: el idioma de la plantilla se escribe como es, es_CL o es_MX.`);
+  }
   return out;
 }
 
@@ -323,7 +344,12 @@ function referencedTexts(def: FlowDefinition): Set<string> {
 /** Borra los textos que solo usaba lo que se quitó (los textos sueltos que ya existían se respetan). */
 function dropOrphans(def: FlowDefinition, keys: string[]): void {
   const used = referencedTexts(def);
-  for (const k of keys) if (!used.has(k)) delete def.texts[k];
+  for (const k of keys) {
+    if (used.has(k)) continue;
+    delete def.texts[k];
+    if (def.templates) delete def.templates[k];
+  }
+  if (def.templates && Object.keys(def.templates).length === 0) delete def.templates;
 }
 
 export type MediaFiles = { voice: string[]; image: string[]; document: string[] };

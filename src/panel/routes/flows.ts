@@ -68,6 +68,7 @@ import { csrfField } from '../layout.js';
 import { errorPage } from '../server.js';
 import { loadSession } from '../session.js';
 import { requireConnection } from './connections.js';
+import { cloudInfo } from '../../whatsapp/cloud/credentials.js';
 
 
 const MEDIA_TYPES: Record<string, string> = {
@@ -300,6 +301,8 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
     jsonText?: string;
     /** Se acaban de guardar los datos de la cuenta del flujo. */
     bankSaved?: boolean;
+    /** Mostrar «Plantilla de Meta» en seguimientos y recordatorios (lo calcula `editor`). */
+    showTemplates?: boolean;
     /** Aviso de arriba (p. ej. «guardado» con algo a tener en cuenta). */
     notice?: { kind: 'ok' | 'info' | 'error'; text: string };
   };
@@ -327,6 +330,28 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
     const bubble = (key: string, label: string, placeholder = '') =>
       html`<textarea name="texto:${key}" class="burbuja-editor" rows="${rowsFor(draft.texts[key] ?? '')}" aria-label="${label}"
         ${placeholder ? html`placeholder="${placeholder}"` : ''}>${draft.texts[key] ?? ''}</textarea>`;
+    /**
+     * Plantilla de Meta para un texto que puede salir pasadas 24 h (seguimientos y recordatorios). Se
+     * muestra si el flujo ya tiene plantillas o funciona en algún número por la API oficial.
+     */
+    const templateField = (key: string): Html | '' => {
+      if (!o.showTemplates) return '';
+      const t = draft.templates?.[key];
+      return html`<details class="plantilla-meta" ${t ? 'open' : ''}>
+        <summary>Si pasaron más de 24 h (API oficial): plantilla de Meta${t ? html` · <strong>${t.name}</strong>` : ''}</summary>
+        <p class="sutil">Con la API oficial, pasadas 24 horas desde el último mensaje de la clienta solo se le puede escribir con una
+          plantilla aprobada por Meta (se paga por envío). Escribe el nombre tal como aparece en el Administrador de WhatsApp.
+          Sin plantilla, este mensaje no se envía y te avisamos en el panel.</p>
+        <input type="hidden" name="plantilla_campo:${key}" value="1">
+        <div class="plantilla-campos">
+          <label>Nombre de la plantilla <input name="plantilla:${key}" value="${t?.name ?? ''}" placeholder="recordatorio_aporte"
+            autocomplete="off" spellcheck="false"></label>
+          <label>Idioma <input name="idioma:${key}" value="${t?.language ?? 'es'}" size="6" autocomplete="off" spellcheck="false"></label>
+        </div>
+        <label>Valores de {{1}}, {{2}}… de la plantilla (uno por línea; opcional)
+          <textarea name="valores:${key}" rows="2">${(t?.params ?? []).join('\n')}</textarea></label>
+      </details>`;
+    };
     const ADD_KINDS = [
       ['texto', 'Mensaje'],
       ['audio', 'Nota de voz'],
@@ -376,7 +401,7 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
                   <div class="paso-barra"><span class="tipo tipo-recordatorio">Recordatorio</span>
                     <span class="tiempo">a los ${timeInput(`demora:${r.id}`, r.delay_min * 60, LONG_UNITS, 'Cuándo se envía el recordatorio')} de espera</span>
                     ${moveButtons(r.id, j, step.reminders.length, 'el recordatorio', false)}</div>
-                  ${bubble(r.text, 'Texto del recordatorio')}
+                  ${bubble(r.text, 'Texto del recordatorio')}${templateField(r.text)}
                 </li>`,
               )}</ol>`
             : ''}
@@ -434,7 +459,7 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
               (f, i) => html`<li class="paso-editor paso-seguimiento" id="p-${f.id}">
                 <div class="paso-barra"><span class="tipo tipo-seguimiento">${icon('reloj')} ${timeInput(`demora:${f.id}`, f.delay_min * 60, LONG_UNITS, 'Cuándo se envía el seguimiento')} después</span>
                   ${moveButtons(f.id, i, list.length, 'el seguimiento')}</div>
-                ${bubble(f.text, 'Texto del seguimiento')}
+                ${bubble(f.text, 'Texto del seguimiento')}${templateField(f.text)}
               </li>`,
             )}</ol>`
           : html`<p class="vacio">Sin seguimientos: si no responde, no se le vuelve a escribir.</p>`}
@@ -443,7 +468,11 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
       </section>`;
 
     const intentTexts = Object.entries(draft.intents).flatMap(([intent, a]) =>
-      a ? (['reply', 'reminder', 'confirm'] as const).filter((k) => a[k]).map((k) => ({ key: a[k]!, label: INTENT_TEXT[intent]?.[k] ?? intent })) : [],
+      a
+        ? (['reply', 'reminder', 'confirm'] as const)
+            .filter((k) => a[k])
+            .map((k) => ({ key: a[k]!, label: INTENT_TEXT[intent]?.[k] ?? intent, reminder: k === 'reminder' }))
+        : [],
     );
     const accountPath = accountDir(dataDir, o.owner);
     const flowBank = readFlowBank(accountPath, o.name);
@@ -493,7 +522,7 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
         bankCard,
         flowBank,
         generalBank: generalBank && !generalBank.includes(PLACEHOLDER) ? generalBank : '',
-        intentTexts: intentTexts.map((t) => ({ label: t.label, field: bubble(t.key, t.label) })),
+        intentTexts: intentTexts.map((t) => ({ label: t.label, field: html`${bubble(t.key, t.label)}${t.reminder ? templateField(t.key) : ''}` })),
         addKinds: ADD_KINDS,
       });
     }
@@ -541,7 +570,7 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
         ? html`<details class="tarjeta respuestas-auto">
             <summary><strong>Respuestas automáticas</strong>
               <span class="sutil">Lo que contesta el bot si la clienta dice que ya pagó, que pagará después o que no le interesa.</span></summary>
-            ${intentTexts.map((t) => html`<label class="respuesta-auto">${t.label} ${bubble(t.key, t.label)}</label>`)}
+            ${intentTexts.map((t) => html`<label class="respuesta-auto">${t.label} ${bubble(t.key, t.label)}</label>${t.reminder ? templateField(t.key) : ''}`)}
           </details>`
         : ''}
     </form>`;
@@ -557,6 +586,8 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
     const numbers = flowNumbers(db, o.owner);
     const targets = new Set(listFlowTargets(db, o.owner, o.name));
     const locked = new Set(lockedTargets(o.owner, o.name));
+    o.showTemplates =
+      Object.keys(draft.templates ?? {}).length > 0 || [o.conn, ...targets].some((id) => cloudInfo(dataDir, id).cloud);
     const form: Html = o.advanced
       ? html`<form method="post" action="/c/${o.conn}/flujos/${o.name}/revisar" class="formulario editor tarjeta">
           ${csrfField(csrf)}<input type="hidden" name="base" value="${o.base.version}"><input type="hidden" name="modo" value="avanzado">

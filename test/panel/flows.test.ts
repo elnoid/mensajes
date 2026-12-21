@@ -9,6 +9,7 @@ import { listPanelAudit } from '../../src/db/repos/panel-auth.js';
 import type { FlowDefinition } from '../../src/flows/schema.js';
 import { CLIENTA, CLIENTA2 } from '../helpers.js';
 import { accountDir, readFlowBank } from '../../src/flows/loader.js';
+import { saveCloudCredentials } from '../../src/whatsapp/cloud/credentials.js';
 import { costuraFlow } from '../fixtures.js';
 import { addUser, Browser, panelWithBot } from './helpers.js';
 
@@ -771,3 +772,48 @@ function toneWav(seconds: number): Buffer {
   for (let i = 0; i < n; i++) buf[44 + i] = 128 + Math.round(60 * Math.sin((2 * Math.PI * 440 * i) / rate));
   return buf;
 }
+
+describe('panel: plantillas de Meta (API oficial)', () => {
+  it('sin números por la API oficial el editor no muestra plantillas', async () => {
+    const { b } = await setup();
+    const page = (await b.get('/c/ventas/flujos/costura')).body;
+    expect(page).not.toContain('name="plantilla:');
+  });
+
+  it('en un número por la API: seguimientos y recordatorios llevan «plantilla de Meta» y se guardan en el flujo', async () => {
+    const { b } = await setup();
+    saveCloudCredentials(env.dataDir, 'ventas', { phoneNumberId: '123456789012345', token: 'EAAG-token-de-prueba-123456' });
+    const page = (await b.get('/c/ventas/flujos/costura')).body;
+    expect(page).toContain('name="plantilla:seguimiento_30"');
+    expect(page).toContain('name="plantilla:recordatorio"');
+    expect(page).not.toContain('name="plantilla:bienvenida"');
+
+    const mala = await submitEditor(b, { 'plantilla:recordatorio': 'Recordatorio Aporte' }, 'revisar', page);
+    expect(mala.statusCode).toBe(422);
+    expect(mala.body).toContain('el nombre de la plantilla de Meta lleva solo minúsculas, números y _');
+
+    // {{cuando}} no existe al enviar el recordatorio (solo los datos de la cuenta).
+    const sinVariable = await submitEditor(b, { 'plantilla:recordatorio': 'recordatorio_aporte', 'valores:recordatorio': '{{cuando}}' }, 'revisar', page);
+    expect(sinVariable.statusCode).toBe(422);
+    expect(sinVariable.body).toContain('Falta la variable {{cuando}}');
+
+    const review = await submitEditor(
+      b,
+      { 'plantilla:recordatorio': 'recordatorio_aporte', 'idioma:recordatorio': 'es_CL', 'valores:recordatorio': 'tu aporte\n' },
+      'revisar',
+      page,
+    );
+    expect(review.statusCode).toBe(200);
+    await b.post('/c/ventas/flujos/costura/guardar', { base: '1', json: hidden(review.body, 'json') });
+    const def = JSON.parse(getActiveFlow(env.db, null, 'costura')!.definition_json) as FlowDefinition;
+    expect(def.templates).toEqual({ recordatorio: { name: 'recordatorio_aporte', language: 'es_CL', params: ['tu aporte'] } });
+    expect(def.texts.recordatorio).toBe(costuraFlow().definition.texts.recordatorio);
+
+    // Al volver, el campo muestra la plantilla; vaciar el nombre la quita.
+    const again = (await b.get('/c/ventas/flujos/costura')).body;
+    expect(again).toContain('value="recordatorio_aporte"');
+    const quitar = await submitEditor(b, { 'plantilla:recordatorio': '' }, 'revisar', again);
+    await b.post('/c/ventas/flujos/costura/guardar', { base: '2', json: hidden(quitar.body, 'json') });
+    expect((JSON.parse(getActiveFlow(env.db, null, 'costura')!.definition_json) as FlowDefinition).templates).toBeUndefined();
+  });
+});

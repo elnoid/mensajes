@@ -8,6 +8,7 @@ import {
   type IncomingMessage,
   type LabelResult,
   type OutgoingMedia,
+  type OutgoingTemplate,
   type WhatsAppAdapter,
 } from '../adapter.js';
 import { chatJidFor, type ContactRef, sameContact } from '../jid.js';
@@ -20,7 +21,9 @@ let globalSeq = 0;
 export type SentMessage = {
   chatId: string;
   id: string;
-  kind: 'text' | OutgoingMedia['kind'];
+  kind: 'text' | 'template' | OutgoingMedia['kind'];
+  /** Plantilla enviada (kind 'template'). */
+  template?: OutgoingTemplate;
   text?: string;
   file?: string;
   fileName?: string;
@@ -45,6 +48,8 @@ export class FakeAdapter implements WhatsAppAdapter {
   readonly labels: WaLabel[] = [];
   /** Etiquetas puestas a cada chat (chatId → ids de etiqueta). */
   readonly chatLabels = new Map<string, string[]>();
+  /** true: se comporta como la API oficial (ventana de 24 h, plantillas, sin chat «Yo»). */
+  official = false;
   /** Si es true, el número no es de WhatsApp Business y no se puede etiquetar. */
   noBusiness = false;
   private readonly media = new Map<string, Buffer>();
@@ -96,6 +101,11 @@ export class FakeAdapter implements WhatsAppAdapter {
 
   async sendText(chatId: string, text: string): Promise<string> {
     return this.record({ chatId, kind: 'text', text });
+  }
+
+  async sendTemplate(chatId: string, template: OutgoingTemplate): Promise<string> {
+    if (!this.official) throw new Error('las plantillas son solo de la API oficial');
+    return this.record({ chatId, kind: 'template', text: template.name, template });
   }
 
   async sendMedia(chatId: string, media: OutgoingMedia): Promise<string> {

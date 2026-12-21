@@ -51,6 +51,15 @@ export type OutgoingMedia =
   | { kind: 'image'; path: string; caption?: string }
   | { kind: 'document'; path: string; fileName: string; mimetype?: string };
 
+/**
+ * Plantilla aprobada por Meta (API oficial): lo único que se puede enviar pasadas 24 h del último mensaje
+ * de la clienta. `params` son los valores de {{1}}, {{2}}… del cuerpo de la plantilla, en orden.
+ */
+export type OutgoingTemplate = { name: string; language: string; params: string[] };
+
+/** Ventana de atención de la API oficial: se escribe libremente hasta 24 h después del último mensaje de la clienta. */
+export const SERVICE_WINDOW_MS = 24 * 60 * 60 * 1000;
+
 /** Presencia visible en el chat: "escribiendo…", "grabando audio…" o nada. */
 export type ChatPresence = 'composing' | 'recording' | 'paused';
 
@@ -71,6 +80,11 @@ export type Handler<T> = (payload: T) => void | Promise<void>;
 
 export interface WhatsAppAdapter {
   readonly connectionId: string;
+  /**
+   * true en la API oficial de Meta: sin chat «Yo» (los avisos van solo al panel) y con ventana de 24 h
+   * (fuera de ella solo se envían plantillas con `sendTemplate`). Ausente o false: QR, sin esos límites.
+   */
+  readonly official?: boolean;
   start(): Promise<void>;
   stop(): Promise<void>;
   /**
@@ -85,6 +99,8 @@ export interface WhatsAppAdapter {
   sendText(chatId: string, text: string): Promise<string>;
   /** Envía nota de voz (OGG Opus, ptt), imagen o documento y devuelve el id del mensaje. */
   sendMedia(chatId: string, media: OutgoingMedia): Promise<string>;
+  /** Envía una plantilla aprobada (solo la API oficial). */
+  sendTemplate?(chatId: string, template: OutgoingTemplate): Promise<string>;
   /** Muestra "escribiendo…"/"grabando audio…" en el chat. Los errores no deben cortar el flujo. */
   sendPresence(chatId: string, presence: ChatPresence): Promise<void>;
   rejectCall(call: IncomingCall): Promise<void>;

@@ -72,8 +72,15 @@ se prueba todo sin tocar ningún número real.
    (`meta.json`), igual que eliminar el número. Antes de guardar se revisa con Meta (`verifyCloudCredentials`) y
    que el mismo número de Meta no esté en otro número del panel. El resumen muestra «Conexión: API oficial / QR»
    y avisa si falta `META_APP_SECRET`. Verificación: `test/panel/cloud.test.ts`.
-3. **Límites de la API**: ventana de 24 h (plantillas o aviso), avisos en el panel en vez de «Yo», sin
-   etiquetas ni llamadas. Verificación: tests del motor con reloj falso.
+3. ✅ **Límites de la API** (2026-12-21): pasadas 24 h desde el último mensaje de la clienta, los
+   seguimientos, recordatorios y pasos van con la plantilla de Meta que tenga ese texto en el flujo (campo
+   «Si pasaron más de 24 h: plantilla de Meta» del editor, `templates` en el JSON); sin plantilla no se envían
+   y queda un aviso. Todos los avisos del bot quedan en el panel («Avisos del bot» en «Resumen», enlace en
+   «Chats»; tabla `panel_notices`, migración 11); por QR también siguen llegando a «Yo». Etiquetas y llamadas
+   ya estaban resueltas en el adaptador (paso 1). Verificación: `test/integration/api-oficial.test.ts` (reloj
+   falso), `test/unit/cloud-adapter.test.ts` (envío de plantillas), `test/panel/flows.test.ts` y
+   `test/panel/cloud.test.ts`. Falta: crear y aprobar la plantilla en Meta (la dueña, en el Administrador de
+   WhatsApp) cuando el número esté por la API.
 4. **Coexistencia** (usar la app en el teléfono y la API a la vez): la conexión de un número existente se
    hace con el «Embedded Signup» de Meta (la clienta escanea un código desde WhatsApp Business). Según varias
    fuentes requiere ser Tech Provider o pasar por un proveedor (BSP) — verificar con Meta antes de empezar

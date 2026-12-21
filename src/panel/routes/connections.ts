@@ -16,6 +16,7 @@ import { activityByDay, connectionSummary, listBoard } from '../queries.js';
 import { scopeFor, scopeSelector, withScope } from '../scope.js';
 import { errorPage } from '../server.js';
 import { cloudInfo } from '../../whatsapp/cloud/credentials.js';
+import { countUnreadNotices, listUnreadNotices, markNoticesRead } from '../../db/repos/panel-notices.js';
 
 /** Un QR de WhatsApp dura ~20 s; pasado este plazo ya no sirve mostrarlo. */
 const QR_MAX_AGE_MS = 60_000;
@@ -218,6 +219,20 @@ export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void 
       if (dias === 7) return shortFmt.format(d).replace(/\./g, '').replace(',', '');
       return i % 5 === (dias - 1) % 5 ? String(localParts(d, tz).day) : '';
     };
+    const unreadNotices = countUnreadNotices(db, ids);
+    const notices = listUnreadNotices(db, ids, 8);
+    const noticesCard: Html | '' = unreadNotices
+      ? html`<section class="tarjeta avisos-bot" id="avisos">
+          <h2>Avisos del bot <span class="n">${unreadNotices}</span></h2>
+          <ul>${notices.map(
+            (n) => html`<li><p>${n.text}</p>
+              <small>${scope.all ? `${names.get(n.connection_id) ?? n.connection_id} · ` : ''}${fmtShort(n.created_at, now, tz)}</small></li>`,
+          )}</ul>
+          ${unreadNotices > notices.length ? html`<p class="sutil">Y ${unreadNotices - notices.length} más.</p>` : ''}
+          <form method="post" action="${withScope(scope, `/c/${conn}/avisos/leidos`)}">${csrfField(req.session!.csrf_token)}
+            <button >Marcar como leídos</button></form>
+        </section>`
+      : '';
     const nowItem = (n: number, text: string, href: string, alerta = false) =>
       html`<li><a href="${href}" class="${alerta && n > 0 ? 'alerta' : ''}"><strong>${n}</strong><span>${text}</span></a></li>`;
 
@@ -273,6 +288,7 @@ export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void 
             </section>
           </div>
           <aside class="resumen-lateral">
+            ${noticesCard}
             ${scope.all
               ? html`<section class="tarjeta numeros-estado">
                   <h2>Tus números</h2>
@@ -314,6 +330,15 @@ export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void 
           </aside>
         </div>`,
     });
+  });
+
+  /** Los avisos del bot (lo que en QR llega también al chat «Yo») quedan leídos. */
+  app.post('/c/:conn/avisos/leidos', (req, reply) => {
+    const conn = requireConnection(ctx, req, reply);
+    if (!conn) return reply;
+    const scope = scopeFor(ctx, req, conn);
+    markNoticesRead(db, scope.ids, ctx.now());
+    return reply.redirect(withScope(scope, `/c/${conn}`), 303);
   });
 
   app.get('/c/:conn/estado', async (req, reply) => {

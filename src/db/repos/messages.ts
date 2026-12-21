@@ -94,3 +94,11 @@ export function hasIncomingAfter(db: DB, connectionId: string, contactId: number
       .get(connectionId, contactId, since),
   );
 }
+
+/** Hora del último mensaje que escribió la clienta (null si nunca escribió). */
+export function lastIncomingAt(db: DB, connectionId: string, contactId: number): string | null {
+  const row = db
+    .prepare(`SELECT MAX(wa_timestamp) AS t FROM messages WHERE connection_id = ? AND contact_id = ? AND direction = 'in' AND type != 'call'`)
+    .get(connectionId, contactId) as { t: string | null };
+  return row.t;
+}

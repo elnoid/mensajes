@@ -96,9 +96,32 @@ describe('API oficial: envíos', () => {
     expect(envios[2]).toMatchObject({ type: 'audio', audio: { id: 'media-4', voice: true } });
   });
 
-  it('un error de Meta llega con su mensaje', async () => {
+  it('un error de Meta llega con su mensaje y, si es conocido, explicado', async () => {
     const malo = crear(fakeMeta({ status: 400, errorCode: 131047 }));
-    await expect(malo.a.sendText('56911111111@s.whatsapp.net', 'x')).rejects.toThrow(/Meta respondió 400: Invalid OAuth/);
+    await expect(malo.a.sendText('56911111111@s.whatsapp.net', 'x')).rejects.toThrow(
+      /Meta respondió 400: Invalid OAuth.*pasaron más de 24 horas/,
+    );
+  });
+
+  it('envía una plantilla aprobada con su idioma y los valores de {{1}}, {{2}}', async () => {
+    const t = crear();
+    await t.a.start();
+    expect(t.a.official).toBe(true);
+    await t.a.sendTemplate('56911111111@s.whatsapp.net', { name: 'recordatorio_aporte', language: 'es_CL', params: ['Ana', 'mañana'] });
+    await t.a.sendTemplate('56911111111@s.whatsapp.net', { name: 'hola', language: 'es', params: [] });
+    const [conValores, sinValores] = t.meta.sends();
+    expect(conValores!.json).toEqual({
+      messaging_product: 'whatsapp',
+      recipient_type: 'individual',
+      to: '56911111111',
+      type: 'template',
+      template: {
+        name: 'recordatorio_aporte',
+        language: { code: 'es_CL' },
+        components: [{ type: 'body', parameters: [{ type: 'text', text: 'Ana' }, { type: 'text', text: 'mañana' }] }],
+      },
+    });
+    expect(sinValores!.json!.template).toEqual({ name: 'hola', language: { code: 'es' } });
   });
 
   it('no tiene etiquetas ni rechaza llamadas (sin lanzar)', async () => {

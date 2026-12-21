@@ -2,6 +2,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { getConnection } from '../../src/db/repos/connections.js';
 import { listPanelAudit } from '../../src/db/repos/panel-auth.js';
+import { addPanelNotice, countUnreadNotices } from '../../src/db/repos/panel-notices.js';
 import type { CloudCheck } from '../../src/whatsapp/cloud/cloud-adapter.js';
 import { type CloudCredentials, cloudCredentialsPath, saveCloudCredentials } from '../../src/whatsapp/cloud/credentials.js';
 import { addUser, Browser, panelWithBot } from './helpers.js';
@@ -135,5 +136,33 @@ describe('panel: números por la API oficial', () => {
     expect((await b.get('/numeros/nuevo')).body).not.toContain('nuevo-api');
     expect((await b.get('/c/ventas/api-oficial')).statusCode).toBe(404);
     expect((await b.get('/c/ventas')).body).not.toContain('api-oficial');
+  });
+});
+
+describe('panel: avisos del bot', () => {
+  it('se ven en «Resumen» y «Chats», y se marcan como leídos solo con acceso al número', async () => {
+    const { b } = await iniciar();
+    addPanelNotice(env.db, 'ventas', '⏰ No le envié «Hola» a Ana: pasaron más de 24 horas', env.clock.now());
+    addPanelNotice(env.db, 'otra', 'Aviso de otro número', env.clock.now());
+
+    const resumen = (await b.get('/c/ventas')).body;
+    expect(resumen).toContain('Avisos del bot');
+    expect(resumen).toContain('⏰ No le envié «Hola» a Ana');
+    expect(resumen).not.toContain('Aviso de otro número');
+    expect((await b.get('/c/ventas/chats')).body).toContain('1 aviso del bot sin leer');
+
+    await addUser(env.db, 'leo', { conns: ['otra'] });
+    const leo = new Browser(env.app);
+    await leo.login('leo');
+    expect((await leo.post('/c/ventas/avisos/leidos', {})).statusCode).toBe(404);
+    expect(countUnreadNotices(env.db, ['ventas'])).toBe(1);
+
+    const leidos = await b.post('/c/ventas/avisos/leidos', {});
+    expect(leidos.statusCode).toBe(303);
+    expect(leidos.headers.location).toBe('/c/ventas');
+    expect(countUnreadNotices(env.db, ['ventas'])).toBe(0);
+    expect(countUnreadNotices(env.db, ['otra'])).toBe(1);
+    expect((await b.get('/c/ventas')).body).not.toContain('Avisos del bot');
+    expect((await b.get('/c/ventas/chats')).body).not.toContain('sin leer');
   });
 });

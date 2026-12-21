@@ -408,4 +408,16 @@ export const migrations: string[] = [
   UPDATE connections SET ai_enabled = 1;
   DELETE FROM ai_stages_off WHERE stage = 'sin_flujo';
   `,
+  // 11: avisos del bot que se muestran en el panel (pedido del 2026-12-21, API oficial: no tiene chat «Yo»).
+  // Los números por QR también los guardan aquí, además de mandarlos al chat «Yo».
+  `
+  CREATE TABLE panel_notices (
+    id            INTEGER PRIMARY KEY,
+    connection_id TEXT NOT NULL REFERENCES connections(id),
+    text          TEXT NOT NULL,
+    created_at    TEXT NOT NULL,
+    read_at       TEXT
+  );
+  CREATE INDEX panel_notices_conn ON panel_notices(connection_id, read_at, id);
+  `,
 ];

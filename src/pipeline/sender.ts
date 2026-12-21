@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { type ContactRow, toRef } from '../db/repos/contacts.js';
 import { insertMessage, type SentBy } from '../db/repos/messages.js';
-import type { MessageType, OutgoingMedia } from '../whatsapp/adapter.js';
+import type { MessageType, OutgoingMedia, OutgoingTemplate } from '../whatsapp/adapter.js';
 import { chatJidFor } from '../whatsapp/jid.js';
 import type { ConnectionRuntime } from './runtime.js';
 
@@ -53,5 +53,22 @@ export async function sendMediaToContact(
   const id = await rt.adapter.sendMedia(chatJidFor(toRef(contact)), media);
   const body = media.kind === 'document' ? media.fileName : media.kind === 'image' ? (media.caption ?? null) : null;
   record(rt, contact, id, MEDIA_TYPE[media.kind], body, media.path, sentBy);
+  return id;
+}
+
+/**
+ * Envía una plantilla aprobada por Meta (API oficial, fuera de la ventana de 24 h) y la registra; en el
+ * chat del panel se ve como «Plantilla «nombre»» con sus valores.
+ */
+export async function sendTemplateToContact(
+  rt: ConnectionRuntime,
+  contact: ContactRow,
+  template: OutgoingTemplate,
+  sentBy: BotSender,
+): Promise<string> {
+  if (!rt.adapter.sendTemplate) throw new Error('Este número no envía plantillas (solo la API oficial)');
+  const id = await rt.adapter.sendTemplate(chatJidFor(toRef(contact)), template);
+  const values = template.params.length ? `: ${template.params.join(' · ')}` : '';
+  record(rt, contact, id, 'text', `📋 Plantilla «${template.name}»${values}`, null, sentBy);
   return id;
 }
