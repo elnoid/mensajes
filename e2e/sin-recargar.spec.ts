@@ -146,6 +146,22 @@ test('embudo: elegir una versión no salta, y «Atrás» vuelve a la misma altur
   await expect.poll(() => altura(page)).toBe(y);
 });
 
+test('«Atrás» antes de que la página nueva termine de asentarse también vuelve a la misma altura', async ({ page }) => {
+  await page.goto('/c/costura/embudo');
+  await page.evaluate('window.scrollTo(0, 300)');
+  await expect.poll(() => page.evaluate("sessionStorage.getItem('altura:/c/costura/embudo')")).toBe('300');
+  // Alarga el asentado de htmx (20 ms) para que siempre termine después de volver
+  await page.evaluate(`htmx.config.defaultSettleDelay = 1000;
+    document.addEventListener('htmx:afterSettle', (e) => { if (e.detail.pathInfo) window.asentada = true; });`);
+  await page.getByRole('navigation', { name: 'Secciones' }).getByRole('link', { name: 'Flujos' }).evaluate((a) => (a as unknown as { click(): void }).click());
+  await expect(page).toHaveURL(/\/flujos$/);
+  await expect.poll(() => altura(page)).toBe(0);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/embudo$/);
+  await expect.poll(() => page.evaluate('window.asentada')).toBe(true);
+  await expect.poll(() => altura(page)).toBe(300);
+});
+
 test('cuentas: guardar en una deja abiertas las demás y lo escrito', async ({ page }) => {
   await page.goto('/cuentas');
   await marcar(page);
