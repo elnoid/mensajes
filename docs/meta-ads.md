@@ -64,6 +64,12 @@ del último día hábil.
   reintenta a los 10 minutos. Si solo falla el Banco Central, se usa el respaldo y se reintenta a las 3 horas; los días
   anteriores al primer valor guardado usan ese primer valor.
 
+## Aviso de anuncios que pierden
+
+El Resumen avisa si un anuncio gastó más de lo que vendió en los últimos 7 días. Solo cuenta días completos después de
+conectar la cuenta de Meta, así que los primeros avisos pueden salir recién a los 3 días. Renovar el token de la misma cuenta
+no reinicia esa fecha; cambiar de cuenta publicitaria o desconectarla, sí.
+
 ## Qué guarda el panel
 
 - El token queda en `data/cuentas/<cuenta>/meta.json` (permisos 600), nunca en git, en la base ni en los registros.

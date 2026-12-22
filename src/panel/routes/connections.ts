@@ -325,9 +325,13 @@ export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void 
     const periodDays = p.byHour ? [dayKey(p.from, tz)] : p.buckets.map((d) => dayKey(d, tz));
     const todayKey = dayKey(today.from, tz);
     // Aviso de anuncio que pierde: últimos 7 días, pero solo desde el día siguiente al primer anuncio guardado
-    // (antes no se sabía de qué anuncio venía cada clienta y sus ventas no se contarían).
+    // (antes no se sabía de qué anuncio venía cada clienta y sus ventas no se contarían) y desde el día
+    // siguiente a conectar Meta Ads (pedido del 2026-12-22).
     const tracked = firstAdReferralAt(db, accountIds);
-    const trackFrom = tracked ? localDayAt(tracked, 1, 0, 0, tz) : null;
+    const trackFrom =
+      tracked && metaCfg
+        ? new Date(Math.max(...[tracked, new Date(metaCfg.conectadaEl)].map((d) => localDayAt(d, 1, 0, 0, tz).getTime())))
+        : null;
     const weekFrom = parsePeriod({ periodo: '7' }, now, tz).from;
     const lossFrom = trackFrom && trackFrom > weekFrom ? trackFrom : weekFrom;
     const lossReady = trackFrom !== null && now.getTime() - trackFrom.getTime() >= LOSING_MIN_TRACKED_DAYS * 86_400_000;

@@ -170,6 +170,7 @@ export function metaAdsRoutes(app: FastifyInstance, ctx: PanelContext): void {
       rate = r.clp;
     }
     const dir = dirOf(conn);
+    const prev = readMetaConfig(dir);
     saveMetaConfig(dir, {
       cuenta: a.account,
       token: a.token,
@@ -177,7 +178,8 @@ export function metaAdsRoutes(app: FastifyInstance, ctx: PanelContext): void {
       moneda: info.currency,
       zona: info.timezone,
       pesosPorUnidad: rate,
-      conectadaEl: ctx.now().toISOString(),
+      // Renovar el token de la misma cuenta no reinicia los avisos de anuncios.
+      conectadaEl: prev?.cuenta === a.account ? prev.conectadaEl : ctx.now().toISOString(),
     });
     removePendingToken(dir);
     logPanelAction(db, {

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { MetaAdsError } from '../../src/ads/types.js';
@@ -173,8 +173,16 @@ describe('panel: Meta Ads', () => {
     expect(week.body).toMatch(/Carrusel testimonios<small class="campana">Invierno<\/small><\/td>\s*<td class="num">\$15\.000<\/td>/);
     expect(week.body).toMatch(/Video tutorial<small class="campana">Invierno<\/small><\/td>\s*<td class="num">\$10\.000<\/td>\s*<td class="num">1<\/td>\s*<td class="num">1<\/td>\s*<td class="num">\$30\.000<\/td>\s*<td class="num">3x<\/td>/);
     expect(week.body).toContain('class="fila-pierde"');
-    expect(week.body).toMatch(/El anuncio «Carrusel testimonios» gastó \$15\.000 desde el [^»]+ y vendió \$0 \(ROAS 0\): gasta más de lo que vende\./);
-    expect(week.body).toContain('href="/c/ventas?periodo=7#anuncios">Ver anuncios</a>');
+    // El aviso solo cuenta lo de después de conectar: recién conectada, nada; conectada hace 5 días, sí
+    expect(week.body).not.toContain('gasta más de lo que vende');
+    const cfg = JSON.parse(readFileSync(configFile(), 'utf8')) as { conectadaEl: string };
+    const conectadaEl = new Date(now - 5 * 86_400_000).toISOString();
+    writeFileSync(configFile(), JSON.stringify({ ...cfg, conectadaEl }));
+    await b.post('/c/ventas/meta-ads', { cuenta: '1234567', token: TOKEN }); // renovar el token no reinicia la fecha
+    expect(JSON.parse(readFileSync(configFile(), 'utf8'))).toMatchObject({ conectadaEl });
+    const later = await b.get('/c/ventas?periodo=7');
+    expect(later.body).toMatch(/El anuncio «Carrusel testimonios» gastó \$15\.000 desde el [^»]+ y vendió \$0 \(ROAS 0\): gasta más de lo que vende\./);
+    expect(later.body).toContain('href="/c/ventas?periodo=7#anuncios">Ver anuncios</a>');
   });
   describe('Conectar con Facebook', () => {
     const pendingFile = () => path.join(env.dataDir, 'cuentas', 'sin-duena', 'meta-pendiente.json');

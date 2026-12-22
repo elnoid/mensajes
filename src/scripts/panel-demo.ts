@@ -412,7 +412,7 @@ saveMetaConfig(accountDir(dataDir, demo.id), {
   moneda: 'CLP',
   zona: 'America/Santiago',
   pesosPorUnidad: 1,
-  conectadaEl: realNow.toISOString(),
+  conectadaEl: new Date(realNow.getTime() - 40 * 24 * H).toISOString(),
 });
 for (let i = 0; i < 36; i++) {
   insertAiCall(db, {
