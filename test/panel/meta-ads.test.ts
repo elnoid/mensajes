@@ -251,16 +251,16 @@ describe('panel: Meta Ads', () => {
     it('con un token de usuario del sistema usa las cuentas que se aprobaron en Facebook', async () => {
       const { b } = await setup();
       env.metaAds.systemUser = true;
-      env.metaLogin.granted = { adsRead: true, ids: ['act_1234567', 'act_7654321'] };
+      env.metaLogin.granted = { adsRead: true, ids: ['act_1234567', 'act_7654321'], scopes: ['ads_read'] };
       expect((await b.get(await approve(b))).headers.location).toBe('/c/ventas/meta-ads/elegir');
       expect((await b.get('/c/ventas/meta-ads/elegir')).body).toContain('act_7654321');
       expect((await b.post('/c/ventas/meta-ads/elegir', { cuenta: 'act_9999999' })).statusCode).toBe(400);
       expect((await b.post('/c/ventas/meta-ads/elegir', { cuenta: 'act_7654321' })).headers.location).toBe('/c/ventas?aviso=meta_ads_conectada');
       // Con una sola, conecta directo
-      env.metaLogin.granted = { adsRead: true, ids: ['act_1234567'] };
+      env.metaLogin.granted = { adsRead: true, ids: ['act_1234567'], scopes: ['ads_read'] };
       expect((await b.get(await approve(b))).headers.location).toBe('/c/ventas?aviso=meta_ads_conectada');
-      env.metaLogin.granted = { adsRead: false, ids: [] };
-      expect((await b.get(await approve(b))).body).toContain('sin el permiso «ads_read»');
+      env.metaLogin.granted = { adsRead: false, ids: [], scopes: ['public_profile'] };
+      expect((await b.get(await approve(b))).body).toContain('sin el permiso «ads_read». Permisos que llegaron: public_profile.');
     });
 
     it('si Meta no deja ver las cuentas, muestra lo que respondió Meta', async () => {

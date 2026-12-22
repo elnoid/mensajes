@@ -1,4 +1,4 @@
-import { type AdAccountInfo, type AdSpendRow, type MetaAdsClient, MetaAdsError, type MetaLogin } from './types.js';
+import { type AdAccountInfo, type AdSpendRow, type GrantedAds, type MetaAdsClient, MetaAdsError, type MetaLogin } from './types.js';
 
 /** Meta Ads falso para tests y panel:demo: gasto fijado a mano y errores programables. */
 export class FakeMetaAdsClient implements MetaAdsClient {
@@ -51,7 +51,7 @@ export class FakeMetaAdsClient implements MetaAdsClient {
 export class FakeMetaLogin implements MetaLogin {
   validCode = 'codigo-de-prueba';
   /** Lo aprobado en Facebook, según Meta. */
-  granted: { adsRead: boolean; ids: string[] } = { adsRead: true, ids: [] };
+  granted: GrantedAds = { adsRead: true, ids: [], scopes: ['ads_read'] };
   constructor(public token = 'token-de-prueba') {}
 
   authorizeUrl(state: string): string {
@@ -65,7 +65,7 @@ export class FakeMetaLogin implements MetaLogin {
     return this.token;
   }
 
-  async grantedAdAccounts(): Promise<{ adsRead: boolean; ids: string[] }> {
+  async grantedAdAccounts(): Promise<GrantedAds> {
     return this.granted;
   }
 }

@@ -19,7 +19,12 @@ export async function sharedAdAccounts(client: MetaAdsClient, login: MetaLogin |
   }
   const granted = await login.grantedAdAccounts(token);
   if (!granted.adsRead) {
-    throw new MetaAdsError('permiso', 'Facebook aprobó la conexión sin el permiso «ads_read».', 'Agrégalo en la configuración de la app de Meta y vuelve a conectar.');
+    const got = granted.scopes.length ? granted.scopes.join(', ') : 'ninguno';
+    throw new MetaAdsError(
+      'permiso',
+      'Facebook aprobó la conexión sin el permiso «ads_read».',
+      `Permisos que llegaron: ${got}.${granted.problem ? ` Meta dice: «${granted.problem}».` : ''} Revisa que META_CONFIG_ID sea la configuración que tiene ads_read, quita la conexión anterior en Facebook y vuelve a conectar.`,
+    );
   }
   if (granted.ids.length === 0) {
     if (refused) {
