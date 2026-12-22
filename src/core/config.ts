@@ -38,7 +38,7 @@ export type Config = {
   devTimeScale: number;
   devReceipt: 'valido' | 'dudoso';
   panel: { port: number; host: string; https: boolean };
-  /** true si hay ANTHROPIC_API_KEY (el valor nunca se guarda ni se muestra). */
+  /** true si hay ANTHROPIC_API_KEY, la clave del servidor (el valor nunca se guarda ni se muestra). */
   anthropicApiKey: boolean;
   /** API oficial de WhatsApp (webhook). Los valores nunca se registran ni se muestran. */
   meta: { appSecret: string | null; verifyToken: string | null; graphVersion: string };

@@ -11,7 +11,7 @@ import { addUser, Browser, panelWithBot } from './helpers.js';
 let env: Awaited<ReturnType<typeof panelWithBot>>;
 afterEach(async () => env?.close());
 
-async function admin(opts: { aiAvailable?: boolean } = {}) {
+async function admin(opts: { serverKey?: boolean } = {}) {
   env = await panelWithBot(['ventas', 'otra'], opts);
   const u = await addUser(env.db, 'ana');
   const b = new Browser(env.app);
@@ -44,7 +44,7 @@ describe('la IA vive en cada flujo', () => {
   });
 
   it('avisa si falta la clave de la IA', async () => {
-    const { b } = await admin({ aiAvailable: false });
+    const { b } = await admin({ serverKey: false });
     expect((await b.get(IA)).body).toContain('ANTHROPIC_API_KEY');
   });
 

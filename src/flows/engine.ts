@@ -15,6 +15,7 @@ import {
   type AiStage,
   aiConfigImported,
   aiStageOn,
+  type AiStatus,
   aiStatusFor,
   getAiSettings,
   markAiConfigImported,
@@ -77,8 +78,10 @@ import { type FlowDefinition, type IntentActionDef, isWaitStep, renderText, type
 export type EngineOptions = {
   rt: ConnectionRuntime;
   setup: ConnectionSetup;
-  /** Servicios con IA (Claude). null: no hay clave de la API y la IA queda apagada en todos los números. */
+  /** Servicios con IA (Claude). null: la IA queda apagada. */
   ai: AiServices | null;
+  /** ¿Hay clave de la API para este número (la de su dueña)? Sin esto, sí. */
+  aiReady?: () => boolean;
   /** Servicios sin IA (palabras clave, comprobantes dudosos, sin respuestas libres). */
   basicAi: AiServices;
   /** Azar inyectable (0..1) para las pausas humanizadas. */
@@ -219,9 +222,15 @@ export class FlowEngine {
     })();
   }
 
+  /** Permiso de la cuenta (aiStatusFor) más la clave de la API de su dueña. */
+  private aiStatus(): AiStatus | { active: false; owner: AiStatus['owner']; reason: 'sin_clave' } {
+    const status = aiStatusFor(this.rt.db, this.rt.connectionId);
+    return status.active && this.opts.aiReady?.() === false ? { active: false, owner: status.owner, reason: 'sin_clave' } : status;
+  }
+
   /** Servicios para este momento: con IA si el número puede usarla (y hay clave), si no, sin IA. */
   private services(): AiServices {
-    return this.opts.ai && aiStatusFor(this.rt.db, this.rt.connectionId).active ? this.opts.ai : this.opts.basicAi;
+    return this.opts.ai && this.aiStatus().active ? this.opts.ai : this.opts.basicAi;
   }
 
   reloadFlows(): void {
@@ -236,7 +245,7 @@ export class FlowEngine {
 
   async onMessage(contact: ContactRow, msg: IncomingMessage): Promise<MessageOutcome> {
     const outcome = await this.route(contact, msg);
-    if (REPLYABLE.has(outcome) && this.opts.ai && aiStatusFor(this.rt.db, this.rt.connectionId).active) this.scheduleAiReply(contact);
+    if (REPLYABLE.has(outcome) && this.opts.ai && this.aiStatus().active) this.scheduleAiReply(contact);
     return outcome;
   }
 
@@ -372,8 +381,8 @@ export class FlowEngine {
 
   /** La IA responde a quien va en este flujo y momento (permiso y clave, prompt del flujo y momento marcado). */
   private aiAnswers(def: FlowDefinition, stage: AiStage): boolean {
-    const { db, connectionId } = this.rt;
-    const status = aiStatusFor(db, connectionId);
+    const { db } = this.rt;
+    const status = this.aiStatus();
     return Boolean(
       this.opts.ai && status.active && aiStageOn(db, status.owner, def.name, stage) && effectiveAiContext(db, status.owner, def.name),
     );
@@ -784,7 +793,7 @@ export class FlowEngine {
     const { db, connectionId } = this.rt;
     const now = this.rt.now();
     const services = this.opts.ai;
-    const status = aiStatusFor(db, connectionId);
+    const status = this.aiStatus();
     const contact = getContact(db, connectionId, job.contact_id);
     // La IA se apagó (en la cuenta o en el número) entre el mensaje y la respuesta.
     if (!services || !status.active || !contact) {

@@ -35,6 +35,8 @@ export const NOTICES: Record<string, { kind: 'ok' | 'error' | 'info'; text: stri
   donde_guardado: { kind: 'ok', text: 'Listo: el flujo funciona en los números marcados.' },
   sin_cambios: { kind: 'info', text: 'No hubo cambios: el flujo sigue igual.' },
   ia_guardada: { kind: 'ok', text: 'Listo: la IA usa este límite desde ahora.' },
+  clave_ia_conectada: { kind: 'ok', text: 'Clave conectada: la IA de tus números la usa desde ahora.' },
+  clave_ia_quitada: { kind: 'ok', text: 'Clave quitada. Se borró del servidor.' },
   contexto_guardado: { kind: 'ok', text: 'Prompt guardado: la IA lo usa desde la próxima respuesta.' },
   contexto_activado: { kind: 'ok', text: 'Versión activada: la IA la usa desde la próxima respuesta.' },
   contexto_sin_cambios: { kind: 'info', text: 'No hubo cambios: el prompt sigue igual.' },

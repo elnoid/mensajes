@@ -4,6 +4,7 @@ import type { z } from 'zod';
 import type { Clock } from '../core/clock.js';
 import type { Logger } from '../core/logger.js';
 import type { DB } from '../db/database.js';
+import type { KeyCheck } from './keys.js';
 import { type AiKind, insertAiCall } from '../db/repos/ai-calls.js';
 
 /** Modelo fijado en SPEC para intenciones, fechas, comprobantes y respuestas. */
@@ -45,7 +46,7 @@ export interface ClaudeClient {
   parse<T>(req: ClaudeRequest<T>): Promise<ClaudeResponse<T>>;
 }
 
-/** Cliente real con el SDK oficial. La clave sale de ANTHROPIC_API_KEY. */
+/** Cliente real con el SDK oficial. Sin `apiKey`, la clave sale de ANTHROPIC_API_KEY (la del servidor). */
 export class AnthropicClaudeClient implements ClaudeClient {
   private readonly sdk: Anthropic;
 
@@ -84,6 +85,19 @@ export class AnthropicClaudeClient implements ClaudeClient {
   }
 }
 
+/** Revisa una clave con Anthropic pidiendo los datos del modelo (no gasta tokens). Nunca lanza ni la registra. */
+export async function verifyAnthropicKey(apiKey: string, opts: { fetch?: typeof fetch } = {}): Promise<KeyCheck> {
+  const sdk = new Anthropic({ apiKey, timeout: 15_000, maxRetries: 1, ...(opts.fetch ? { fetch: opts.fetch } : {}) });
+  try {
+    await sdk.models.retrieve(AI_MODEL);
+    return 'ok';
+  } catch (err) {
+    if (err instanceof Anthropic.AuthenticationError) return 'invalida';
+    if (err instanceof Anthropic.PermissionDeniedError || err instanceof Anthropic.NotFoundError) return 'sin_modelo';
+    return 'error';
+  }
+}
+
 export function costUsd(u: ClaudeUsage): number {
   return (
     (u.inputTokens * PRICE.input +
@@ -102,11 +116,23 @@ export type AiContext = { connectionId: string; contactId: number | null };
  */
 export class ClaudeService {
   constructor(
-    private readonly opts: { db: DB; client: ClaudeClient; clock: Clock; log: Logger; model?: string },
+    private readonly opts: {
+      db: DB;
+      /** Un cliente para todos los números, o el de cada uno según la clave de su dueña (null: no tiene). */
+      client: ClaudeClient | ((connectionId: string) => ClaudeClient | null);
+      clock: Clock;
+      log: Logger;
+      model?: string;
+    },
   ) {}
 
   async run<T>(ctx: AiContext, req: ClaudeRequest<T>): Promise<T | null> {
-    const { db, client, clock, log } = this.opts;
+    const { db, clock, log } = this.opts;
+    const client = typeof this.opts.client === 'function' ? this.opts.client(ctx.connectionId) : this.opts.client;
+    if (!client) {
+      log.warn({ kind: req.kind, connectionId: ctx.connectionId }, 'la cuenta no tiene clave de Anthropic: sin IA');
+      return null;
+    }
     const base = { connectionId: ctx.connectionId, contactId: ctx.contactId, kind: req.kind };
     try {
       const res = await client.parse(req);

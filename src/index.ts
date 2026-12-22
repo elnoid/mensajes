@@ -6,7 +6,8 @@ import { WebPushSender } from './push/web-push-sender.js';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import qrcode from 'qrcode-terminal';
-import { AnthropicClaudeClient, ClaudeService } from './ai/claude.js';
+import { AnthropicClaudeClient, ClaudeService, verifyAnthropicKey } from './ai/claude.js';
+import { AiKeys, clientForNumber } from './ai/keys.js';
 import { ClaudeIntentClassifier, ClaudeWhenParser } from './ai/claude-intents.js';
 import { ClaudeReceiptReader } from './ai/claude-receipts.js';
 import { ClaudeReplyWriter } from './ai/claude-replies.js';
@@ -69,21 +70,22 @@ async function main(): Promise<void> {
   const simpleAi = defaultAi();
   simpleAi.receipts = new FixedReceiptReader(config.devReceipt === 'valido' ? 'valid' : 'doubtful');
 
-  // Con IA: Claude Haiku 5.5. La clave va en .env (ANTHROPIC_API_KEY), nunca en git. Dónde funciona
-  // la IA se decide en el panel (cuenta encendida, números marcados, momentos del flujo).
-  let claudeAi: AiServices | undefined;
-  if (config.anthropicApiKey) {
-    const service = new ClaudeService({ db, client: new AnthropicClaudeClient(), clock: systemClock, log });
-    claudeAi = {
-      intents: new ClaudeIntentClassifier(service),
-      when: new ClaudeWhenParser(service),
-      receipts: config.devReceipt === 'valido' ? simpleAi.receipts : new ClaudeReceiptReader(service),
-      replies: new ClaudeReplyWriter(service),
-    };
-    log.info('IA disponible (Claude Haiku 5.5)');
-  } else {
-    log.warn('falta ANTHROPIC_API_KEY en el archivo .env: la IA queda apagada en todos los números');
-  }
+  // Con IA: Claude Haiku 5.5, con la clave de la dueña de cada número (data/cuentas/<cuenta>/anthropic.json,
+  // se conecta en el panel). La del .env (ANTHROPIC_API_KEY) es solo de administradores y números sin dueña.
+  const aiKeys = new AiKeys({ db, dataDir: config.dataDir, serverKey: config.anthropicApiKey });
+  const service = new ClaudeService({
+    db,
+    client: clientForNumber(db, aiKeys, (apiKey) => new AnthropicClaudeClient(apiKey ? { apiKey } : {})),
+    clock: systemClock,
+    log,
+  });
+  const claudeAi: AiServices = {
+    intents: new ClaudeIntentClassifier(service),
+    when: new ClaudeWhenParser(service),
+    receipts: config.devReceipt === 'valido' ? simpleAi.receipts : new ClaudeReceiptReader(service),
+    replies: new ClaudeReplyWriter(service),
+  };
+  for (const id of ids) if (!aiKeys.readyFor(id)) log.warn({ connectionId: id }, 'sin clave de Anthropic para este número: la IA queda apagada');
 
   // Avisos del webhook de la API oficial (panel) → adaptador de cada número.
   const cloudHub = new CloudWebhookHub();
@@ -94,7 +96,8 @@ async function main(): Promise<void> {
   const manager = new ConnectionManager({
     db,
     log,
-    ...(claudeAi ? { ai: claudeAi } : {}),
+    ai: claudeAi,
+    aiReady: (id) => aiKeys.readyFor(id),
     basicAi: simpleAi,
     timeScale: config.devTimeScale,
     setup: setupFor,
@@ -130,8 +133,9 @@ async function main(): Promise<void> {
           live,
           ...(push ? { push } : {}),
           https: config.panel.https,
-          aiAvailable: Boolean(config.anthropicApiKey),
-          ...(claudeAi ? { aiTester: claudeAi } : {}),
+          aiKeys,
+          aiKeyVerifier: (key) => verifyAnthropicKey(key),
+          aiTester: claudeAi,
           dataDir: config.dataDir,
           metaAds: new GraphMetaAdsClient(),
           fx: new HttpFxSource(),

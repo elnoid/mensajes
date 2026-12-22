@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { FakeReceiptReader, FakeReplyWriter } from '../ai/fakes.js';
+import { AiKeys } from '../ai/keys.js';
 import { KeywordIntentClassifier, SimpleWhenParser } from '../ai/simple.js';
 import type { ReplyInput, ReplyResult, ReplyWriter } from '../ai/types.js';
 import type { Clock } from '../core/clock.js';
@@ -461,7 +462,9 @@ const app = await startPanel({
   },
   dataDir,
   push: new FakePushSender(),
-  aiAvailable: true,
+  aiKeys: new AiKeys({ db, dataDir, serverKey: true }),
+  // Clave simulada: acepta cualquiera que no termine en «mala».
+  aiKeyVerifier: async (key) => (key.endsWith('mala') ? 'invalida' : 'ok'),
   metaAds,
   fx,
   metaLogin,

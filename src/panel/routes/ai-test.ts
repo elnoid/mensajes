@@ -26,6 +26,7 @@ import { type Html, html, whatsappText } from '../html.js';
 import { icon } from '../icons.js';
 import { RUN_STATUS } from '../labels.js';
 import { csrfField } from '../layout.js';
+import { missingKeyText } from './ai-key.js';
 import { requireConnection } from './connections.js';
 
 /** Tope de llamadas a la IA desde «Probar la IA» por número cada 24 h (para que una prueba no se dispare). */
@@ -65,11 +66,11 @@ export function aiTestRoutes(app: FastifyInstance, ctx: PanelContext): void {
     ).n;
 
   /** Por qué no se puede probar (sin clave, sin permiso o tope del día), o null. */
-  const blocked = (conn: string, owner: FlowOwner): string | null => {
-    if (!ctx.opts.aiTester || ctx.opts.aiAvailable === false) {
-      return 'Falta la clave de la IA en el servidor (ANTHROPIC_API_KEY en .env): no se puede probar.';
-    }
+  const blocked = (conn: string, owner: FlowOwner, viewer: number): Html | string | null => {
+    if (!ctx.opts.aiTester) return 'Este panel no puede usar la IA.';
     if (owner !== null && getPanelUser(db, owner)?.ai_allowed !== 1) return 'El administrador no le dio permiso a esta cuenta para usar la IA.';
+    const noKey = missingKeyText(ctx, viewer, owner);
+    if (noKey) return noKey;
     if (testCallsToday(conn) >= MAX_TEST_CALLS_PER_DAY) {
       return `Llegaste a ${MAX_TEST_CALLS_PER_DAY} usos de la IA en pruebas en las últimas 24 horas en este número. Vuelve a probar mañana.`;
     }
@@ -100,7 +101,7 @@ export function aiTestRoutes(app: FastifyInstance, ctx: PanelContext): void {
     const situation = testSituation(state, def, startDefs, (d, k) => render(d.texts[k] ?? '', {}, d.name));
     const context = effectiveAiContext(db, owner, state.flow);
     const stageOn = aiStageOn(db, owner, state.flow, state.stage);
-    const stop = blocked(conn, owner);
+    const stop = blocked(conn, owner, req.user!.id);
     const stageName = state.stage === 'sin_flujo' ? 'Sin flujo' : (RUN_STATUS[state.stage] ?? state.stage);
 
     const notes: Html[] = [];
@@ -221,7 +222,7 @@ export function aiTestRoutes(app: FastifyInstance, ctx: PanelContext): void {
     };
     const text = field(body, 'mensaje').replace(/\r\n?/g, '\n').trim().slice(0, MAX_TEST_TEXT);
     if (!text) return page(req, reply.code(422), conn, state, { where, error: 'Escribe el mensaje de la clienta.' });
-    const stop = blocked(conn, owner);
+    const stop = blocked(conn, owner, req.user!.id);
     if (stop) return page(req, reply.code(403), conn, state, { where, message: text });
 
     const render = renderer(conn);

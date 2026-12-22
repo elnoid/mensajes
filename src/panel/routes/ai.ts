@@ -23,6 +23,7 @@ import { icon } from '../icons.js';
 import { RUN_STATUS } from '../labels.js';
 import { csrfField } from '../layout.js';
 import { errorPage } from '../server.js';
+import { AI_KEY_PATH, missingKeyText } from './ai-key.js';
 import { requireConnection } from './connections.js';
 
 const CONTEXT_EXAMPLE = `# Quiénes somos
@@ -156,10 +157,8 @@ export function aiRoutes(app: FastifyInstance, ctx: PanelContext): void {
     const total = costs.reduce((a, x) => ({ calls: a.calls + x.s.calls, usd: a.usd + x.s.costUsd }), { calls: 0, usd: 0 });
 
     const warnings: Html[] = [];
-    if (ctx.opts.aiAvailable === false) {
-      warnings.push(html`Falta la clave de la IA en el servidor (<code>ANTHROPIC_API_KEY</code> en <code>.env</code>): por ahora
-        la IA no responde.`);
-    }
+    const noKey = missingKeyText(ctx, req.user!.id, owner);
+    if (noKey) warnings.push(noKey);
     if (!allowed(owner)) warnings.push(html`El administrador no le dio permiso a esta cuenta para usar la IA.`);
     if (!own) warnings.push(html`Este flujo todavía no tiene prompt: la IA no responde preguntas en él hasta que lo guardes.`);
 
@@ -226,6 +225,7 @@ export function aiRoutes(app: FastifyInstance, ctx: PanelContext): void {
                 <dt><strong>Total</strong></dt><dd><strong>${fmtUsd(total.usd, 2)}</strong> · ${total.calls} ${total.calls === 1 ? 'uso' : 'usos'}</dd>
               </dl>
               <p class="ayuda">De todos tus flujos: respuestas, intenciones, fechas y comprobantes.</p>
+              ${owner === req.user!.id && ctx.opts.aiKeys ? html`<p><a href="${AI_KEY_PATH}">Clave de la IA</a></p>` : ''}
             </section>
           </aside>
         </div>`,

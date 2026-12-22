@@ -30,9 +30,11 @@ export type ManagerOptions = {
   setup?: (connectionId: string) => ConnectionSetup;
   /**
    * Servicios con IA (Claude; falsos en tests). Se usan en los números donde la IA está encendida
-   * (ver aiStatusFor). Sin esto (no hay clave de la API) la IA queda apagada en todos.
+   * (ver aiStatusFor) y hay clave (`aiReady`). Sin esto la IA queda apagada en todos.
    */
   ai?: AiServices;
+  /** ¿Tiene clave de la API la dueña de este número? Se consulta en cada mensaje. Sin esto, siempre sí. */
+  aiReady?: (connectionId: string) => boolean;
   /** Servicios sin IA (por defecto, defaultAi()). */
   basicAi?: AiServices;
   clock?: Clock;
@@ -119,6 +121,7 @@ export class ConnectionManager {
       rt,
       setup,
       ai: this.opts.ai ?? null,
+      ...(this.opts.aiReady ? { aiReady: () => this.opts.aiReady!(connectionId) } : {}),
       basicAi: this.basicAi,
       timeScale,
       ...(this.opts.random ? { random: this.opts.random } : {}),

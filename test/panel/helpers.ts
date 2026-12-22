@@ -12,6 +12,7 @@ import { liveFromManager } from '../../src/panel/start.js';
 import { flowOwnerOf } from '../../src/db/repos/flows.js';
 import { loadConnectionSetup } from '../../src/flows/loader.js';
 import { FLOWS_DIR } from '../fixtures.js';
+import { AiKeys, type KeyCheck } from '../../src/ai/keys.js';
 import { FakeIntentClassifier, FakeReplyWriter, FakeWhenParser } from '../../src/ai/fakes.js';
 import { setup as setupBot, silentLog } from '../helpers.js';
 import { makeDataDir } from '../fixtures.js';
@@ -137,7 +138,8 @@ export async function panelWithBot(
   ids: string[] = ['ventas', 'otra'],
   opts: {
     demo?: boolean;
-    aiAvailable?: boolean;
+    /** ¿Hay clave de la IA en el servidor? (por defecto, sí) */
+    serverKey?: boolean;
     cloudVerifier?: PanelOptions['cloudVerifier'];
     cloudSubscriber?: PanelOptions['cloudSubscriber'];
   } = {},
@@ -163,6 +165,10 @@ export async function panelWithBot(
   };
   // IA de «Probar la IA» (simulada, aparte de la del bot para programarla en cada test).
   const tester = { intents: new FakeIntentClassifier(), when: new FakeWhenParser(), replies: new FakeReplyWriter() };
+  const aiKeys = new AiKeys({ db: bot.db, dataDir, serverKey: opts.serverKey ?? true });
+  /** Respuestas de Anthropic al revisar una clave, en orden (por defecto, 'ok'), y claves aceptadas. */
+  const keyCheck: { next: KeyCheck[] } = { next: [] };
+  const checkedKeys: string[] = [];
   const metaAds = new FakeMetaAdsClient();
   const metaLogin = new FakeMetaLogin(metaAds.validToken);
   const fx = new FakeFxSource();
@@ -179,7 +185,8 @@ export async function panelWithBot(
     metaAds,
     fx,
     metaLogin,
-    ...(opts.aiAvailable !== undefined ? { aiAvailable: opts.aiAvailable } : {}),
+    aiKeys,
+    aiKeyVerifier: async (key) => keyCheck.next.shift() ?? (checkedKeys.push(key), 'ok'),
     ...(opts.cloudVerifier ? { cloudVerifier: opts.cloudVerifier } : {}),
     ...(opts.cloudSubscriber ? { cloudSubscriber: opts.cloudSubscriber } : {}),
   });
@@ -189,6 +196,9 @@ export async function panelWithBot(
     live,
     dataDir,
     tester,
+    aiKeys,
+    keyCheck,
+    checkedKeys,
     metaAds,
     fx,
     metaLogin,

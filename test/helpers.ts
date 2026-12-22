@@ -34,6 +34,8 @@ export type SetupOptions = {
   random?: () => number;
   /** Usa los servicios de Claude reales (intención, fecha, comprobante, respuestas) sobre este cliente simulado. */
   claude?: FakeClaudeClient;
+  /** ¿Tiene clave la dueña del número? (por defecto, sí) */
+  aiReady?: (connectionId: string) => boolean;
 };
 
 /**
@@ -74,6 +76,7 @@ export function setup(opts: SetupOptions = {}) {
     log: silentLog,
     clock,
     ai: services ?? ai,
+    ...(opts.aiReady ? { aiReady: opts.aiReady } : {}),
     random: opts.random ?? (() => 0.5), // 0,5 = pausas exactamente en su valor base
     schedulerIntervalMs: 0,
     ...(opts.timeScale ? { timeScale: opts.timeScale } : {}),

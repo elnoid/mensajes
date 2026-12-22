@@ -417,3 +417,23 @@ describe('con el cliente de Claude simulado', () => {
     expect(listAiCalls(t.db, 'ventas').map((c) => [c.kind, c.outcome])).toEqual([['reply', 'error'], ['intent', 'error']]);
   });
 });
+
+describe('clave de la API de la dueña', () => {
+  it('sin clave no se llama a la IA y el flujo sigue; al conectarla responde sin reiniciar', async () => {
+    let conClave = false;
+    const claude = new FakeClaudeClient();
+    claude.handlers.intent = () => ({ intent: 'otro' });
+    claude.handlers.reply = () => RESPUESTA;
+    const s = await iniciar({ claude, aiReady: () => conClave });
+    await s.clienta('quiero coser');
+    await s.advance(2 * MIN);
+    await s.clienta('¿hacen envíos?');
+    await s.advance(5 * MIN);
+    expect(s.aClienta().length).toBeGreaterThan(0);
+    expect(claude.requests).toHaveLength(0);
+    conClave = true;
+    await s.clienta('¿es impreso?');
+    await s.advance(5 * MIN);
+    expect(claude.requests.length).toBeGreaterThan(0);
+  });
+});

@@ -17,6 +17,7 @@ import { metaAppRoutes } from './routes/meta-app.js';
 import { connectionRoutes } from './routes/connections.js';
 import { metaAdsRoutes } from './routes/meta-ads.js';
 import { aiRoutes } from './routes/ai.js';
+import { aiKeyRoutes } from './routes/ai-key.js';
 import { aiTestRoutes } from './routes/ai-test.js';
 import { flowRoutes } from './routes/flows.js';
 import { funnelRoutes } from './routes/funnel.js';
@@ -219,6 +220,7 @@ export async function buildPanel(opts: PanelOptions): Promise<FastifyInstance> {
   flowRoutes(app, ctx);
   aiRoutes(app, ctx);
   aiTestRoutes(app, ctx);
+  aiKeyRoutes(app, ctx);
   if (opts.metaWebhook) await metaWebhookRoutes(app, opts.log, opts.metaWebhook);
 
   app.setNotFoundHandler((req, reply) => errorPage(ctx, req, reply, 404, 'Esta página no existe o no tienes acceso.'));

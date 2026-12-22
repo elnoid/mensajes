@@ -1,3 +1,4 @@
+import type { AiKeys, AiKeyVerifier } from '../ai/keys.js';
 import type { FxSource } from '../ads/fx.js';
 import type { MetaAdsClient, MetaLogin } from '../ads/types.js';
 import type { PairingCode } from '../connections/manager.js';
@@ -63,9 +64,11 @@ export type PanelOptions = {
   https?: boolean;
   /** Carpeta de datos (para mostrar rutas de config.json y variables en los avisos del editor). */
   dataDir?: string;
-  /** Hay clave de la API de la IA (false: la página «IA» avisa que no responde en ningún número). */
-  aiAvailable?: boolean;
-  /** IA para «Probar la IA» (en el bot, Claude; sin clave, no se puede probar). */
+  /** Claves de Anthropic: la de cada cuenta y si hay una del servidor. */
+  aiKeys?: AiKeys;
+  /** Revisa una clave con Anthropic antes de guardarla; sin esto no se ofrece «Clave de la IA». */
+  aiKeyVerifier?: AiKeyVerifier;
+  /** IA para «Probar la IA» (en el bot, Claude con la clave de la cuenta). */
   aiTester?: AiTester;
   /** Meta Ads (gasto en anuncios para el Resumen). Sin cliente, el panel no ofrece conectarlo. */
   metaAds?: MetaAdsClient;

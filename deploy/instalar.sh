@@ -117,7 +117,7 @@ chmod -R go-rwx "$DIR/data"
 
 if [ ! -f "$DIR/.env" ]; then
   echo
-  read -r -s -p "Pega tu clave de Anthropic (no se verá al pegarla) y presiona Enter. Vacía = sin IA: " CLAVE
+  read -r -s -p "Pega tu clave de Anthropic, solo para administradores (no se verá al pegarla) y presiona Enter. Vacía = sin IA: " CLAVE
   echo
   (
     umask 077

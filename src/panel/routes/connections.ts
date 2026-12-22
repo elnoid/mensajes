@@ -14,6 +14,9 @@ import { logPanelAction } from '../../db/repos/panel-auth.js';
 import { countOwnedConnections, isAdmin, listPanelUsers, userConnectionIds } from '../../db/repos/panel-users.js';
 import { GOAL_KINDS, type GoalKind, getSalesGoal, isGoalKind, parseGoalValue, type SalesGoal, setSalesGoal } from '../../db/repos/sales-goals.js';
 import { salesAlerts } from '../alerts.js';
+import { getActiveAiContext } from '../../db/repos/ai-contexts.js';
+import { listFlowNames } from '../../db/repos/flows.js';
+import { AI_KEY_PATH, missingKeyText } from './ai-key.js';
 import { accountDir } from '../../flows/loader.js';
 import { avatar } from '../cards.js';
 import { columnChart } from '../charts.js';
@@ -251,13 +254,20 @@ export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void 
             <small>Te quedan ${user.max_connections - owned} de ${user.max_connections}</small></a>`
         : html`<div class="tarjeta agregar-tarjeta agregar-lleno"><strong>Llegaste a tu tope</strong>
             <small>${usageText(owned, user.max_connections)}. Elimina uno o pide que suban tu tope.</small></div>`;
+    const keyButton = ctx.opts.aiKeys ? html`<a class="boton" href="${AI_KEY_PATH}">${icon('ia')} Clave de la IA</a>` : '';
+    // Solo si la cuenta ya escribió prompts: sin clave, la IA dejó de responderles a sus clientas.
+    const noKey =
+      user.ai_allowed === 1 && listFlowNames(db, user.id).some((n) => getActiveAiContext(db, user.id, n)) ? missingKeyText(ctx, user.id, user.id) : null;
+    const keyAlert = noKey ? html`<p class="aviso aviso-error" role="alert">${noKey}</p>` : '';
     const grid = (list: ConnectionRow[], add = false) => html`<div class="grilla">${list.map(card)}${add ? addCard : ''}</div>`;
 
     if (!admin) {
       return ctx.render(req, reply, {
         title: 'Mis números',
         body: html`<div class="encabezado"><h1>Mis números</h1>
-            <span class="sutil">${usageText(ids.length, user.max_connections)}</span></div>
+            <span class="sutil">${usageText(ids.length, user.max_connections)}</span>
+            <div class="acciones">${keyButton}</div></div>
+          ${keyAlert}
           ${ids.length === 0
             ? html`<section class="tarjeta vacio-grande">
                 <h2>Todavía no tienes números</h2>
@@ -280,7 +290,8 @@ export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void 
       title: 'Números',
       body: html`<div class="encabezado"><h1>Números</h1>
           <span class="sutil">${ids.length} ${ids.length === 1 ? 'número' : 'números'} en el panel</span>
-          <div class="acciones"><a class="boton" href="/cuentas">${icon('cuentas')} Administrar cuentas</a></div></div>
+          <div class="acciones"><a class="boton" href="/cuentas">${icon('cuentas')} Administrar cuentas</a>${keyButton}</div></div>
+        ${keyAlert}
         ${groups.map(
           (g) => html`<section class="grupo-numeros" aria-labelledby="grupo-${g.u.id}">
             <h2 id="grupo-${g.u.id}" class="grupo-titulo">${avatar(g.u.name, `u${g.u.id}`)}
