@@ -83,7 +83,7 @@ export function page(o: PageOptions): string {
             </details>
             <nav class="secciones" aria-label="Secciones">
               ${SECTIONS.map(
-                (s) => html`<a href="/c/${current.id}${s.path}${o.allNumbers && SCOPED.has(s.id) ? '?numeros=todos' : ''}" class="${s.id === o.current!.section ? 'activa' : ''}"
+                (s) => html`<a href="/c/${current.id}${s.path}${o.allNumbers && SCOPED.has(s.id) ? '?numeros=todos' : ''}" class="seccion-${s.id}${s.id === o.current!.section ? ' activa' : ''}"
                   ${s.id === o.current!.section ? html`aria-current="page"` : ''}>${icon(s.icon)}<span>${s.label}</span></a>`,
               )}
             </nav>`

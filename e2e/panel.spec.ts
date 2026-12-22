@@ -501,6 +501,24 @@ test('flujos: agregar y borrar bloques no recarga ni cierra la ventana', async (
   await mismaPagina();
 });
 
+test('en el celular, «Resumen» va al medio, más grande y sin texto', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(page);
+  await page.goto('/c/costura/chats');
+  const secciones = page.getByRole('navigation', { name: 'Secciones' });
+  const caja = async (name: string) => (await secciones.getByRole('link', { name }).locator('.icono').boundingBox())!;
+  const orden = ['Embudo', 'Flujos', 'Resumen', 'Chats', 'Número'];
+  const cajas = [];
+  for (const n of orden) cajas.push(await caja(n));
+  const centros = cajas.map((c) => c.x + c.width / 2);
+  expect(centros).toEqual([...centros].sort((a, b) => a - b));
+  expect(Math.abs(centros[2]! - 195)).toBeLessThan(1);
+  expect(cajas[2]!.width).toBeGreaterThan(cajas[0]!.width * 1.5);
+  expect((await secciones.getByText('Resumen').boundingBox())!.width).toBeLessThanOrEqual(1);
+  await secciones.getByRole('link', { name: 'Resumen' }).click();
+  await expect(page).toHaveURL(/\/c\/costura$/);
+});
+
 test('cambiar de sección no recarga la página', async ({ page }) => {
   await login(page);
   await page.goto('/c/costura');

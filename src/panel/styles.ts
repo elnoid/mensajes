@@ -120,6 +120,16 @@ small { display: block; font-size: .82rem; }
   .secciones a.activa { background: none; }
   .secciones a .icono { width: 1.4rem; height: 1.4rem; }
   .secciones a.activa .icono { background: var(--acento-suave); border-radius: 999px; padding: .1rem .9rem; width: 3.2rem; }
+  /* Al medio y más grande, «Resumen» como botón principal: Embudo y Flujos a su izquierda, Chats y Número a su derecha. */
+  .secciones .seccion-embudo { order: 1; }
+  .secciones .seccion-flujos { order: 2; }
+  .secciones .seccion-resumen { order: 3; justify-content: center; padding: 0; }
+  .secciones .seccion-chats { order: 4; }
+  .secciones .seccion-numero { order: 5; }
+  .secciones .seccion-resumen span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .secciones .seccion-resumen .icono, .secciones .seccion-resumen.activa .icono { box-sizing: border-box; width: 3.4rem; height: 3.4rem; padding: .85rem;
+    margin-top: -1.1rem; border-radius: 50%; background: var(--acento); color: var(--acento-texto); box-shadow: 0 0 0 4px var(--tarjeta); }
+  .secciones .seccion-resumen.activa .icono { box-shadow: 0 0 0 3px var(--tarjeta), 0 0 0 5px var(--acento); }
 }
 
 /* ── Piezas comunes ── */
