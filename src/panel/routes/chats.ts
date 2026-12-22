@@ -44,7 +44,7 @@ const MAX_NOTE = 2000;
 /** Meta no acepta imágenes de más de 5 MB. */
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 /** Envíos que se pueden cancelar sueltos (cortar un paso o una espera dejaría el flujo a medias: para eso está la pausa). */
-const CANCELABLE = new Set(['followup', 'reminder']);
+const CANCELABLE = new Set(['followup']);
 
 /** De dónde se leen la vista y los filtros: la dirección o, en un formulario, su campo oculto `lista`. */
 type Source = (name: string) => string;

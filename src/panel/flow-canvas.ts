@@ -261,7 +261,7 @@ export function canvasForm(p: CanvasParts): Html {
       outs.push(port('Comprobante dudoso', 'lz-dudoso', { c: 'alerta' }));
     }
     outs.push(port(main.followups.length ? 'No responde' : 'No responde (sin seguimiento)', `lz-seguimiento-${start}`, { c: 'rosa' }));
-    if (p.intentTexts.length) outs.push(port('Dice que pagó / pagará / no le interesa', 'lz-respuestas'));
+    if (p.intentTexts.length) outs.push(port('Dice que pagó / no le interesa', 'lz-respuestas'));
     const bankLine = p.flowBank || p.generalBank;
     mainItems.push(
       node({
@@ -340,7 +340,7 @@ export function canvasForm(p: CanvasParts): Html {
         'cajon-respuestas',
         'chats',
         'Respuestas automáticas',
-        html`<p class="sutil">Lo que contesta el bot si la clienta dice que ya pagó, que pagará después o que no le interesa.</p>
+        html`<p class="sutil">Lo que contesta el bot si la clienta dice que ya pagó o que no le interesa.</p>
           ${p.intentTexts.map((t) => html`<label class="respuesta-auto">${t.label} ${t.field}</label>`)}`,
       );
     }

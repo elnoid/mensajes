@@ -2,14 +2,13 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { AnthropicClaudeClient, ClaudeService } from '../ai/claude.js';
-import { ClaudeIntentClassifier, ClaudeWhenParser } from '../ai/claude-intents.js';
+import { ClaudeIntentClassifier } from '../ai/claude-intents.js';
 import { ClaudeReceiptReader } from '../ai/claude-receipts.js';
 import { ClaudeReplyWriter } from '../ai/claude-replies.js';
 import type { ChatLine, Intent } from '../ai/types.js';
 import { ConnectionIdSchema, loadConfig } from '../core/config.js';
 import { systemClock } from '../core/clock.js';
 import { createLogger } from '../core/logger.js';
-import { localParts } from '../core/time.js';
 import { openDatabase } from '../db/database.js';
 import { aiCostSince } from '../db/repos/ai-calls.js';
 import { createConnection } from '../db/repos/connections.js';
@@ -21,7 +20,7 @@ import { renderText } from '../flows/schema.js';
 /**
  * Evalúa la IA contra la API real (gasta unos centavos de dólar):
  *   npm run ai:eval                         → todo
- *   npm run ai:eval -- --solo intenciones   → intenciones | fechas | respuestas | comprobantes
+ *   npm run ai:eval -- --solo intenciones   → intenciones | respuestas | comprobantes
  *   npm run ai:eval -- --connection prueba  → banco.txt de esa conexión (para prompt y comprobantes)
  * Comprobantes: data/eval/comprobantes/<esperado>-<nombre>.(jpg|png|webp|pdf), con esperado
  * valido | dudoso | no. Si existe data/eval/comprobantes/banco.txt, se usa esa cuenta.
@@ -29,7 +28,6 @@ import { renderText } from '../flows/schema.js';
 type Casos = {
   ahora: string;
   intenciones: { texto: string; esperado: Intent }[];
-  fechas: { texto: string; fecha: string; hora?: string; explicita: boolean }[];
   respuestas: {
     nombre: string;
     situacion: string;
@@ -92,21 +90,6 @@ if (want('intenciones')) {
   await seccion('Intenciones', casos.intenciones, async (c) => {
     const got = await intents.classify({ ...ctx, text: c.texto });
     return [got === c.esperado, `"${c.texto}" → ${got}${got === c.esperado ? '' : ` (esperado ${c.esperado})`}`];
-  });
-}
-
-if (want('fechas')) {
-  const when = new ClaudeWhenParser(service);
-  await seccion('Fechas (hoy: martes 01-12-2026 12:00)', casos.fechas, async (c) => {
-    const got = await when.parse({ ...ctx, text: c.texto, now, timeZone: tz });
-    if (!got) return [false, `"${c.texto}" → no entendido`];
-    const p = localParts(got.at, tz);
-    const two = (n: number) => String(n).padStart(2, '0');
-    const fecha = `${p.year}-${two(p.month)}-${two(p.day)}`;
-    const hora = `${two(p.hour)}:${two(p.minute)}`;
-    const pass = fecha === c.fecha && (!c.hora || hora === c.hora) && got.explicitTime === c.explicita;
-    const esperado = `${c.fecha}${c.hora ? ` ${c.hora}` : ''} ${c.explicita ? 'exacta' : 'aprox.'}`;
-    return [pass, `"${c.texto}" → ${fecha} ${hora} ${got.explicitTime ? 'exacta' : 'aprox.'}${pass ? '' : ` (esperado ${esperado})`}`];
   });
 }
 

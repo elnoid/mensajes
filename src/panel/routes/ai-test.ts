@@ -51,8 +51,8 @@ export function aiTestRoutes(app: FastifyInstance, ctx: PanelContext): void {
   /** Variables de la cuenta; si falta alguna (el número no corre), un texto que lo dice en vez de fallar. */
   const renderer = (conn: string) => {
     const setup = ctx.opts.live.setup(conn);
-    return (text: string, extra: Record<string, string> = {}, flowName: string | null = null) => {
-      const all = { ...(setup ? flowVariables(setup.accountDir, setup.variables, flowName) : {}), ...extra };
+    return (text: string, flowName: string | null = null) => {
+      const all = setup ? flowVariables(setup.accountDir, setup.variables, flowName) : {};
       for (const v of contextVariables(text)) all[v] ??= `(dato «${v}» de tu cuenta)`;
       return renderText(text, all);
     };
@@ -98,7 +98,7 @@ export function aiTestRoutes(app: FastifyInstance, ctx: PanelContext): void {
     const def = state.flow ? (flows.find((f) => f.name === state.flow)?.def ?? null) : null;
     const startDefs = activeFlowsForConnection(db, conn).map((f) => JSON.parse(f.definition_json) as FlowDefinition);
     const render = renderer(conn);
-    const situation = testSituation(state, def, startDefs, (d, k) => render(d.texts[k] ?? '', {}, d.name));
+    const situation = testSituation(state, def, startDefs, (d, k) => render(d.texts[k] ?? '', d.name));
     const context = effectiveAiContext(db, owner, state.flow);
     const stageOn = aiStageOn(db, owner, state.flow, state.stage);
     const stop = blocked(conn, owner, req.user!.id);
@@ -199,7 +199,7 @@ export function aiTestRoutes(app: FastifyInstance, ctx: PanelContext): void {
     const owner = flowOwnerOf(db, conn);
     const render = renderer(conn);
     const where = parseWhere(query(req, 'donde'), flowsOf(owner));
-    const state = initialState(where?.flow ?? null, where?.stage ?? 'sin_flujo', (d, k, extra) => render(d.texts[k] ?? '', extra, d.name));
+    const state = initialState(where?.flow ?? null, where?.stage ?? 'sin_flujo', (d, k) => render(d.texts[k] ?? '', d.name));
     return page(req, reply, conn, state, { where: where ? `${where.flow.name}|${where.stage}` : '' });
   });
 
@@ -226,7 +226,7 @@ export function aiTestRoutes(app: FastifyInstance, ctx: PanelContext): void {
     if (stop) return page(req, reply.code(403), conn, state, { where, message: text });
 
     const render = renderer(conn);
-    const renderKey = (d: FlowDefinition, k: string, extra?: Record<string, string>) => render(d.texts[k] ?? '', extra, d.name);
+    const renderKey = (d: FlowDefinition, k: string) => render(d.texts[k] ?? '', d.name);
     const now = ctx.now();
     const timeZone = getConnection(db, conn)?.timezone ?? 'America/Santiago';
     const tester = ctx.opts.aiTester!;
@@ -259,7 +259,7 @@ export function aiTestRoutes(app: FastifyInstance, ctx: PanelContext): void {
         const result = await tester.replies.write({
           connectionId: conn,
           contactId: null,
-          prompt: render(context.row.text, {}, state.flow),
+          prompt: render(context.row.text, state.flow),
           contactName: 'Clienta de prueba',
           situation: testSituation(state, def, startFlows.map((f) => f.def), (d, k) => renderKey(d, k)),
           history: testHistory(state, now),

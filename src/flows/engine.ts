@@ -1,6 +1,5 @@
 import path from 'node:path';
 import type { AiServices, ChatLine, Intent } from '../ai/types.js';
-import { localDayAt } from '../core/time.js';
 import { SHORT_PAUSE_MS, scaleDelay } from '../core/time-scale.js';
 import { clearPause, getChatState, isPaused, markChatHandled } from '../db/repos/chat-state.js';
 import { getConnection, setConnectionAiPrompt, setQuietHours } from '../db/repos/connections.js';
@@ -71,8 +70,7 @@ import { Scheduler } from '../scheduler/scheduler.js';
 import type { ChatPresence, IncomingMessage, OutgoingMedia } from '../whatsapp/adapter.js';
 import { chatJidFor, selfChatJid } from '../whatsapp/jid.js';
 import { type ConnectionSetup, flowVariables, parseFlowDefinition } from './loader.js';
-import { asksForReminder, isClearNo, isExitWord, matchesTrigger, mightBeNo } from './normalize.js';
-import { describeWhen } from './when-text.js';
+import { isClearNo, isExitWord, matchesTrigger, mightBeNo } from './normalize.js';
 import { type FlowDefinition, type IntentActionDef, isWaitStep, renderText, type SendStepDef } from './schema.js';
 
 export type EngineOptions = {
@@ -107,7 +105,6 @@ export type MessageOutcome =
   | 'exit'
   | 'deferred'
   | `intent:${Exclude<Intent, 'otro'>}`
-  | 'when_scheduled'
   | 'receipt_valid'
   | 'receipt_doubtful'
   | 'receipt_not_receipt';
@@ -263,8 +260,7 @@ export class FlowEngine {
     switch (run.status) {
       case 'waiting_reply':
         return this.continueAfterReply(run, def, contact, msg);
-      case 'waiting_payment':
-      case 'asking_when': {
+      case 'waiting_payment': {
         if (isReceiptCandidate(msg)) return this.handleReceipt(run, def, contact, msg);
         if (!msg.text) return 'stored';
         const intent = await this.services().intents.classify({
@@ -273,10 +269,8 @@ export class FlowEngine {
           text: msg.text,
           recent: this.history(contact, 8, msg.id),
         });
-        const decisive = intent === 'ya_pague' || intent === 'no_me_interesa';
-        if (run.status === 'asking_when' && !decisive) return this.handleWhen(run, def, contact, msg.text);
         const action = intent === 'otro' ? undefined : def.intents[intent];
-        if (intent === 'pago_mas_tarde' && action?.reminder && !asksForReminder(msg.text) && this.aiAnswers(def, 'waiting_payment')) {
+        if (intent === 'pago_mas_tarde' && action && !action.reply && !action.end && this.aiAnswers(def, 'waiting_payment')) {
           return this.leaveLaterToAi(run, contact, action);
         }
         if (intent !== 'otro' && action) return this.applyIntent(run, def, contact, intent, action);
@@ -389,8 +383,7 @@ export class FlowEngine {
   }
 
   /**
-   * Dijo que pagará más tarde sin pedir un recordatorio: no se le insiste con los seguimientos y contesta
-   * la IA con el prompt del flujo, en vez del texto fijo que pregunta cuándo recordárselo.
+   * Dijo que pagará más tarde: no se le insiste con los seguimientos y contesta la IA con el prompt del flujo.
    */
   private leaveLaterToAi(run: FlowRunRow, contact: ContactRow, action: IntentActionDef): MessageOutcome {
     const { db, connectionId } = this.rt;
@@ -415,13 +408,11 @@ export class FlowEngine {
     const applied = db.transaction((): boolean => {
       const current = getRun(db, connectionId, run.id);
       if (!current || !isActiveStatus(current.status)) return false;
-      if (action.cancel_followups) cancelRunJobs(db, connectionId, run.id, now, ['followup', 'reminder']);
+      if (action.cancel_followups) cancelRunJobs(db, connectionId, run.id, now, ['followup']);
       if (action.tag) addTag(db, connectionId, contact.id, action.tag, now);
       if (action.end) {
         cancelRunJobs(db, connectionId, run.id, now);
         endRun(db, connectionId, run.id, action.end, intent, now);
-      } else if (action.reminder) {
-        updateRun(db, connectionId, run.id, { status: 'asking_when' });
       }
       this.event(run, null, `intent:${intent}`);
       return true;
@@ -429,62 +420,6 @@ export class FlowEngine {
     if (!applied) return 'stored';
     if (action.reply) await this.reply(contact, def, action.reply);
     return `intent:${intent}`;
-  }
-
-  private async handleWhen(run: FlowRunRow, def: FlowDefinition, contact: ContactRow, text: string): Promise<MessageOutcome> {
-    const { db, connectionId } = this.rt;
-    const now = this.rt.now();
-    const quiet = this.quietHours();
-    const timeZone = quiet?.timeZone ?? this.timeZone();
-    const parsed = await this.services().when.parse({
-      connectionId,
-      contactId: contact.id,
-      text,
-      now,
-      timeZone,
-    });
-    const reminderText = def.intents.pago_mas_tarde?.reminder;
-    if (!reminderText) return 'stored';
-
-    // No dijo cuándo (p. ej. preguntó otra cosa): contesta la IA y se sigue esperando la fecha.
-    if (!parsed && this.aiAnswers(def, 'asking_when')) return 'stored';
-    // Sin IA y sin fecha entendible: se recuerda al día siguiente a las 10:00.
-    const when = parsed ?? { at: localDayAt(now, 1, 10, 0, timeZone), explicitTime: false };
-    const policy = when.explicitTime ? 'exact' : 'defer';
-    const asked = when.at.getTime() > now.getTime() ? when.at : new Date(now.getTime() + 60_000);
-    // La confirmación dice la hora real; el job usa la hora acelerada si DEV_ESCALA_TIEMPO está activo.
-    const intended = applyQuiet(asked, policy, quiet);
-    const at = applyQuiet(this.scaleAbsolute(now, asked), policy, quiet);
-
-    const ok = db.transaction((): boolean => {
-      const current = getRun(db, connectionId, run.id);
-      if (current?.status !== 'asking_when') return false;
-      cancelRunJobs(db, connectionId, run.id, now, ['reminder']);
-      insertJob(db, {
-        connectionId,
-        contactId: contact.id,
-        flowRunId: run.id,
-        kind: 'reminder',
-        stepId: 'recordatorio',
-        runAt: at,
-        quietPolicy: policy,
-        payload: { text: reminderText } satisfies TextPayload,
-        dedupeKey: `run:${run.id}:reminder:${now.getTime()}`,
-      });
-      updateRun(db, connectionId, run.id, { status: 'waiting_payment' });
-      this.event(run, 'recordatorio', parsed ? 'reminder_scheduled' : 'reminder_default', {
-        text,
-        at: at.toISOString(),
-        explicitTime: when.explicitTime,
-      });
-      return true;
-    })();
-    if (!ok) return 'stored';
-    const confirm = def.intents.pago_mas_tarde?.confirm;
-    if (confirm) {
-      await this.reply(contact, def, confirm, { cuando: describeWhen(intended, when.explicitTime, now, timeZone) });
-    }
-    return 'when_scheduled';
   }
 
   private async handleReceipt(
@@ -665,7 +600,6 @@ export class FlowEngine {
       case 'wait_timeout':
         return this.runWaitTimeout(job, run, def, contact);
       case 'followup':
-      case 'reminder':
         return this.runTextJob(job, run, def, contact);
     }
   }
@@ -731,7 +665,7 @@ export class FlowEngine {
     const { text, waitStep } = JSON.parse(job.payload_json) as TextPayload;
     const allowed = waitStep
       ? run.status === 'waiting_reply' && run.current_step === waitStep
-      : (job.kind === 'followup' ? ['waiting_payment'] : ['waiting_payment', 'asking_when']).includes(run.status);
+      : run.status === 'waiting_payment';
     if (!allowed) {
       finishJob(db, connectionId, job.id, 'cancelled', this.rt.now());
       return;
@@ -742,7 +676,6 @@ export class FlowEngine {
     const now = this.rt.now();
     db.transaction(() => {
       finishJob(db, connectionId, job.id, 'done', now);
-      if (job.kind === 'reminder') updateRun(db, connectionId, run.id, { status: 'waiting_payment' });
       if (sent) this.event(run, job.step_id, `${job.kind}_sent`);
     })();
   }
@@ -1060,13 +993,8 @@ export class FlowEngine {
   }
 
   /** Respuesta con "escribiendo…" y una pausa corta antes de enviar. */
-  private async reply(
-    contact: ContactRow,
-    def: FlowDefinition,
-    key: string,
-    extra: Record<string, string> = {},
-  ): Promise<void> {
-    const text = this.text(def, key, extra);
+  private async reply(contact: ContactRow, def: FlowDefinition, key: string): Promise<void> {
+    const text = this.text(def, key);
     await this.rt.adapter.sendPresence(chatJidFor(toRef(contact)), 'composing').catch(() => {});
     await this.rt.clock.sleep(this.humanize(TYPING_MS));
     await sendToContact(this.rt, contact, text, 'flow');
@@ -1142,10 +1070,10 @@ export class FlowEngine {
     }));
   }
 
-  private text(def: FlowDefinition, key: string, extra: Record<string, string> = {}): string {
+  private text(def: FlowDefinition, key: string): string {
     const raw = def.texts[key];
     if (raw === undefined) throw new Error(`El flujo ${def.name} no tiene el texto "${key}"`);
-    return renderText(raw, { ...this.flowVars(def.name), ...extra });
+    return renderText(raw, this.flowVars(def.name));
   }
 
   /** Variables de la cuenta, con los datos bancarios propios del flujo si los tiene (se leen al momento). */
@@ -1188,10 +1116,6 @@ export class FlowEngine {
   /** Modo acelerado (solo desarrollo): acorta esperas mayores de 60 s. */
   scale(ms: number): number {
     return scaleDelay(ms, this.timeScale);
-  }
-
-  private scaleAbsolute(now: Date, at: Date): Date {
-    return new Date(now.getTime() + this.scale(at.getTime() - now.getTime()));
   }
 
   private event(run: FlowRunRow, stepId: string | null, event: string, detail?: unknown): void {

@@ -8,7 +8,7 @@ import { parseArgs } from 'node:util';
 import qrcode from 'qrcode-terminal';
 import { AnthropicClaudeClient, ClaudeService, verifyAnthropicKey } from './ai/claude.js';
 import { AiKeys, clientForNumber } from './ai/keys.js';
-import { ClaudeIntentClassifier, ClaudeWhenParser } from './ai/claude-intents.js';
+import { ClaudeIntentClassifier } from './ai/claude-intents.js';
 import { ClaudeReceiptReader } from './ai/claude-receipts.js';
 import { ClaudeReplyWriter } from './ai/claude-replies.js';
 import { FixedReceiptReader } from './ai/simple.js';
@@ -81,7 +81,6 @@ async function main(): Promise<void> {
   });
   const claudeAi: AiServices = {
     intents: new ClaudeIntentClassifier(service),
-    when: new ClaudeWhenParser(service),
     receipts: config.devReceipt === 'valido' ? simpleAi.receipts : new ClaudeReceiptReader(service),
     replies: new ClaudeReplyWriter(service),
   };

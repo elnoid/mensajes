@@ -1,9 +1,8 @@
-import type { ChatLine, Intent, IntentClassifier, ReplyWriter, WhenParser } from '../ai/types.js';
+import type { ChatLine, Intent, IntentClassifier, ReplyWriter } from '../ai/types.js';
 import type { AiStage } from '../db/repos/ai-settings.js';
-import { asksForReminder, isClearNo, isExitWord, matchesTrigger, mightBeNo } from '../flows/normalize.js';
+import { isClearNo, isExitWord, matchesTrigger, mightBeNo } from '../flows/normalize.js';
 import { type FlowDefinition, isWaitStep } from '../flows/schema.js';
 import { describeSituation } from '../flows/situation.js';
-import { describeWhen } from '../flows/when-text.js';
 
 /**
  * «Probar la IA» del panel: una conversación de mentira con la clienta que imita lo que haría el bot
@@ -13,7 +12,7 @@ import { describeWhen } from '../flows/when-text.js';
  */
 
 /** Servicios de IA que usa la prueba (en el bot real, Claude; en la demo y los tests, simulados). */
-export type AiTester = { intents: IntentClassifier; when: WhenParser; replies: ReplyWriter };
+export type AiTester = { intents: IntentClassifier; replies: ReplyWriter };
 
 /**
  * Líneas de la conversación de prueba: `c` clienta, `a` mensaje automático del flujo, `n` respuesta de
@@ -30,7 +29,7 @@ export type TestState = {
 };
 
 /** Momentos desde los que se puede empezar una prueba dentro de un flujo. */
-export const TEST_STAGES = ['waiting_reply', 'waiting_payment', 'asking_when', 'paid', 'lost', 'completed'] as const;
+export const TEST_STAGES = ['waiting_reply', 'waiting_payment', 'paid', 'lost', 'completed'] as const;
 export const MAX_TEST_LINES = 60;
 export const MAX_TEST_TEXT = 2000;
 
@@ -40,7 +39,7 @@ const INTENT_TEXT: Record<Exclude<Intent, 'otro'>, string> = {
   no_me_interesa: 'no le interesa',
 };
 
-type Render = (def: FlowDefinition, key: string, extra?: Record<string, string>) => string;
+type Render = (def: FlowDefinition, key: string) => string;
 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -90,7 +89,6 @@ export function initialState(flow: { name: string; def: FlowDefinition } | null,
     const tag = def.intents[intent]?.tag;
     if (tag) tags.push(tag);
   };
-  if (stage === 'asking_when') intentReply('pago_mas_tarde', 'Ahora no puedo, ¿me lo recuerdas más adelante?');
   if (stage === 'lost') intentReply('no_me_interesa', 'No me interesa, gracias');
   if (stage === 'paid' && def.receipt) {
     lines.push({ kind: 'c', text: '[imagen]' });
@@ -119,14 +117,14 @@ export async function clientMessage(input: {
   render: Render;
   /** La IA respondería en ese momento del flujo (tiene prompt y el momento está marcado). */
   aiAnswers: (flow: string, stage: AiStage) => boolean;
-  ai: Pick<AiTester, 'intents' | 'when'>;
+  ai: Pick<AiTester, 'intents'>;
   ids: { connectionId: string; now: Date; timeZone: string };
 }): Promise<TestTurn> {
   const { text, def, render, ai, ids } = input;
   const state: TestState = { ...input.state, tags: [...input.state.tags], lines: [...input.state.lines, { kind: 'c', text }] };
   const note = (t: string) => state.lines.push({ kind: 's', text: t });
 
-  const active = state.stage === 'waiting_reply' || state.stage === 'waiting_payment' || state.stage === 'asking_when';
+  const active = state.stage === 'waiting_reply' || state.stage === 'waiting_payment';
   if (state.flow && def && active && isExitWord(text, def.exit_words ?? [])) {
     state.stage = 'completed';
     note('Escribió una palabra de salida: el flujo termina y no se le envía nada más.');
@@ -163,29 +161,15 @@ export async function clientMessage(input: {
     return { state, askAi: true };
   }
 
-  if (state.stage === 'waiting_payment' || state.stage === 'asking_when') {
+  if (state.stage === 'waiting_payment') {
     const recent: ChatLine[] = state.lines
       .slice(0, -1)
       .filter((l) => l.kind !== 's')
       .slice(-8)
       .map((l) => ({ from: l.kind === 'c' ? 'clienta' : 'negocio', text: l.text, at: ids.now, ...(l.kind === 'a' ? { auto: true } : {}) }));
     const intent = await ai.intents.classify({ connectionId: ids.connectionId, contactId: null, text, recent });
-    const decisive = intent === 'ya_pague' || intent === 'no_me_interesa';
-    if (state.stage === 'asking_when' && !decisive) {
-      const when = await ai.when.parse({ connectionId: ids.connectionId, contactId: null, text, now: ids.now, timeZone: ids.timeZone });
-      if (!when && input.aiAnswers(state.flow, 'asking_when')) {
-        note('No dijo una fecha: contesta la IA y el flujo sigue esperando cuándo recordárselo.');
-        return { state, askAi: true };
-      }
-      const confirm = def.intents.pago_mas_tarde?.confirm;
-      const cuando = when ? describeWhen(when.at, when.explicitTime, ids.now, ids.timeZone) : 'mañana';
-      if (confirm) state.lines.push({ kind: 'a', text: render(def, confirm, { cuando }) });
-      state.stage = 'waiting_payment';
-      note(when ? `El bot lo toma como la fecha del recordatorio: ${cuando}.` : 'El bot no entendió una fecha: se lo recordaría mañana.');
-      return { state, askAi: false };
-    }
     const action = intent === 'otro' ? undefined : def.intents[intent];
-    if (intent === 'pago_mas_tarde' && action?.reminder && !asksForReminder(text) && input.aiAnswers(state.flow, 'waiting_payment')) {
+    if (intent === 'pago_mas_tarde' && action && !action.reply && !action.end && input.aiAnswers(state.flow, 'waiting_payment')) {
       if (action.tag && !state.tags.includes(action.tag)) state.tags.push(action.tag);
       note('El bot entendió que pagará más adelante: ya no le envía los seguimientos y responde la IA con tu prompt.');
       return { state, askAi: true };
@@ -193,7 +177,6 @@ export async function clientMessage(input: {
     if (intent !== 'otro' && action) {
       if (action.tag && !state.tags.includes(action.tag)) state.tags.push(action.tag);
       if (action.end) state.stage = action.end;
-      else if (action.reminder) state.stage = 'asking_when';
       if (action.reply) state.lines.push({ kind: 'a', text: render(def, action.reply) });
       note(`El bot entendió que ${INTENT_TEXT[intent]} y siguió el flujo: la IA no responde este mensaje.`);
       return { state, askAi: false };

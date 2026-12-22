@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { AnthropicClaudeClient, ClaudeService } from '../ai/claude.js';
-import { ClaudeIntentClassifier, ClaudeWhenParser } from '../ai/claude-intents.js';
+import { ClaudeIntentClassifier } from '../ai/claude-intents.js';
 import { ClaudeReceiptReader } from '../ai/claude-receipts.js';
 import { ClaudeReplyWriter } from '../ai/claude-replies.js';
 import type { AiServices } from '../ai/types.js';
@@ -78,7 +78,6 @@ if (conIa) {
   const service = new ClaudeService({ db, client: new AnthropicClaudeClient(), clock, log });
   ai = {
     intents: new ClaudeIntentClassifier(service),
-    when: new ClaudeWhenParser(service),
     receipts: new ClaudeReceiptReader(service),
     replies: new ClaudeReplyWriter(service),
   };
@@ -101,7 +100,7 @@ const self = adapter.self()!;
 const flowTexts = new Map<string, string>();
 for (const f of setup.flows) {
   for (const [key, text] of Object.entries(f.definition.texts)) {
-    if (!text.includes('{{cuando}}')) flowTexts.set(renderText(text, setup.variables), key);
+    flowTexts.set(renderText(text, setup.variables), key);
   }
 }
 
@@ -278,13 +277,11 @@ await caso('d', 'pregunta antes de "¿Te lo mando?"', async (c) => {
   await advance(2 * MIN);
 });
 
-await caso('e', 'pago más tarde, después pide un recordatorio y dice la fecha', async (c) => {
+await caso('e', 'pago más tarde y pide que se lo recuerden: sin insistirle ni ofrecer recordarlo', async (c) => {
   await c.pideTodo();
   await c.dice('lo veo más tarde');
   await advance(30 * S);
   await c.dice('te transfiero después, ¿me lo recuerdas?');
-  await advance(20 * S);
-  await c.dice('el viernes en la tarde');
   await advance(20 * S);
 });
 

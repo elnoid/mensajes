@@ -77,10 +77,6 @@ const IntentAction = z.strictObject({
   tag: z.string().min(1).optional(),
   reply: TextKey.optional(),
   end: z.enum(['lost', 'completed']).optional(),
-  /** Pregunta cuándo y agenda un recordatorio con este texto a la hora que diga la clienta. */
-  reminder: TextKey.optional(),
-  /** Texto que confirma el recordatorio agendado; usa {{cuando}} ("el viernes 18 en la tarde"). */
-  confirm: TextKey.optional(),
 });
 
 /**
@@ -162,8 +158,6 @@ export const FlowSchema = z
     for (const [name, action] of Object.entries(flow.intents)) {
       if (!action) continue;
       hasText(action.reply, ['intents', name, 'reply']);
-      hasText(action.reminder, ['intents', name, 'reminder']);
-      hasText(action.confirm, ['intents', name, 'confirm']);
     }
     for (const key of Object.keys(flow.templates ?? {})) hasText(key, ['templates', key]);
     if (flow.receipt && !(flow.receipt.valid.sequence in flow.sequences)) {
@@ -191,18 +185,14 @@ export function mediaFiles(flow: FlowDefinition): string[] {
   return [...files];
 }
 
-/** Variables que pone el motor al enviar (no van en la configuración local). */
-export const RUNTIME_VARIABLES = ['cuando'] as const;
-export const RUNTIME_SAMPLE: Record<(typeof RUNTIME_VARIABLES)[number], string> = { cuando: 'mañana en la tarde' };
-
-/** Variables {{x}} de configuración usadas en los textos (sin las que pone el motor). */
+/** Variables {{x}} de configuración usadas en los textos. */
 export function textVariables(flow: FlowDefinition): string[] {
   const vars = new Set<string>();
   const all = [...Object.values(flow.texts), ...Object.values(flow.templates ?? {}).flatMap((t) => t.params)];
   for (const text of all) {
     for (const m of text.matchAll(/\{\{\s*([a-z0-9_]+)\s*\}\}/g)) vars.add(m[1]!);
   }
-  return [...vars].filter((v) => !(RUNTIME_VARIABLES as readonly string[]).includes(v));
+  return [...vars];
 }
 
 /** Reemplaza {{x}} por su valor. Lanza error si falta alguna variable. */

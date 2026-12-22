@@ -1,4 +1,4 @@
-import { FixedReceiptReader, KeywordIntentClassifier, NoReplyWriter, SimpleWhenParser } from '../ai/simple.js';
+import { FixedReceiptReader, KeywordIntentClassifier, NoReplyWriter } from '../ai/simple.js';
 import type { AiServices } from '../ai/types.js';
 import { type Clock, systemClock } from '../core/clock.js';
 import type { Logger } from '../core/logger.js';
@@ -66,7 +66,6 @@ export function defaultAi(): AiServices {
   return {
     intents: new KeywordIntentClassifier(),
     receipts: new FixedReceiptReader('doubtful'),
-    when: new SimpleWhenParser(),
     replies: new NoReplyWriter(),
   };
 }

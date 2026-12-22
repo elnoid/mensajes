@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { deflateRawSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { FakeIntentClassifier, FakeReplyWriter, FakeWhenParser } from '../../src/ai/fakes.js';
+import { FakeIntentClassifier, FakeReplyWriter } from '../../src/ai/fakes.js';
 import { businessSender, buildTurns, evaluateTurn, type CompareOptions, type FlowRef, flowMatchers } from '../../src/eval/compare.js';
 import { reportCsv, reportHtml, summarize } from '../../src/eval/report.js';
 import { describeExportText, parseWhatsAppExport, zipTextEntries } from '../../src/eval/whatsapp-export.js';
@@ -85,10 +85,10 @@ describe('comparación con el flujo', () => {
     const o: CompareOptions = {
       flows,
       startFlows: flows,
-      services: { intents: new FakeIntentClassifier({ 'ya pagué': 'ya_pague' }), when: new FakeWhenParser(), replies },
+      services: { intents: new FakeIntentClassifier({ 'ya pagué': 'ya_pague' }), replies },
       contextFor: () => ({ text: 'Contexto', label: 'general, versión 1' }),
       stageOn: () => true,
-      render: (d, k, extra) => renderText(d.texts[k]!, { banco: 'B', ...extra }),
+      render: (d, k) => renderText(d.texts[k]!, { banco: 'B' }),
       connectionId: 'eval',
       timeZone: 'America/Santiago',
     };

@@ -56,7 +56,7 @@ Coexistencia de la API oficial con la app del teléfono (requiere Tech Provider 
 | Intención | Acción |
 |---|---|
 | Ya pagué (sin imagen) | Detiene seguimientos, etiqueta "dice que pagó", pide el comprobante (texto configurable en el flujo) |
-| Pago más tarde | Detiene seguimientos y responde la IA con el prompt del flujo, sin preguntar cuándo ni ofrecer recordarlo (pedido del 2026-12-22). Solo si la clienta pide un recordatorio (`asksForReminder`), o sin IA en ese momento, el bot pregunta cuándo; la IA interpreta la respuesta ("mañana", "el viernes") y agenda un recordatorio a esa hora |
+| Pago más tarde | Detiene seguimientos y responde la IA con el prompt del flujo, sin preguntar cuándo ni ofrecer recordarlo. El recordatorio de pago («¿Cuándo te acomoda que te lo recuerde?») se quitó por completo el 2026-12-22 (migración 18): si lo pide, tampoco se agenda. Sin IA en ese momento, solo se detienen los seguimientos |
 | No me interesa | Detiene todo y etiqueta como perdida |
 
 ### Comprobantes
@@ -78,7 +78,7 @@ Coexistencia de la API oficial con la app del teléfono (requiere Tech Provider 
 - Flujo de costura rediseñado y aprobado (2026-12-01): ver `docs/flujo-costura.md` (textos exactos, pasos, archivos).
 - Decisiones del rediseño: espera de hasta 7 días tras "¿Te lo mando?" con un recordatorio a las 24 h y cierre silencioso (etiqueta `sin respuesta`) si no responde (cambio del 2026-12-02; antes 60 s; **reemplazado el 2026-12-16**: la espera dura 10 min y, sin respuesta, sigue igual con el material; si responde que no —«no», «no gracias», «ahora no»…, o la IA si empieza con «no» y no es claro— el flujo se corta (`on_no` de la espera, etiqueta `dijo que no`, estado perdida); un «no» escrito antes de la pregunta también corta); un solo seguimiento a los 30 min tras el mensaje de urgencia; libros de bonificación enviados con cualquier comprobante válido, sin límite de fecha; horario de silencio 22:00–09:00 para la conexión de costura.
 - Incluye: mensaje de agradecimiento tras pago, horario de silencio (por conexión), disparadores variables (normalizados: mayúsculas, tildes, texto extra; varios disparadores por flujo), pausas humanizadas ("escribiendo…" + retrasos aleatorios).
-- Horario de silencio: los envíos se corren al final del horario, salvo un recordatorio con hora pedida explícitamente por la clienta.
+- Horario de silencio: los envíos se corren al final del horario.
 - Si la clienta vuelve a escribir el disparador, el flujo se reinicia.
 - Jobs vencidos durante una caída: se ejecutan si el atraso es menor que `late_grace_min` (60 min por defecto); si no, se cancelan y se registran.
 
@@ -89,11 +89,10 @@ Coexistencia de la API oficial con la app del teléfono (requiere Tech Provider 
 - Cada paso, espera, seguimiento y recordatorio es un job en `scheduled_jobs` (no `setTimeout` encadenados). Al terminar un job, en la misma transacción se marca hecho y se agenda el siguiente. Se toman con `UPDATE` condicional (idempotente) y `dedupe_key` única.
 - Tras un reinicio del proceso, los jobs que quedaron `running` se reintentan (se prefiere un posible duplicado a perder un envío). Un envío que falla se reintenta 2 veces (15 s, 30 s); si sigue fallando, la ejecución se corta y se avisa al chat "Yo".
 - Pausas: las de hasta 60 s se humanizan ±30 % y muestran "escribiendo…" ("grabando audio…" antes de la nota de voz); las largas son exactas. Respuestas, seguimientos y recordatorios muestran "escribiendo…" ~2 s antes.
-- Intenciones y comprobantes se evalúan desde el paso 15 (`waiting_payment`) y mientras se pregunta cuándo (`asking_when`); antes, los mensajes solo se guardan (salvo la respuesta a "¿Te lo mando?").
+- Intenciones y comprobantes se evalúan desde el paso 15 (`waiting_payment`); antes, los mensajes solo se guardan (salvo la respuesta a "¿Te lo mando?").
 - Comprobante dudoso: además de etiquetar y avisar, cancela el seguimiento de 30 min (ya envió algo parecido a un comprobante).
-- Pago más tarde (con recordatorio): si no se entiende la fecha y la IA responde en ese momento, contesta ella y se sigue esperando la fecha; sin IA, el recordatorio queda para el día siguiente a las 10:00. Recordatorio con hora explícita → política `exact` (ignora el silencio); sin hora → `defer`.
 - Un job que vence durante una pausa se descarta; si era un paso de la secuencia, la ejecución termina con `end_reason = 'pausa'`. Si vence fuera de `late_grace_min`, se marca `expired` y la secuencia termina con `end_reason = 'atraso'`.
-- IA detrás de interfaces (`IntentClassifier`, `ReceiptReader`, `WhenParser`). Iteración 3: palabras clave, intérprete de fechas simple y lector que responde siempre "dudoso".
+- IA detrás de interfaces (`IntentClassifier`, `ReceiptReader`). Iteración 3: palabras clave y lector que responde siempre "dudoso".
 - Modo solo para desarrollo: `DEV_ESCALA_TIEMPO=60` divide por 60 las esperas mayores de 60 s (seguimiento, recordatorios, duración de la pausa); `DEV_COMPROBANTE=valido` acepta cualquier imagen como comprobante.
 
 ### IA (iteración 4)
@@ -160,7 +159,7 @@ Al chat "Yo" de cada conexión (comprobante por revisar, errores). Si la conexi�
   - **Conversación**: imágenes, audios, videos y PDF dentro del chat (`GET /c/:conn/chats/:contact/archivo/:id`: solo archivos de ese chat y dentro de las carpetas del número o de su cuenta; lo que no es imagen, audio o video se descarga). Todo archivo recibido se guarda en `data/media/<id>/recibidos/` (tope 25 MB; los anteriores al cambio que no eran comprobantes no están). Cuatro o más mensajes seguidos del flujo se muestran plegados. Estado de entrega de lo enviado (enviado, entregado, leído, no se entregó con su motivo).
   - **Responder**: texto, imagen (JPG o PNG; 5 MB por la API), PDF (16 MB) o nota de voz grabada en el navegador (se convierte a OGG Opus; pide HTTPS y permiso del micrófono); se guardan en `data/media/<id>/enviados/`. Al enviar, el bot se pausa en ese chat lo que dura la pausa del número, salvo que se desmarque; una pausa que ya había no cambia. Fuera de la ventana de 24 h, solo plantilla. Respuestas rápidas: «Pedir comprobante» (texto `ya_pague` del flujo), «Datos de transferencia» (`{{banco}}`), «Reenviar PDF» (los que ya recibió) y las propias de cada número (`quick_replies`).
   - **Aprobar un comprobante** (`FlowEngine.approveReceipt`): «Es válido» bajo la última imagen o PDF de la clienta deja el pago como válido (con el monto que se escriba; cuenta el día en que llegó), quita la etiqueta de dudoso, reactiva el bot en el chat y envía la secuencia de «pagó»; si ya la recibió o no iba en un flujo, solo queda registrado. Por la API con la ventana de 24 h cerrada no se aprueba (el bot no podría enviarle nada): pide escribirle con una plantilla primero.
-  - Además: nota privada, cancelar un seguimiento o recordatorio y refresco solo cada 15 s mientras la página está a la vista (`/static/bandeja.js`; no toca lo que se está escribiendo).
+  - Además: nota privada, cancelar un seguimiento y refresco solo cada 15 s mientras la página está a la vista (`/static/bandeja.js`; no toca lo que se está escribiendo).
 - Prueba sin WhatsApp: `npm run panel:demo` (bot real con WhatsApp simulado, clientas inventadas, base en memoria; `demo` = administrador dueño de Costura, con IA simulada (nunca llama a la API), prompt en el flujo de costura (versión 1 del archivo y 2 del panel); `vale` = cuenta normal dueña de Prueba, sin prompts; «Tienda» sin dueña; clave `demo-panel-2026`).
 
 ### Conexiones futuras

@@ -125,7 +125,7 @@ export function markAiConfigImported(db: DB, connectionId: string, at: Date): vo
  * no va en ningún flujo; el resto son los estados de su ejecución (la activa o, si terminó, la última).
  * Mientras se envía la secuencia la respuesta espera a que termine, así que no es un momento aparte.
  */
-export const AI_STAGES = ['sin_flujo', 'waiting_reply', 'waiting_payment', 'asking_when', 'paid', 'lost', 'completed', 'cancelled'] as const;
+export const AI_STAGES = ['sin_flujo', 'waiting_reply', 'waiting_payment', 'paid', 'lost', 'completed', 'cancelled'] as const;
 export type AiStage = (typeof AI_STAGES)[number];
 /** Momentos que se eligen en cada flujo (sin_flujo se elige en la configuración general). */
 export const AI_FLOW_STAGES = AI_STAGES.filter((s): s is Exclude<AiStage, 'sin_flujo'> => s !== 'sin_flujo');

@@ -1,7 +1,7 @@
 import { type DB, nowIso } from '../database.js';
 
-export type JobKind = 'step' | 'wait_timeout' | 'followup' | 'reminder' | 'ai_reply';
-export type QuietPolicy = 'always' | 'defer' | 'exact';
+export type JobKind = 'step' | 'wait_timeout' | 'followup' | 'ai_reply';
+export type QuietPolicy = 'always' | 'defer';
 export type JobStatus = 'pending' | 'running' | 'done' | 'cancelled' | 'discarded' | 'expired' | 'failed';
 
 export type JobRow = {

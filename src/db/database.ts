@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import Database from 'better-sqlite3';
+import { registerMigrationFunctions } from './functions.js';
 import { migrations } from './migrations.js';
 
 export type DB = Database.Database;
@@ -24,6 +25,7 @@ export function openDatabase(file: string): DB {
 export function migrate(db: DB): number {
   const current = db.pragma('user_version', { simple: true }) as number;
   if (current >= migrations.length) return migrations.length;
+  registerMigrationFunctions(db);
   const fk = db.pragma('foreign_keys', { simple: true }) as number;
   db.pragma('foreign_keys = OFF');
   try {

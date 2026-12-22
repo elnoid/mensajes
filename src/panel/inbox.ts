@@ -99,7 +99,6 @@ export function isWaiting(r: InboxRow, now: Date): boolean {
       return false; // sigue el flujo
     case null:
     case 'waiting_payment':
-    case 'asking_when':
       return true;
     default:
       // Terminado: solo si escribió después (el «no» que cerró el flujo no espera respuesta).

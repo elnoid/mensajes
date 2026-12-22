@@ -337,7 +337,7 @@ test('IA dentro de cada flujo: prompt, versiones, momentos y límite', async ({ 
   await page.getByRole('link', { name: 'IA del flujo' }).click();
   const card = page.locator('#ia');
   await expect(card).toContainText('Prompt guardado (versión 2).');
-  await expect(card).toContainText('Responde en 6 de 7 momentos.');
+  await expect(card).toContainText('Responde en 5 de 6 momentos.');
   await card.getByRole('link', { name: /Abrir la IA de este flujo/ }).click();
   await expect(page.getByRole('heading', { name: 'IA de este flujo' })).toBeVisible();
 
@@ -371,7 +371,7 @@ test('IA dentro de cada flujo: prompt, versiones, momentos y límite', async ({ 
 
   await page.goto('/c/costura/flujos/costura');
   await expect(page.locator('#ia')).toContainText('Prompt guardado (versión 1).');
-  await expect(page.locator('#ia')).toContainText('Responde en 5 de 7 momentos.');
+  await expect(page.locator('#ia')).toContainText('Responde en 4 de 6 momentos.');
 });
 
 test('Cuentas: gasto de IA y permiso para usarla', async ({ page }) => {

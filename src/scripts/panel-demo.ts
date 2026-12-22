@@ -6,7 +6,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { FakeReceiptReader, FakeReplyWriter } from '../ai/fakes.js';
 import { AiKeys } from '../ai/keys.js';
-import { KeywordIntentClassifier, SimpleWhenParser } from '../ai/simple.js';
+import { KeywordIntentClassifier } from '../ai/simple.js';
 import type { ReplyInput, ReplyResult, ReplyWriter } from '../ai/types.js';
 import type { Clock } from '../core/clock.js';
 import { loadConfig } from '../core/config.js';
@@ -210,7 +210,7 @@ const manager = new ConnectionManager({
   log,
   clock,
   // IA simulada: nunca llama a la API (la que responde preguntas libres decide no responder).
-  ai: { intents: new KeywordIntentClassifier(), when: new SimpleWhenParser(), receipts, replies: new FakeReplyWriter() },
+  ai: { intents: new KeywordIntentClassifier(), receipts, replies: new FakeReplyWriter() },
   random: Math.random,
   schedulerIntervalMs: 0,
   setup: setupFor,
@@ -301,9 +301,7 @@ await at(6, 19, 20, async () => {
   await advance(MIN);
   await dani.dice('sí');
   await advance(10 * MIN);
-  await dani.dice('pago más tarde, ¿me lo recuerdas?');
-  await advance(MIN);
-  await dani.dice('el viernes');
+  await dani.dice('pago más tarde');
 });
 await at(5, 12, 0, async () => {
   await eli.dice('Quiero coser');
@@ -468,7 +466,7 @@ const app = await startPanel({
   metaAds,
   fx,
   metaLogin,
-  aiTester: { intents: new KeywordIntentClassifier(), when: new SimpleWhenParser(), replies: new DemoReplyWriter() },
+  aiTester: { intents: new KeywordIntentClassifier(), replies: new DemoReplyWriter() },
   demo: true,
   host: config.panel.host,
   port,

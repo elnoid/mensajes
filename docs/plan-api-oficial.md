@@ -13,7 +13,7 @@ y se deben confirmar con la documentación de Meta al implementar.
 |---|---|---|
 | Riesgo de bloqueo por «cliente no oficial» | Sí | No. Meta sí puede bajar la calidad o limitar un número si muchas clientas lo bloquean o denuncian. |
 | Responder a clientas que escriben primero | Gratis | Gratis dentro de la ventana de 24 h desde su último mensaje (desde oct-2026 podría cobrarse sobre 1.000 al mes por número — verificar). |
-| Escribir pasadas 24 h del último mensaje de la clienta (p. ej. un recordatorio de pago en 3 días) | Gratis | Solo con una **plantilla aprobada por Meta**, pagada (Chile aprox. USD 0,02 utilidad / USD 0,09 marketing — verificar). |
+| Escribir pasadas 24 h del último mensaje de la clienta (p. ej. un seguimiento a los 3 días) | Gratis | Solo con una **plantilla aprobada por Meta**, pagada (Chile aprox. USD 0,02 utilidad / USD 0,09 marketing — verificar). |
 | Usar el número desde el teléfono | Sí | Solo con **coexistencia** (WhatsApp Business app ≥ 2.24.17 + API en el mismo número). Sin coexistencia, el número sale de la app y se atiende solo desde el panel. |
 | Etiqueta «Pagado» en WhatsApp Business | Sí | No (la API no maneja etiquetas): queda solo la etiqueta del panel. |
 | Avisos al chat «Yo» y comandos desde él | Sí | No existe chat «Yo» en la API: los avisos pasan al panel (y opcionalmente a otro número tuyo, dentro de la ventana o con plantilla). |
@@ -21,8 +21,8 @@ y se deben confirmar con la documentación de Meta al implementar.
 | «Escribiendo…», notas de voz, imágenes, PDF | Sí | Sí (nota de voz = OGG Opus con marca de voz — verificar). |
 | Pausar el bot cuando la dueña escribe desde el teléfono | Sí | Con coexistencia sí (Meta avisa los mensajes enviados desde la app — verificar). |
 
-En el flujo de costura casi nada cambia: el seguimiento es a los 30 minutos (dentro de las 24 h). Lo que
-sale de la ventana es el **recordatorio** de «pago más tarde» cuando la fecha queda a más de 24 h.
+En el flujo de costura casi nada cambia: el seguimiento es a los 30 minutos (dentro de las 24 h). Solo
+saldría de la ventana un seguimiento que se configure a más de 24 h (el recordatorio de pago se quitó el 2026-12-22).
 
 ## Qué necesita la dueña en Meta (una vez)
 

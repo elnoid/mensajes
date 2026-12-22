@@ -80,7 +80,7 @@ export function chatWhere(f: ChatFilters, now: Date): { sql: string; params: Rec
       conds.push(`r.status IN ${ACTIVE_IN}`);
       break;
     case 'esperando_pago':
-      conds.push(`r.status IN ('waiting_payment', 'asking_when')`);
+      conds.push(`r.status = 'waiting_payment'`);
       break;
     case 'pagado':
       conds.push(`r.status = 'paid'`);
@@ -184,7 +184,7 @@ export function connectionSummary(db: DB, numbers: Numbers, now: Date, dayStart:
   return {
     startedToday: n(`SELECT COUNT(*) n FROM flow_runs WHERE connection_id ${IN_IDS} AND started_at >= ?`, nowIso(dayStart)),
     activeRuns: n(`SELECT COUNT(*) n FROM flow_runs WHERE connection_id ${IN_IDS} AND status IN ${ACTIVE_IN}`),
-    waitingPayment: n(`SELECT COUNT(*) n FROM flow_runs WHERE connection_id ${IN_IDS} AND status IN ('waiting_payment', 'asking_when')`),
+    waitingPayment: n(`SELECT COUNT(*) n FROM flow_runs WHERE connection_id ${IN_IDS} AND status = 'waiting_payment'`),
     paid7d: n(`SELECT COUNT(*) n FROM flow_runs WHERE connection_id ${IN_IDS} AND status = 'paid' AND ended_at >= ?`, week),
     paused: n(`SELECT COUNT(*) n FROM chat_state WHERE connection_id ${IN_IDS} AND paused_until > ?`, nowIso(now)),
     review: n(

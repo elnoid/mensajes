@@ -1,6 +1,6 @@
 import { type DB, nowIso } from '../database.js';
 
-export type AiKind = 'intent' | 'when' | 'receipt' | 'reply';
+export type AiKind = 'intent' | 'receipt' | 'reply';
 export type AiOutcome = 'ok' | 'refusal' | 'invalid' | 'error';
 
 export type NewAiCall = {

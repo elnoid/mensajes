@@ -546,4 +546,14 @@ export const migrations: string[] = [
     PRIMARY KEY (currency, year)
   ) WITHOUT ROWID;
   `,
+  // 18: se quita el recordatorio de pago («¿Cuándo te acomoda que te lo recuerde?», pedido del 2026-12-22): los flujos
+  // guardados pierden esos textos (sin_recordatorio y sha256: src/db/functions.ts), las clientas a las que se les
+  // preguntó cuándo vuelven a «esperando aporte» y los recordatorios agendados se cancelan.
+  `
+  UPDATE flows SET definition_json = sin_recordatorio(definition_json), hash = sha256(sin_recordatorio(definition_json))
+    WHERE sin_recordatorio(definition_json) <> definition_json;
+  UPDATE flow_runs SET status = 'waiting_payment' WHERE status = 'asking_when';
+  UPDATE scheduled_jobs SET status = 'cancelled', updated_at = ${NOW} WHERE kind = 'reminder' AND status IN ('pending', 'running');
+  DELETE FROM ai_stages_off WHERE stage = 'asking_when';
+  `,
 ];

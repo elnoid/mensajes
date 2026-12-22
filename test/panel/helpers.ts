@@ -13,7 +13,7 @@ import { flowOwnerOf } from '../../src/db/repos/flows.js';
 import { loadConnectionSetup } from '../../src/flows/loader.js';
 import { FLOWS_DIR } from '../fixtures.js';
 import { AiKeys, type KeyCheck } from '../../src/ai/keys.js';
-import { FakeIntentClassifier, FakeReplyWriter, FakeWhenParser } from '../../src/ai/fakes.js';
+import { FakeIntentClassifier, FakeReplyWriter } from '../../src/ai/fakes.js';
 import { setup as setupBot, silentLog } from '../helpers.js';
 import { makeDataDir } from '../fixtures.js';
 
@@ -164,7 +164,7 @@ export async function panelWithBot(
     simulateScan: (id: string) => bot.adapter(id).simulateStatus('open'),
   };
   // IA de «Probar la IA» (simulada, aparte de la del bot para programarla en cada test).
-  const tester = { intents: new FakeIntentClassifier(), when: new FakeWhenParser(), replies: new FakeReplyWriter() };
+  const tester = { intents: new FakeIntentClassifier(), replies: new FakeReplyWriter() };
   const aiKeys = new AiKeys({ db: bot.db, dataDir, serverKey: opts.serverKey ?? true });
   /** Respuestas de Anthropic al revisar una clave, en orden (por defecto, 'ok'), y claves aceptadas. */
   const keyCheck: { next: KeyCheck[] } = { next: [] };

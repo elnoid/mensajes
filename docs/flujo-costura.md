@@ -57,14 +57,14 @@ comprobante válido, una intención ("ya pagué", "pago más tarde", "no me inte
 | P4 | documento | `tu-rincon-de-costura.pdf` | 0 |
 | P5 | documento | `navidad-hecha-en-casa.pdf` | 0 |
 
-Cancela todos los seguimientos y recordatorios pendientes. Etiqueta: `pagado`.
+Cancela todos los seguimientos pendientes. Etiqueta: `pagado`.
 
 ## Intenciones (detectadas por la IA en la iteración 4; en la iteración 3, clasificador falso/inyectable)
 
 | Intención | Acción | Texto |
 |---|---|---|
 | `ya_pague` sin imagen | Cancela seguimientos, etiqueta `dice que pagó` | `pedir_comprobante` |
-| `pago_mas_tarde` | Cancela seguimientos y responde la IA con el prompt del flujo (desde el 2026-12-22). Solo si la clienta pide que se lo recuerden, o si la IA no responde en ese momento: pregunta cuándo; la siguiente respuesta se interpreta como fecha/hora (America/Santiago), se agenda un recordatorio y se confirma | `preguntar_cuando`, luego `confirmar_recordatorio` y `recordatorio` a esa hora |
+| `pago_mas_tarde` | Cancela seguimientos y responde la IA con el prompt del flujo. No se pregunta cuándo ni se agenda un recordatorio, aunque lo pida (se quitó el 2026-12-22). Sin IA en ese momento, no se le envía nada | — |
 | `no_me_interesa` | Cancela todo, etiqueta `perdida`, fin del flujo | `cierre_no_interesa` |
 | comprobante (imagen) | Lectura por IA (iteración 4). Válido → "Si paga". Dudoso → etiqueta `revisar` + aviso al chat "Yo" | — |
 | otro mensaje | Lo responde la IA con `prompts/costura.md` (agrupa mensajes seguidos). Durante la secuencia inicial (pasos 1–15) la respuesta se difiere hasta terminar el paso 15 | — |
@@ -74,8 +74,7 @@ con monto mayor que 0.
 
 ## Horario de silencio y atrasos
 
-- Silencio **22:00–09:00** (America/Santiago): el seguimiento y los recordatorios que caigan ahí se corren
-  a las 09:00. Excepción: un recordatorio con hora pedida explícitamente por la clienta.
+- Silencio **22:00–09:00** (America/Santiago): el seguimiento que caiga ahí se corre a las 09:00.
 - La secuencia inicial (pasos 1–15) y "Si paga" se envían siempre (la clienta acaba de escribir). El recordatorio de la espera (paso 7) sí respeta el silencio.
 - Jobs vencidos durante una caída: se ejecutan si el atraso < `late_grace_min` (60); si no, se cancelan y registran.
 - Jobs que vencen durante una pausa del chat se descartan.
@@ -219,26 +218,6 @@ Solo avisame si vas a aportar para guardarte y luego confirmarte 💞
 
 ```text
 ¡Gracias! 🤍 ¿Me envías el comprobante para confirmarlo?
-```
-
-### `preguntar_cuando`
-
-```text
-¡Claro, tranquila! 🤍 ¿Cuándo te acomoda que te lo recuerde?
-```
-
-### `confirmar_recordatorio`
-
-```text
-¡Perfecto! 🤍 Te escribo {{cuando}} para recordártelo 😊
-```
-
-`{{cuando}}` lo pone el bot según la fecha entendida: "hoy a las 18:30", "mañana en la tarde", "el viernes 18 en la tarde".
-
-### `recordatorio`
-
-```text
-¡Hola! 🤍 Te escribo como me pediste para recordarte el aporte. Cuando lo hagas, envíame el comprobante 😊
 ```
 
 ### `cierre_no_interesa`

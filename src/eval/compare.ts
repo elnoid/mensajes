@@ -1,6 +1,5 @@
-import type { ChatLine, Intent, IntentClassifier, ReplyWriter, WhenParser } from '../ai/types.js';
-import { describeWhen } from '../flows/when-text.js';
-import { asksForReminder, isExitWord, matchesTrigger, normalizeText } from '../flows/normalize.js';
+import type { ChatLine, Intent, IntentClassifier, ReplyWriter } from '../ai/types.js';
+import { isExitWord, matchesTrigger, normalizeText } from '../flows/normalize.js';
 import type { FlowDefinition } from '../flows/schema.js';
 import { describeSituation } from '../flows/situation.js';
 import type { ExportChat } from './whatsapp-export.js';
@@ -11,7 +10,7 @@ import type { ExportChat } from './whatsapp-export.js';
  * (iniciar el flujo, entender «ya pagué», o la respuesta de la IA con el prompt del flujo y la situación).
  */
 
-export type Stage = 'sin_flujo' | 'waiting_reply' | 'waiting_payment' | 'asking_when' | 'paid' | 'lost' | 'completed';
+export type Stage = 'sin_flujo' | 'waiting_reply' | 'waiting_payment' | 'paid' | 'lost' | 'completed';
 
 export type Line = { from: 'clienta' | 'negocio'; text: string; at: Date; auto: boolean };
 
@@ -74,9 +73,7 @@ export function flowMatchers(flows: FlowRef[]): Matcher[] {
     for (const seq of Object.values(def.sequences)) seq.followups.forEach((f) => add(f.text, { kind: 'auto' }));
     const i = def.intents;
     if (i.ya_pague?.reply) add(i.ya_pague.reply, i.ya_pague.tag ? { kind: 'tag', tag: i.ya_pague.tag } : { kind: 'auto' });
-    if (i.pago_mas_tarde?.reply) add(i.pago_mas_tarde.reply, { kind: 'stage', stage: 'asking_when' });
-    add(i.pago_mas_tarde?.confirm, { kind: 'stage', stage: 'waiting_payment' });
-    add(i.pago_mas_tarde?.reminder, { kind: 'auto' });
+    if (i.pago_mas_tarde?.reply) add(i.pago_mas_tarde.reply, { kind: 'auto' });
     if (i.no_me_interesa?.reply) add(i.no_me_interesa.reply, { kind: 'stage', stage: i.no_me_interesa.end ?? 'lost' });
     if (def.receipt) {
       for (const st of def.sequences[def.receipt.valid.sequence]?.steps ?? []) {
@@ -170,14 +167,13 @@ export type Verdict =
   | { kind: 'inicia_flujo'; flow: string }
   | { kind: 'salida' }
   | { kind: 'intencion'; intent: Exclude<Intent, 'otro'>; reply: string | null }
-  | { kind: 'fecha'; cuando: string | null }
   | { kind: 'comprobante' }
   | { kind: 'momento_apagado' }
   | { kind: 'sin_contexto' }
   | { kind: 'ia'; respond: boolean; reply: string; needsHuman: boolean; humanReason: string | null; situation: string; context: string }
   | { kind: 'ia_error'; situation: string };
 
-export type CompareServices = { intents: IntentClassifier; when: WhenParser; replies: ReplyWriter };
+export type CompareServices = { intents: IntentClassifier; replies: ReplyWriter };
 
 export type CompareOptions = {
   flows: FlowRef[];
@@ -187,7 +183,7 @@ export type CompareOptions = {
   /** Prompt del flujo ya con sus variables (null = sin flujo o el flujo no tiene prompt). */
   contextFor: (flow: string | null) => { text: string; label: string } | null;
   stageOn: (flow: string | null, stage: Stage) => boolean;
-  render: (def: FlowDefinition, key: string, extra?: Record<string, string>) => string;
+  render: (def: FlowDefinition, key: string) => string;
   connectionId: string;
   timeZone: string;
 };
@@ -208,25 +204,18 @@ export async function evaluateTurn(turn: Turn, o: CompareOptions): Promise<Verdi
   const last = turn.client[turn.client.length - 1]!;
   const now = last.at;
   const def = turn.flow ? (o.flows.find((f) => f.name === turn.flow)?.def ?? null) : null;
-  const active = turn.stage === 'waiting_reply' || turn.stage === 'waiting_payment' || turn.stage === 'asking_when';
+  const active = turn.stage === 'waiting_reply' || turn.stage === 'waiting_payment';
   if (def && active && turn.client.some((l) => isExitWord(l.text, def.exit_words ?? []))) return { kind: 'salida' };
   const starts = o.startFlows.find((f) => f.def.enabled !== false && turn.client.some((l) => matchesTrigger(l.text, f.def.triggers)));
   if (starts) return { kind: 'inicia_flujo', flow: starts.name };
 
   const aiAnswers = (s: Stage) => o.stageOn(turn.flow, s) && Boolean(o.contextFor(turn.flow));
-  if (def && (turn.stage === 'waiting_payment' || turn.stage === 'asking_when')) {
+  if (def && turn.stage === 'waiting_payment') {
     if (/^\[(imagen|documento|archivo)/.test(last.text)) return { kind: 'comprobante' };
     const recent = turn.history.slice(0, -1).slice(-8).map(toChat);
     const intent = await o.services.intents.classify({ connectionId: o.connectionId, contactId: null, text: last.text, recent });
-    const decisive = intent === 'ya_pague' || intent === 'no_me_interesa';
-    if (turn.stage === 'asking_when' && !decisive) {
-      const when = await o.services.when.parse({ connectionId: o.connectionId, contactId: null, text: last.text, now, timeZone: o.timeZone });
-      if (when || !aiAnswers('asking_when')) {
-        return { kind: 'fecha', cuando: when ? describeWhen(when.at, when.explicitTime, now, o.timeZone) : null };
-      }
-    }
-    const action = intent === 'otro' || (turn.stage === 'asking_when' && !decisive) ? undefined : def.intents[intent];
-    const laterToAi = intent === 'pago_mas_tarde' && action?.reminder && !asksForReminder(last.text) && aiAnswers('waiting_payment');
+    const action = intent === 'otro' ? undefined : def.intents[intent];
+    const laterToAi = intent === 'pago_mas_tarde' && action && !action.reply && !action.end && aiAnswers('waiting_payment');
     if (intent !== 'otro' && action && !laterToAi) {
       return { kind: 'intencion', intent, reply: action.reply ? o.render(def, action.reply) : null };
     }

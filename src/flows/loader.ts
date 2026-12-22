@@ -3,7 +3,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync,
 import path from 'node:path';
 import { z } from 'zod';
 import { ConnectionIdSchema } from '../core/config.js';
-import { type FlowDefinition, FlowSchema, mediaFiles, renderText, RUNTIME_SAMPLE, textVariables } from './schema.js';
+import { type FlowDefinition, FlowSchema, mediaFiles, renderText, textVariables } from './schema.js';
 
 /**
  * Configuración local (fuera de git):
@@ -241,12 +241,12 @@ export function checkFlowResources(
   if (problems.length === 0) {
     for (const [key, text] of Object.entries(def.texts)) {
       try {
-        renderText(text, { ...RUNTIME_SAMPLE, ...variables });
+        renderText(text, variables);
       } catch (err) {
         problems.push(`texto "${key}": ${(err as Error).message}`);
       }
     }
-    // Los valores de las plantillas se arman al enviar, solo con los datos de la cuenta (sin {{cuando}}).
+    // Los valores de las plantillas se arman al enviar, con los datos de la cuenta.
     for (const [key, t] of Object.entries(def.templates ?? {})) {
       for (const p of t.params) {
         try {

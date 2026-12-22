@@ -92,14 +92,10 @@ export const STEP_KIND: Record<string, string> = {
   wait: 'Esperar respuesta',
 };
 
-export const INTENT_TEXT: Record<string, Record<string, string>> = {
-  ya_pague: { reply: 'Si dice que ya pagó: respuesta' },
-  pago_mas_tarde: {
-    reply: 'Si pide que le recuerden pagar (o, sin IA, si pagará más tarde): respuesta',
-    reminder: 'Si pide que le recuerden pagar: recordatorio a la hora que pidió',
-    confirm: 'Si pide que le recuerden pagar: confirmación del recordatorio',
-  },
-  no_me_interesa: { reply: 'Si dice que no le interesa: respuesta' },
+export const INTENT_TEXT: Record<string, string> = {
+  ya_pague: 'Si dice que ya pagó: respuesta',
+  pago_mas_tarde: 'Si dice que pagará más tarde: respuesta',
+  no_me_interesa: 'Si dice que no le interesa: respuesta',
 };
 
 /** Secuencias en orden: primero la de inicio, luego las demás. */
@@ -148,11 +144,8 @@ export function places(def: FlowDefinition): Map<string, string> {
     });
   }
   for (const [intent, action] of Object.entries(def.intents)) {
-    if (!action) continue;
-    for (const k of ['reply', 'reminder', 'confirm'] as const) {
-      const key = action[k];
-      if (key && !out.has(`texto:${key}`)) out.set(`texto:${key}`, INTENT_TEXT[intent]?.[k] ?? `${humanize(intent)} (${k})`);
-    }
+    const key = action?.reply;
+    if (key && !out.has(`texto:${key}`)) out.set(`texto:${key}`, INTENT_TEXT[intent] ?? humanize(intent));
   }
   for (const key of Object.keys(def.texts)) if (!out.has(`texto:${key}`)) out.set(`texto:${key}`, `Texto sin usar «${firstLine(def.texts[key], 40)}»`);
   return out;
@@ -351,7 +344,7 @@ function referencedTexts(def: FlowDefinition): Set<string> {
     for (const step of s.steps) for (const k of textKeysOf(step)) keys.add(k);
     for (const f of s.followups) keys.add(f.text);
   }
-  for (const a of Object.values(def.intents)) for (const k of [a?.reply, a?.reminder, a?.confirm]) if (k) keys.add(k);
+  for (const a of Object.values(def.intents)) if (a?.reply) keys.add(a.reply);
   return keys;
 }
 

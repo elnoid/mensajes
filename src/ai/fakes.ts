@@ -11,9 +11,6 @@ import type {
   ReplyInput,
   ReplyResult,
   ReplyWriter,
-  WhenInput,
-  WhenParser,
-  WhenResult,
 } from './types.js';
 
 /** Clasificador programable para tests: texto exacto (normalizado) → intención; si no, "otro". */
@@ -37,17 +34,6 @@ export class FakeReceiptReader implements ReceiptReader {
   async read(input: ReceiptInput): Promise<ReceiptVerdict> {
     this.calls.push(input);
     return this.next.shift() ?? { status: 'doubtful' };
-  }
-}
-
-/** Intérprete de fechas programable: devuelve los resultados de `next` en orden. */
-export class FakeWhenParser implements WhenParser {
-  readonly calls: WhenInput[] = [];
-  readonly next: (WhenResult | null)[] = [];
-
-  async parse(input: WhenInput): Promise<WhenResult | null> {
-    this.calls.push(input);
-    return this.next.length > 0 ? this.next.shift()! : null;
   }
 }
 

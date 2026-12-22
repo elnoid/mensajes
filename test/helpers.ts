@@ -1,5 +1,5 @@
 import { ClaudeService } from '../src/ai/claude.js';
-import { ClaudeIntentClassifier, ClaudeWhenParser } from '../src/ai/claude-intents.js';
+import { ClaudeIntentClassifier } from '../src/ai/claude-intents.js';
 import { ClaudeReceiptReader } from '../src/ai/claude-receipts.js';
 import { ClaudeReplyWriter } from '../src/ai/claude-replies.js';
 import {
@@ -7,7 +7,6 @@ import {
   FakeIntentClassifier,
   FakeReceiptReader,
   FakeReplyWriter,
-  FakeWhenParser,
 } from '../src/ai/fakes.js';
 import type { AiServices } from '../src/ai/types.js';
 import { FakeClock } from '../src/core/clock.js';
@@ -49,7 +48,6 @@ export function setup(opts: SetupOptions = {}) {
   const ai = {
     intents: new FakeIntentClassifier(),
     receipts: new FakeReceiptReader(),
-    when: new FakeWhenParser(),
     replies: new FakeReplyWriter(),
   };
   const services: AiServices | null = opts.claude
@@ -57,7 +55,6 @@ export function setup(opts: SetupOptions = {}) {
         const service = new ClaudeService({ db, client: opts.claude!, clock, log: silentLog });
         return {
           intents: new ClaudeIntentClassifier(service),
-          when: new ClaudeWhenParser(service),
           receipts: new ClaudeReceiptReader(service),
           replies: new ClaudeReplyWriter(service),
         };

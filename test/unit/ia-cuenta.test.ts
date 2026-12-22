@@ -96,7 +96,7 @@ describe('migración 10 (la IA vive en cada flujo)', () => {
     expect(own(2, 'tienda')).toBeUndefined(); // Bea no tenía contexto general
     expect(getActiveAiContext(db as never, 1, null)).toMatchObject({ text: 'general de Ana' }); // queda guardado
 
-    expect(listAiStagesOff(db as never, 2, 'tienda')).toEqual(['waiting_reply', 'waiting_payment', 'asking_when', 'paid', 'lost', 'completed', 'cancelled']);
+    expect(listAiStagesOff(db as never, 2, 'tienda')).toEqual(['waiting_reply', 'waiting_payment', 'paid', 'lost', 'completed', 'cancelled']);
     expect(listAiStagesOff(db as never, 1, 'velas')).toEqual(['paid']);
     expect(listAiStagesOff(db as never, 1, null)).toEqual([]);
     expect(getAiSettings(db as never, 2)).toEqual({ enabled: true, dailyLimit: 9, saved: true });

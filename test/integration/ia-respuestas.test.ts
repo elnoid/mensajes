@@ -116,11 +116,11 @@ describe('respuestas de la IA', () => {
 
   it('«más tarde»: responde la IA con el prompt, sin preguntar cuándo ni seguimientos', async () => {
     const t = await iniciar();
-    t.ai.intents.rules['lo veo más tarde'] = 'pago_mas_tarde';
+    for (const texto of ['lo veo más tarde', '¿me lo recuerdas el viernes?']) t.ai.intents.rules[texto] = 'pago_mas_tarde';
     const antes = await esperandoAporte(t);
-    for (let i = 0; i < 2; i++) {
+    for (const texto of ['lo veo más tarde', '¿me lo recuerdas el viernes?']) {
       t.ai.replies.next.push({ ...RESPUESTA, reply: '¡Dale, tranquila! 🤍' });
-      await t.clienta('lo veo más tarde');
+      await t.clienta(texto);
       await t.advance(MIN);
     }
     await t.advance(120 * MIN);
@@ -129,31 +129,14 @@ describe('respuestas de la IA', () => {
     expect(listFlowEvents(t.db, 'ventas').map((e) => e.event)).toContain('intent:pago_mas_tarde');
   });
 
-  it('«más tarde» pidiendo que se lo recuerden: pregunta cuándo; si no dice fecha, contesta la IA', async () => {
-    const t = await iniciar();
-    t.ai.intents.rules['después, ¿me lo recuerdas?'] = 'pago_mas_tarde';
-    const antes = await esperandoAporte(t);
-    await t.clienta('después, ¿me lo recuerdas?');
-    await t.advance(MIN);
-    expect(t.aClienta().slice(antes).map((m) => m.text)).toEqual(['¡Claro, tranquila! 🤍 ¿Cuándo te acomoda que te lo recuerde?']);
-    t.ai.when.next.push(null);
-    t.ai.replies.next.push(RESPUESTA);
-    await t.clienta('¿los moldes son a tamaño real?');
-    await t.advance(MIN);
-    expect(t.aClienta().at(-1)!.text).toBe(RESPUESTA.reply);
-    expect(listRuns(t.db, 'ventas')[0]).toMatchObject({ status: 'asking_when' });
-    t.ai.when.next.push({ at: new Date(t.clock.now().getTime() + 60 * MIN), explicitTime: true });
-    await t.clienta('en una hora');
-    expect(t.aClienta().at(-1)!.text).toContain('para recordártelo');
-  });
-
-  it('con el momento apagado, «más tarde» sigue preguntando cuándo', async () => {
+  it('con el momento apagado, «más tarde» solo corta los seguimientos', async () => {
     const t = await iniciar();
     t.ai.intents.rules['más tarde'] = 'pago_mas_tarde';
     const antes = await esperandoAporte(t);
     setAiStage(t.db, null, 'costura', 'waiting_payment', false);
     await t.clienta('más tarde');
-    expect(t.aClienta().slice(antes).map((m) => m.text)).toEqual(['¡Claro, tranquila! 🤍 ¿Cuándo te acomoda que te lo recuerde?']);
+    await t.advance(120 * MIN);
+    expect(t.aClienta()).toHaveLength(antes);
   });
 
   it('durante la secuencia no interrumpe: responde después del paso 15', async () => {
