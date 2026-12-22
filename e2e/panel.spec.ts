@@ -420,6 +420,79 @@ test('flujos: subir y bajar mensajes no recarga la página y el orden se guarda'
   expect(await page.locator('.lz-cajon.abierto .paso-editor').evaluateAll((els) => els.map((e) => e.id))).toEqual([antes[1], antes[0], ...antes.slice(2)]);
 });
 
+test('flujos: agregar y borrar bloques no recarga ni cierra la ventana', async ({ page }) => {
+  await login(page);
+  await page.goto('/c/costura/flujos/costura');
+  await page.locator('.lz-nodo', { hasText: 'Somos Anto y Leo' }).first().locator('.lz-abrir').click();
+  const cajon = page.locator('.lz-cajon.abierto');
+  const ids = () => cajon.locator('.paso-editor').evaluateAll((els) => els.map((e) => e.id));
+  const antes = await ids();
+  const vista = () => page.locator('.lz-mundo').evaluate((e) => (e as unknown as { style: { transform: string } }).style.transform);
+  const vistaAntes = await vista();
+  // La marca va en <main>: se pierde si se cambia la página, aunque sea con htmx
+  await page.locator('main').evaluate((m) => m.setAttribute('data-marca', '1'));
+  const mismaPagina = () => expect(page.locator('main[data-marca]')).toHaveCount(1);
+
+  await cajon.locator('textarea').first().fill('Texto sin guardar');
+  for (const nombre of ['Mensaje', 'Nota de voz']) {
+    const n = (await ids()).length;
+    await cajon.locator('.lz-agregar-barra').getByRole('button', { name: nombre, exact: true }).click();
+    await expect(cajon.locator('.paso-editor')).toHaveCount(n + 1);
+    await expect(cajon.locator('.paso-editor').last()).toBeInViewport();
+  }
+  await mismaPagina();
+  await expect(cajon.locator('textarea').first()).toHaveValue('Texto sin guardar');
+
+  for (let n = antes.length + 1; n >= antes.length; n--) {
+    await cajon.locator('.paso-editor').last().hover();
+    await cajon.locator('.paso-editor').last().getByRole('button', { name: 'Borrar el mensaje' }).click();
+    await expect(cajon.locator('.paso-editor')).toHaveCount(n);
+  }
+  expect(await ids()).toEqual(antes);
+  await mismaPagina();
+  expect(await vista()).toBe(vistaAntes);
+  await cajon.getByRole('link', { name: 'Listo' }).click();
+  await expect(cajon).toHaveCount(0);
+
+  // Quitar una espera junta dos bloques y no abre otra ventana
+  const esperas = await page.locator('.lz-nodo.lz-espera').count();
+  await page.locator('.lz-nodo.lz-espera').first().locator('.lz-abrir').click();
+  await cajon.locator('.paso-espera').hover();
+  await cajon.getByRole('button', { name: 'Borrar la espera' }).click();
+  await expect(page.locator('.lz-nodo.lz-espera')).toHaveCount(esperas - 1);
+  await expect(cajon).toHaveCount(0);
+  // El lienzo sigue vivo: se abre otro bloque, y se agrega con el «+ Bloque»
+  await page.locator('.lz-nodo', { hasText: 'Texto sin guardar' }).first().locator('.lz-abrir').click();
+  await expect(cajon).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await page.locator('.lz-agregar > summary').click();
+  await page.locator('.lz-agregar').getByRole('button', { name: 'Esperar respuesta' }).click();
+  await expect(page.locator('.lz-nodo.lz-espera')).toHaveCount(esperas);
+  await expect(page.locator('.lz-lienzo.listo')).toBeVisible();
+  await mismaPagina();
+
+  // En la lista, igual
+  await page.goto('/c/costura/flujos/costura?modo=lista');
+  await page.locator('main').evaluate((m) => m.setAttribute('data-marca', '1'));
+  const pasos = page.locator('#secuencia-inicio > .hilo > .paso-editor');
+  const total = await pasos.count();
+  await pasos.first().hover();
+  await pasos.first().getByRole('button', { name: 'Duplicar el mensaje' }).click();
+  await expect(pasos).toHaveCount(total + 1);
+  await mismaPagina();
+  // El único mensaje de una secuencia no se puede borrar: se avisa sin recargar
+  const paga = page.locator('#secuencia-si_paga > .hilo > .paso-editor');
+  for (let n = (await paga.count()) - 1; n >= 1; n--) {
+    await paga.last().hover();
+    await paga.last().getByRole('button', { name: /^Borrar/ }).first().click();
+    await expect(paga).toHaveCount(n);
+  }
+  await paga.first().hover();
+  await paga.first().getByRole('button', { name: /^Borrar/ }).first().click();
+  await expect(page.locator('.aviso-accion')).toContainText('al menos un mensaje');
+  await mismaPagina();
+});
+
 test('cambiar de sección no recarga la página', async ({ page }) => {
   await login(page);
   await page.goto('/c/costura');
