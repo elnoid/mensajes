@@ -128,11 +128,12 @@ test('resumen: la meta se guarda sin perder el período, el lugar ni lo escrito'
   await misma(page);
 });
 
+// Con el flujo de costura a la vista: otras pruebas crean flujos sin datos y esa página es muy corta para bajar.
 test('embudo: elegir una versión no salta, y «Atrás» vuelve a la misma altura', async ({ page }) => {
-  await page.goto('/c/costura/embudo');
+  await page.goto('/c/costura/embudo?flujo=costura');
   await marcar(page);
   await page.evaluate('window.scrollTo(0, 60)');
-  await page.getByLabel('Versión').selectOption({ index: 1 });
+  await page.getByLabel('Versión').selectOption('1');
   await expect(page).toHaveURL(/version=\d/);
   expect(await altura(page)).toBe(60);
   await misma(page);
@@ -147,9 +148,9 @@ test('embudo: elegir una versión no salta, y «Atrás» vuelve a la misma altur
 });
 
 test('«Atrás» antes de que la página nueva termine de asentarse también vuelve a la misma altura', async ({ page }) => {
-  await page.goto('/c/costura/embudo');
+  await page.goto('/c/costura/embudo?flujo=costura');
   await page.evaluate('window.scrollTo(0, 300)');
-  await expect.poll(() => page.evaluate("sessionStorage.getItem('altura:/c/costura/embudo')")).toBe('300');
+  await expect.poll(() => page.evaluate("sessionStorage.getItem('altura:/c/costura/embudo?flujo=costura')")).toBe('300');
   // Alarga el asentado de htmx (20 ms) para que siempre termine después de volver
   await page.evaluate(`htmx.config.defaultSettleDelay = 1000;
     document.addEventListener('htmx:afterSettle', (e) => { if (e.detail.pathInfo) window.asentada = true; });`);
@@ -157,7 +158,7 @@ test('«Atrás» antes de que la página nueva termine de asentarse también vue
   await expect(page).toHaveURL(/\/flujos$/);
   await expect.poll(() => altura(page)).toBe(0);
   await page.goBack();
-  await expect(page).toHaveURL(/\/embudo$/);
+  await expect(page).toHaveURL(/\/embudo\?flujo=costura$/);
   await expect.poll(() => page.evaluate('window.asentada')).toBe(true);
   await expect.poll(() => altura(page)).toBe(300);
 });
