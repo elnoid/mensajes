@@ -39,6 +39,7 @@ export function notificationRoutes(app: FastifyInstance, ctx: PanelContext): voi
     const csrf = csrfField(req.session!.csrf_token);
     return ctx.render(req, reply, {
       title: 'Notificaciones',
+      back: true,
       body: html`<p class="volver"><a href="/">${icon('volver')} Números</a></p>
         <div class="encabezado"><h1>Notificaciones</h1></div>
         <div class="numero-pagina">

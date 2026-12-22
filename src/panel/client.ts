@@ -820,6 +820,21 @@ export const APP_JS = String.raw`(function () {
   document.addEventListener('htmx:afterOnLoad', function () { sinRed(false); });
   if (navigator.onLine === false) sinRed(true);
 
+  // ── «Atrás» en Notificaciones y Cuentas ──
+  // Vuelve a la última página vista antes de entrar ahí (sin ella, a «Números»), aunque se haya guardado algo entremedio.
+  document.addEventListener('htmx:configRequest', function (e) {
+    var c = document.querySelector('.cabecera[data-cuenta]');
+    if (!c) return;
+    try {
+      if (e.target.closest('[data-atras]')) {
+        var v = JSON.parse(sessionStorage.getItem('atras') || 'null');
+        if (v && v.cuenta === c.dataset.cuenta) e.detail.path = v.ruta;
+      } else if (!c.querySelector('[data-atras]')) {
+        sessionStorage.setItem('atras', JSON.stringify({ cuenta: c.dataset.cuenta, ruta: location.pathname + location.search }));
+      }
+    } catch (err) {}
+  });
+
   // ── Instalar (página de entrada, solo en el celular) ──
   // Android deja abrir la instalación desde un botón; iPhone no, así que se muestran los pasos.
   var instalacion = null;

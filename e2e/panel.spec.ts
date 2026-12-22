@@ -501,6 +501,33 @@ test('flujos: agregar y borrar bloques no recarga ni cierra la ventana', async (
   await mismaPagina();
 });
 
+test('en el celular, «Atrás» reemplaza al botón de cuentas y vuelve a la página anterior', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(page);
+  await page.goto('/c/costura/chats?vista=todos');
+  const atras = page.getByRole('link', { name: 'Atrás', exact: true });
+  const cuentas = page.locator('.usuario a.cuentas');
+  await expect(atras).toHaveCount(0);
+  await cuentas.click();
+  await expect(page).toHaveURL(/\/cuentas$/);
+  await expect(cuentas).toBeHidden();
+  // De una a otra y guardando algo entremedio, sigue volviendo a donde se estaba
+  await page.getByRole('link', { name: 'Notificaciones' }).click();
+  await expect(page).toHaveURL(/\/notificaciones$/);
+  await expect(cuentas).toBeHidden();
+  await page.getByRole('button', { name: 'Guardar' }).click();
+  await expect(page.getByText('Guardado.')).toBeVisible();
+  await atras.click();
+  await expect(page).toHaveURL(/\/c\/costura\/chats\?vista=todos$/);
+  await expect(page.getByRole('heading', { name: 'Chats' })).toBeVisible();
+  await expect(cuentas).toBeVisible();
+
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await page.goto('/cuentas');
+  await expect(cuentas).toBeVisible();
+  await expect(atras).toBeHidden();
+});
+
 test('en el celular, «Resumen» va al medio, más grande y sin texto', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await login(page);

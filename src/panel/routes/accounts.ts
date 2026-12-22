@@ -147,6 +147,7 @@ export function accountRoutes(app: FastifyInstance, ctx: PanelContext): void {
 
     return ctx.render(req, reply, {
       title: 'Cuentas',
+      back: true,
       body: html`<div class="encabezado">
           <h1>Cuentas</h1>
           <span class="sutil">${activeCount} ${activeCount === 1 ? 'cuenta activa' : 'cuentas activas'}${pending.length
