@@ -34,6 +34,22 @@ const authBrand = html`<div class="acceso-marca">
   <span><strong>${APP_NAME}</strong><small>Panel de tus conexiones de WhatsApp</small></span>
 </div>`;
 
+/** «Instalar» al entrar desde un celular: lo muestra y maneja APP_JS (oculto en computador o dentro de la app ya instalada). */
+const installCard = html`<section class="tarjeta instalar" data-instalar hidden>
+  <button type="button" class="ancho-completo" data-instalar-boton aria-expanded="false">${icon('descargar')} Instalar ${APP_NAME} en este teléfono</button>
+  <ol class="pasos-solicitud" data-instalar-pasos="iphone" hidden>
+    <li><span>1</span><span>Abre esta página en <strong>Safari</strong>.</span></li>
+    <li><span>2</span><span>Toca <strong>Compartir</strong> ${icon('compartir')} (si no lo ves, toca antes <strong>⋯</strong>).</span></li>
+    <li><span>3</span><span>Elige <strong>Agregar a inicio</strong> y luego <strong>Agregar</strong>.</span></li>
+  </ol>
+  <ol class="pasos-solicitud" data-instalar-pasos="android" hidden>
+    <li><span>1</span><span>Abre esta página en <strong>Chrome</strong>.</span></li>
+    <li><span>2</span><span>Toca el menú <strong>⋮</strong>, arriba a la derecha.</span></li>
+    <li><span>3</span><span>Elige <strong>Instalar app</strong> o <strong>Agregar a pantalla principal</strong>.</span></li>
+  </ol>
+  <p class="tono-ok" role="status" data-instalar-lista hidden>Instalada: ábrela desde su ícono.</p>
+</section>`;
+
 function loginForm(error: string | null, username: string, next: string) {
   return html`<div class="acceso">
     ${authBrand}
@@ -49,6 +65,7 @@ function loginForm(error: string | null, username: string, next: string) {
       </form>
       <p class="acceso-pie">¿No tienes cuenta? <a href="/registro">Pide una</a>: el administrador del panel tiene que aprobarla.</p>
     </section>
+    ${installCard}
   </div>`;
 }
 

@@ -145,7 +145,11 @@ a.tarjeta:hover { border-color: var(--acento); }
 .estado-neutro { background: var(--gris-suave); color: var(--sutil); }
 .codigo-vincular { margin: 1rem 0; text-align: center; font: 700 clamp(1.7rem, 9vw, 2.4rem)/1.2 var(--mono); letter-spacing: .08em;
   white-space: nowrap; user-select: all; }
-[data-push-mensaje][hidden] { display: none; }
+.instalar { margin: 1rem 0 0; }
+.instalar .ancho-completo { display: inline-flex; align-items: center; gap: .45rem; margin-top: 0; }
+.instalar .pasos-solicitud { margin: 1rem 0 0; }
+.instalar p { margin: .8rem 0 0; }
+.instalar [hidden], [data-push-mensaje][hidden] { display: none; }
 .qr { margin: 1rem 0; text-align: center; }
 .qr svg { width: min(280px, 100%); height: auto; background: #fff; border-radius: 8px; }
 .qr figcaption { font-size: .85rem; color: var(--sutil); }

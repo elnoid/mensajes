@@ -820,6 +820,42 @@ export const APP_JS = String.raw`(function () {
   document.addEventListener('htmx:afterOnLoad', function () { sinRed(false); });
   if (navigator.onLine === false) sinRed(true);
 
+  // ── Instalar (página de entrada, solo en el celular) ──
+  // Android deja abrir la instalación desde un botón; iPhone no, así que se muestran los pasos.
+  var instalacion = null;
+  var esIphone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  var esCelular = esIphone || /Android/.test(navigator.userAgent);
+  var comoApp = navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
+  function mostrarInstalar() {
+    var t = document.querySelector('[data-instalar]');
+    if (t) t.hidden = !esCelular || comoApp;
+  }
+  window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); instalacion = e; });
+  window.addEventListener('appinstalled', function () {
+    instalacion = null;
+    var lista = document.querySelector('[data-instalar-lista]');
+    if (!lista) return;
+    lista.hidden = false;
+    document.querySelector('[data-instalar-boton]').hidden = true;
+    document.querySelectorAll('[data-instalar-pasos]').forEach(function (p) { p.hidden = true; });
+  });
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-instalar-boton]');
+    if (!b) return;
+    if (instalacion) {
+      // Cada aviso del navegador sirve una sola vez: si se cancela, la próxima muestra los pasos.
+      var ahora = instalacion;
+      instalacion = null;
+      ahora.prompt();
+      return;
+    }
+    var pasos = document.querySelector('[data-instalar-pasos="' + (esIphone ? 'iphone' : 'android') + '"]');
+    pasos.hidden = !pasos.hidden;
+    b.setAttribute('aria-expanded', String(!pasos.hidden));
+  });
+  document.addEventListener('htmx:afterSettle', mostrarInstalar);
+  mostrarInstalar();
+
   // ── Notificaciones ──
   // El teléfono las recibe para la cuenta que las activó: si entra otra, tiene que activarlas ella.
   var soporta = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
