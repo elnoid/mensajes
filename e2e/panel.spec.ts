@@ -137,6 +137,28 @@ test('flujos: un error no se guarda; un cambio válido crea una versión nueva y
   await expect(page.locator('textarea[name="texto:bienvenida"]')).toHaveValue(original);
 });
 
+test('flujos: la salida es un bloque fijo que no se mueve con el lienzo', async ({ page }) => {
+  await login(page);
+  await page.goto('/c/costura/flujos/costura');
+  await expect(page.locator('.lz-lienzo.listo')).toBeVisible();
+  const salida = page.locator('#lz-salir');
+  await expect(salida).toContainText('Sin palabra de salida');
+  const antes = await salida.boundingBox();
+  const lienzo = (await page.locator('.lz-lienzo').boundingBox())!;
+  await page.mouse.move(lienzo.x + 400, lienzo.y + lienzo.height - 30);
+  await page.mouse.down();
+  await page.mouse.move(lienzo.x + 250, lienzo.y + lienzo.height - 90, { steps: 4 });
+  await page.mouse.up();
+  expect(await salida.boundingBox()).toEqual(antes);
+  await salida.locator('.lz-abrir').click();
+  const cajon = page.locator('#cajon-salida');
+  await expect(cajon.getByRole('button', { name: /Quitar|Borrar/ })).toHaveCount(0);
+  await cajon.locator('textarea[name="salida"]').fill('salir');
+  await cajon.getByRole('button', { name: 'Guardar cambios' }).click();
+  await expect(page.getByRole('status')).toContainText('Flujo guardado');
+  await expect(page.locator('#lz-salir')).toContainText('«salir»');
+});
+
 test('flujos: agregar un mensaje y crear un flujo nuevo', async ({ page }) => {
   await login(page);
   await page.goto('/c/costura/flujos/costura');

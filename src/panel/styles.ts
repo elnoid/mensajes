@@ -1092,6 +1092,9 @@ body:has(.lz-form) { overflow-x: clip; }
 .lz-agregar .agregar-opciones { flex-direction: column; align-items: stretch; width: 230px; padding: .7rem; background: var(--tarjeta);
   border: 1px solid var(--borde); border-radius: 12px; box-shadow: 0 10px 30px rgb(20 16 40 / 18%); }
 .lz-agregar .agregar-opciones .sutil { font-size: .8rem; }
+.lz-nodo.lz-salir { position: absolute; left: 12px; top: 64px; width: 220px; z-index: 4; }
+.lz-salir .lz-icono { background: var(--alerta-suave); color: var(--alerta); }
+.lz-salir .lz-frases { max-height: 3.6rem; overflow: hidden; }
 .lz-controles { position: absolute; right: 12px; bottom: 12px; display: flex; flex-direction: column; gap: 8px; z-index: 5; }
 .lz-controles .boton-icono { width: 40px; height: 40px; justify-content: center; border-radius: 12px; border: 1px solid var(--borde);
   background: var(--tarjeta); color: var(--texto); box-shadow: var(--sombra); }
@@ -1128,6 +1131,7 @@ html:not(.con-js) .lz-cajon:target, .lz-cajon.abierto { display: flex; }
   .lz-lienzo { height: calc(100dvh - 30rem); min-height: 320px; }
   .barra-editor { top: 3.4rem; }
   .lz-mapa, .lz-pista { display: none; }
+  .lz-nodo.lz-salir { left: auto; right: 12px; top: 12px; width: 200px; }
   .lz-cajon { width: 100vw; height: 100dvh; max-height: none; border: 0; border-radius: 0; padding-bottom: env(safe-area-inset-bottom); }
   .barra-editor-acciones { margin-left: 0; }
 }

@@ -70,7 +70,7 @@ import { Scheduler } from '../scheduler/scheduler.js';
 import type { ChatPresence, IncomingMessage, OutgoingMedia } from '../whatsapp/adapter.js';
 import { chatJidFor, selfChatJid } from '../whatsapp/jid.js';
 import { type ConnectionSetup, flowVariables, parseFlowDefinition } from './loader.js';
-import { isClearNo, matchesTrigger, mightBeNo } from './normalize.js';
+import { isClearNo, isExitWord, matchesTrigger, mightBeNo } from './normalize.js';
 import { describeWhen } from './when-text.js';
 import { type FlowDefinition, type IntentActionDef, isWaitStep, renderText, type SendStepDef } from './schema.js';
 
@@ -101,6 +101,7 @@ export type MessageOutcome =
   | 'restarted'
   | 'reply_continues'
   | 'reply_no'
+  | 'exit'
   | 'deferred'
   | `intent:${Exclude<Intent, 'otro'>}`
   | 'when_scheduled'
@@ -240,6 +241,7 @@ export class FlowEngine {
   }
 
   private async route(contact: ContactRow, msg: IncomingMessage): Promise<MessageOutcome> {
+    if (this.exitIfAsked(contact, msg)) return 'exit';
     for (const flow of this.activeFlows) {
       const def = this.definition(flow.id);
       if (def.enabled !== false && matchesTrigger(msg.text, def.triggers)) return this.startRun(contact, flow, msg);
@@ -274,6 +276,22 @@ export class FlowEngine {
       default:
         return 'stored';
     }
+  }
+
+  /**
+   * Si escribió una palabra de salida, termina su flujo sin nada pendiente (tampoco una respuesta de la IA).
+   * También vale con el bot pausado: si no, al volver le llegarían los seguimientos.
+   */
+  exitIfAsked(contact: ContactRow, msg: IncomingMessage): boolean {
+    const { db, connectionId } = this.rt;
+    const run = getActiveRun(db, connectionId, contact.id);
+    if (!run || msg.type !== 'text' || !isExitWord(msg.text, this.definition(run.flow_id).exit_words ?? [])) return false;
+    db.transaction(() => {
+      this.event(run, null, 'exit_word', { messageId: msg.id });
+      this.stopRun(run, 'cancelled', 'salida');
+      for (const job of listPendingForContact(db, connectionId, contact.id, 'ai_reply')) cancelJob(db, connectionId, job.id, this.rt.now());
+    })();
+    return true;
   }
 
   private async startRun(contact: ContactRow, flow: FlowRow, msg: IncomingMessage): Promise<MessageOutcome> {

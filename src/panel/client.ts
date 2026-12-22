@@ -468,7 +468,7 @@ export const LIENZO_JS = String.raw`(function () {
       if (mapa) {
         mapa.textContent = '';
         fMapa = Math.min(mapa.clientWidth / mundo.offsetWidth, mapa.clientHeight / mundo.offsetHeight);
-        lz.querySelectorAll('.lz-nodo, .lz-fin').forEach(function (n) {
+        mundo.querySelectorAll('.lz-nodo, .lz-fin').forEach(function (n) {
           var c = caja(n), i = document.createElement('i');
           i.style.left = c.x * fMapa + 'px'; i.style.top = c.y * fMapa + 'px';
           i.style.width = c.w * fMapa + 'px'; i.style.height = c.h * fMapa + 'px';

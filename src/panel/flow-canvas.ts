@@ -16,6 +16,7 @@ export type CanvasParts = {
   /** Hay cambios sin guardar en el borrador. */
   dirty: boolean;
   startFields: Html;
+  exitFields: Html;
   stepItem: (step: Step, i: number, n: number) => Html;
   addBar: (seq: string, pos: number, anchor: string) => Html;
   followupCard: (seq: string, list: { id: string; text: string; delay_min: number }[]) => Html;
@@ -235,6 +236,18 @@ export function canvasForm(p: CanvasParts): Html {
     entry: false,
   });
 
+  // ── Salida: fija sobre el lienzo (no se mueve ni se quita) ──
+  const exits = draft.exit_words ?? [];
+  drawer('cajon-salida', 'salir', 'Salida del flujo', p.exitFields);
+  const exitNode = html`<article class="lz-nodo lz-salir" id="lz-salir" data-cajon="cajon-salida">
+      <a class="lz-abrir" href="#cajon-salida" aria-label="Editar la salida del flujo"></a>
+      <header class="lz-cabeza"><span class="lz-icono">${icon('salir')}</span>
+        <span class="lz-titulos"><span class="lz-tipo">Salida</span><strong>${exits.length ? 'Termina si escribe…' : 'Sin palabra de salida'}</strong></span></header>
+      <div class="lz-cuerpo">${exits.length
+        ? html`<p class="lz-frases">${exits.map((t) => html`<span class="lz-frase">«${t}»</span>`)}</p>`
+        : html`<p class="lz-vacio">Toca para agregar una, como «salir».</p>`}</div>
+    </article>`;
+
   // ── Fin de la secuencia principal: espera el comprobante (y sus salidas) o termina ──
   const main = draft.sequences[start]!;
   const branches: Html[] = [];
@@ -359,6 +372,7 @@ export function canvasForm(p: CanvasParts): Html {
           ${plus}
         </div>
         <p class="lz-pista">Toca un bloque para editarlo · arrastra para moverte · rueda para acercar</p>
+        ${exitNode}
         <details class="lz-agregar">
           <summary class="boton primario">${icon('mas')} Bloque</summary>
           <div class="agregar-opciones">

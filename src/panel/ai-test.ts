@@ -1,6 +1,6 @@
 import type { ChatLine, Intent, IntentClassifier, ReplyWriter, WhenParser } from '../ai/types.js';
 import type { AiStage } from '../db/repos/ai-settings.js';
-import { isClearNo, matchesTrigger, mightBeNo } from '../flows/normalize.js';
+import { isClearNo, isExitWord, matchesTrigger, mightBeNo } from '../flows/normalize.js';
 import { type FlowDefinition, isWaitStep } from '../flows/schema.js';
 import { describeSituation } from '../flows/situation.js';
 import { describeWhen } from '../flows/when-text.js';
@@ -124,6 +124,12 @@ export async function clientMessage(input: {
   const state: TestState = { ...input.state, tags: [...input.state.tags], lines: [...input.state.lines, { kind: 'c', text }] };
   const note = (t: string) => state.lines.push({ kind: 's', text: t });
 
+  const active = state.stage === 'waiting_reply' || state.stage === 'waiting_payment' || state.stage === 'asking_when';
+  if (state.flow && def && active && isExitWord(text, def.exit_words ?? [])) {
+    state.stage = 'completed';
+    note('Escribió una palabra de salida: el flujo termina y no se le envía nada más.');
+    return { state, askAi: false };
+  }
   const starts = input.startFlows.find((f) => f.def.enabled !== false && matchesTrigger(text, f.def.triggers));
   if (starts) {
     const started = startFlow(starts.name, starts.def, render);

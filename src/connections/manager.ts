@@ -157,6 +157,7 @@ export class ConnectionManager {
             const outcome = await engine.onMessage(contact, m);
             rt.log.debug({ outcome, contactId: contact.id }, 'flujo');
           },
+          paused: (contact, m) => engine.exitIfAsked(contact, m),
           command: (_rt, text) => handleSelfCommand(rt, text, { timeScale }),
         });
         rt.log.debug({ result, type: msg.type, offline: msg.offline }, 'mensaje procesado');

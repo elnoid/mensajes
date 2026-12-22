@@ -643,6 +643,22 @@ describe('panel: editor en lienzo', () => {
     expect(review.body).toContain('name="vista" value="lienzo"');
   });
 
+  it('la salida es un bloque fijo: siempre está, se guarda y no acepta una frase que inicia el flujo', async () => {
+    const { b } = await setup();
+    const page = (await b.get('/c/ventas/flujos/costura')).body;
+    expect(page).toContain('id="lz-salir"');
+    expect(page).toContain('Sin palabra de salida');
+    const form = editorForm(page);
+    const mala = await b.post('/c/ventas/flujos/costura/revisar', { ...form, salida: 'quiero coser', accion: 'revisar' });
+    expect(mala.body).toContain('Salida del flujo: «quiero coser» también inicia el flujo');
+    const ok = await b.post('/c/ventas/flujos/costura/revisar', { ...form, salida: 'salir\r\n basta \r\n', accion: 'revisar' });
+    expect((JSON.parse(hidden(ok.body, 'json')) as FlowDefinition).exit_words).toEqual(['salir', 'basta']);
+    expect(ok.body).toContain('Palabras de salida');
+    const vacia = await b.post('/c/ventas/flujos/costura/revisar', { ...form, salida: '', 'texto:bienvenida': 'Hola', accion: 'revisar' });
+    expect((JSON.parse(hidden(vacia.body, 'json')) as FlowDefinition).exit_words).toBeUndefined();
+    expect((await b.get('/c/ventas/flujos/costura?modo=lista')).body).toContain('name="salida"');
+  });
+
   it('agregar una espera nueva desde el lienzo la deja cortando con un «no»', async () => {
     const { b } = await setup();
     const page = (await b.get('/c/ventas/flujos/costura')).body;

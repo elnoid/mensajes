@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { hasWords } from './normalize.js';
 
 /**
  * Formato de un flujo (archivo flows/<nombre>.json). Los textos se referencian por clave;
@@ -104,6 +105,8 @@ export const FlowSchema = z
     enabled: z.boolean().optional(),
     /** Disparadores: el mensaje normalizado (minúsculas, sin tildes) contiene alguno. */
     triggers: z.array(z.string().min(1)).min(1),
+    /** Palabras de salida: si la clienta escribe una (el mensaje completo), el flujo termina en silencio. */
+    exit_words: z.array(z.string().refine(hasWords, 'la palabra de salida necesita letras o números')).optional(),
     /** Secuencia que se inicia con el disparador. */
     start: Id.default('inicio'),
     texts: z.record(TextKey, z.string().min(1)),

@@ -21,6 +21,7 @@ export const END_REASON: Record<string, string> = {
   secuencia_terminada: 'terminó la secuencia',
   no_me_interesa: 'dijo que no le interesa',
   dijo_que_no: 'dijo que no',
+  salida: 'escribió una palabra de salida',
 };
 
 /** "Cerrado · no respondió": estado de la ejecución con el motivo cuando aporta. */

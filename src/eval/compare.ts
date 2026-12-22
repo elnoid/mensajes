@@ -1,6 +1,6 @@
 import type { ChatLine, Intent, IntentClassifier, ReplyWriter, WhenParser } from '../ai/types.js';
 import { describeWhen } from '../flows/when-text.js';
-import { matchesTrigger, normalizeText } from '../flows/normalize.js';
+import { isExitWord, matchesTrigger, normalizeText } from '../flows/normalize.js';
 import type { FlowDefinition } from '../flows/schema.js';
 import { describeSituation } from '../flows/situation.js';
 import type { ExportChat } from './whatsapp-export.js';
@@ -168,6 +168,7 @@ export function buildTurns(chat: ExportChat, business: string, flows: FlowRef[],
 
 export type Verdict =
   | { kind: 'inicia_flujo'; flow: string }
+  | { kind: 'salida' }
   | { kind: 'intencion'; intent: Exclude<Intent, 'otro'>; reply: string | null }
   | { kind: 'fecha'; cuando: string | null }
   | { kind: 'comprobante' }
@@ -206,9 +207,11 @@ const toChat = (l: Line): ChatLine => ({ from: l.from, text: l.text, at: l.at, .
 export async function evaluateTurn(turn: Turn, o: CompareOptions): Promise<Verdict> {
   const last = turn.client[turn.client.length - 1]!;
   const now = last.at;
+  const def = turn.flow ? (o.flows.find((f) => f.name === turn.flow)?.def ?? null) : null;
+  const active = turn.stage === 'waiting_reply' || turn.stage === 'waiting_payment' || turn.stage === 'asking_when';
+  if (def && active && turn.client.some((l) => isExitWord(l.text, def.exit_words ?? []))) return { kind: 'salida' };
   const starts = o.startFlows.find((f) => f.def.enabled !== false && turn.client.some((l) => matchesTrigger(l.text, f.def.triggers)));
   if (starts) return { kind: 'inicia_flujo', flow: starts.name };
-  const def = turn.flow ? (o.flows.find((f) => f.name === turn.flow)?.def ?? null) : null;
 
   if (def && (turn.stage === 'waiting_payment' || turn.stage === 'asking_when')) {
     if (/^\[(imagen|documento|archivo)/.test(last.text)) return { kind: 'comprobante' };
