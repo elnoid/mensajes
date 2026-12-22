@@ -52,6 +52,16 @@ export function selfChatJid(self: ContactRef): string {
   return chatJidFor(self);
 }
 
+/**
+ * Teléfono escrito para vincular, con código de país. Un celular chileno sin él ("9 1234 5678") se completa
+ * con 56; cualquier otro número sin código de país no se puede adivinar.
+ */
+export function linkPhone(input: string): string | null {
+  const phone = normalizePhone(input)?.replace(/^00/, '') ?? null;
+  if (phone && /^9\d{8}$/.test(phone)) return `56${phone}`;
+  return phone && phone.length >= 10 && !phone.startsWith('0') ? phone : null;
+}
+
 /** "+56 9 1234-5678" → "56912345678". Devuelve null si no parece un número. */
 export function normalizePhone(input: string): string | null {
   const digits = input.replace(/[^\d]/g, '');

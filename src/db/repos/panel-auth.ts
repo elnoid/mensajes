@@ -25,6 +25,10 @@ export function getPanelSession(db: DB, tokenHash: string, now: Date): PanelSess
     .get(tokenHash, nowIso(now)) as PanelSessionRow | undefined;
 }
 
+export function extendPanelSession(db: DB, tokenHash: string, expiresAt: Date): void {
+  db.prepare('UPDATE panel_sessions SET expires_at = ? WHERE token_hash = ?').run(nowIso(expiresAt), tokenHash);
+}
+
 export function deletePanelSession(db: DB, tokenHash: string): void {
   db.prepare('DELETE FROM panel_sessions WHERE token_hash = ?').run(tokenHash);
 }

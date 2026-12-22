@@ -1,11 +1,11 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { DB } from '../db/database.js';
-import { createPanelSession, deleteExpiredSessions, deletePanelSession, getPanelSession } from '../db/repos/panel-auth.js';
+import { createPanelSession, deleteExpiredSessions, deletePanelSession, extendPanelSession, getPanelSession } from '../db/repos/panel-auth.js';
 import { getPanelUser } from '../db/repos/panel-users.js';
 
-/** Duración de una sesión (absoluta: pasado el plazo hay que volver a entrar). */
-export const SESSION_DAYS = 7;
+/** Días sin usar el panel tras los que hay que volver a entrar: cada día de uso renueva el plazo. */
+export const SESSION_DAYS = 30;
 const SESSION_MS = SESSION_DAYS * 86_400_000;
 
 export function cookieName(https: boolean): string {
@@ -57,6 +57,15 @@ export function startSession(db: DB, reply: FastifyReply, userId: number, https:
     at: now,
     expiresAt: new Date(now.getTime() + SESSION_MS),
   });
+  reply.header('set-cookie', serializeCookie(cookieName(https), token, SESSION_MS / 1000, https));
+}
+
+/** Con uso, la sesión se alarga (a lo más una vez al día) y la cookie se reenvía con el plazo nuevo. */
+export function renewSession(db: DB, req: FastifyRequest, reply: FastifyReply, https: boolean, now: Date): void {
+  if (!req.session) return;
+  if (new Date(req.session.expires_at).getTime() - now.getTime() > SESSION_MS - 86_400_000) return;
+  const token = parseCookies(req.headers.cookie)[cookieName(https)]!;
+  extendPanelSession(db, req.session.token_hash, new Date(now.getTime() + SESSION_MS));
   reply.header('set-cookie', serializeCookie(cookieName(https), token, SESSION_MS / 1000, https));
 }
 

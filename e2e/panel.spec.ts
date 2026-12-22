@@ -278,11 +278,17 @@ test('agregar un número: QR, escaneo simulado, desvincular y eliminar', async (
   await page.getByRole('link', { name: /Agregar número/ }).click();
   await expect(page.getByText('Tienes 1 de 5 números')).toBeVisible();
   await page.getByLabel('Nombre del número').fill('Clases de tejido');
-  await page.getByRole('button', { name: /Agregar y mostrar el QR/ }).click();
+  await page.getByRole('button', { name: 'Agregar número' }).click();
   await expect(page).toHaveURL(/\/c\/clases-de-tejido\/numero/);
   await expect(page.getByRole('status')).toContainText('Número agregado');
   await expect(page.locator('#estado')).toContainText('Esperando QR');
   await expect(page.locator('#estado svg')).toBeVisible();
+
+  await page.getByRole('link', { name: 'Vincular con un código' }).click();
+  await page.getByLabel(/Teléfono de WhatsApp/).fill('9 1234 5678');
+  await page.getByRole('button', { name: 'Pedir código' }).click();
+  await expect(page.locator('#estado')).toContainText('DEMO-0001');
+  await expect(page.locator('#estado')).toContainText('+56 9 1234 5678');
 
   await page.getByRole('button', { name: 'Simular escaneo' }).click();
   await expect(page.locator('#estado')).toContainText('Conectada');
@@ -570,4 +576,16 @@ test('responder a una clienta desde el chat, sin recargar la página', async ({ 
   await expect(page.locator('.mensaje.por-human').last()).toContainText('Escrito por ti');
   await expect(page.getByLabel('Mensaje para la clienta')).toHaveValue('');
   expect(await page.evaluate(() => (globalThis as unknown as { marca?: number }).marca)).toBe(1);
+});
+
+test('app instalable: sin internet muestra «Sin conexión» y al volver sigue donde estaba', async ({ page, context }) => {
+  await login(page);
+  await page.evaluate('navigator.serviceWorker.ready.then(() => true)');
+  await context.setOffline(true);
+  await page.goto('/c/costura/chats');
+  await expect(page.getByRole('heading', { name: 'Sin conexión' })).toBeVisible();
+  await context.setOffline(false);
+  await page.getByRole('link', { name: 'Reintentar' }).click();
+  await expect(page).toHaveURL(/\/c\/costura\/chats$/);
+  await expect(page.getByRole('heading', { name: 'Chats', exact: true })).toBeVisible();
 });

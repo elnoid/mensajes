@@ -49,7 +49,7 @@ export const NOTICES: Record<string, { kind: 'ok' | 'error' | 'info'; text: stri
   meta_ads_desconectada: { kind: 'ok', text: 'Meta Ads desconectado. El token se borró del servidor.' },
   meta_ads_cancelada: { kind: 'info', text: 'No se conectó: cancelaste en Facebook.' },
   meta_ads_expirada: { kind: 'error', text: 'Pasó demasiado tiempo desde que aprobaste en Facebook. Vuelve a pulsar «Conectar con Facebook».' },
-  numero_creado: { kind: 'ok', text: 'Número agregado. Escanea el código QR con el teléfono para vincularlo.' },
+  numero_creado: { kind: 'ok', text: 'Número agregado. Ahora vincúlalo con tu WhatsApp.' },
   conectando: { kind: 'ok', text: 'Encendiendo el número…' },
   numero_creado_api: { kind: 'ok', text: 'Número agregado por la API oficial: Meta confirmó los datos.' },
   api_guardada: { kind: 'ok', text: 'Datos de la API oficial guardados: Meta los confirmó y el número se encendió.' },

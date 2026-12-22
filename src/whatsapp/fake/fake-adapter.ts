@@ -94,6 +94,15 @@ export class FakeAdapter implements WhatsAppAdapter {
     await this.setStatus('stopped');
   }
 
+  /** Teléfonos para los que se pidió un código de vinculación. */
+  readonly pairingRequests: string[] = [];
+
+  async requestPairingCode(phone: string): Promise<string> {
+    if (this.status !== 'qr') throw new Error('no espera una vinculación');
+    this.pairingRequests.push(phone);
+    return `DEMO${String(this.pairingRequests.length).padStart(4, '0')}`;
+  }
+
   /** Texto de un QR de mentira (cambia cada vez, como el de WhatsApp). */
   nextQr(): string {
     this.qrSeq += 1;

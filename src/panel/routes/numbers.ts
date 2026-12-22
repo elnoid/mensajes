@@ -10,6 +10,7 @@ import { connectionMark, csrfField } from '../layout.js';
 import { errorPage } from '../server.js';
 import { usageText } from './accounts.js';
 import { cloudInfo, removeCloudCredentials } from '../../whatsapp/cloud/credentials.js';
+import { linkPhone } from '../../whatsapp/jid.js';
 import { newCloudForm } from './cloud.js';
 import { requireConnection } from './connections.js';
 
@@ -57,15 +58,15 @@ export function numberRoutes(app: FastifyInstance, ctx: PanelContext): void {
                   o pídele a la administradora que suba tu tope.</p>`
               : html`<ol class="pasos-solicitud">
                     <li><span>1</span>Le pones un nombre para reconocerlo (por ejemplo, «Ventas tejido»).</li>
-                    <li><span>2</span>Aparece un código QR en la página del número.</li>
-                    <li><span>3</span><span>En el teléfono: WhatsApp › Dispositivos vinculados › Vincular un dispositivo, y escaneas el código.</span></li>
+                    <li><span>2</span>Aparece un código QR en la página del número. Si estás en el mismo teléfono, pide ahí un código para escribir.</li>
+                    <li><span>3</span><span>En el teléfono: WhatsApp › Dispositivos vinculados › Vincular un dispositivo, y escaneas o escribes el código.</span></li>
                   </ol>
                   ${o.error ? html`<p class="aviso aviso-error" role="alert">${icon('alerta')}${o.error}</p>` : ''}
                   <form method="post" action="/numeros/nuevo" class="formulario">
                     ${csrfField(req.session!.csrf_token)}
                     <label>Nombre del número <input name="nombre" required maxlength="40" value="${o.name ?? ''}"
                       placeholder="Ej.: Ventas tejido" autocomplete="off"></label>
-                    <button class="primario ancho-completo">${icon('mas')} Agregar y mostrar el QR</button>
+                    <button class="primario ancho-completo">${icon('mas')} Agregar número</button>
                   </form>
                   <p class="acceso-pie">Parte sin flujos: no responde a nadie hasta que le crees uno.</p>
                   ${ctx.opts.cloudVerifier
@@ -107,6 +108,52 @@ export function numberRoutes(app: FastifyInstance, ctx: PanelContext): void {
     if (!(await startOrExplain(req, reply, conn))) return reply;
     logPanelAction(db, { userId: req.user!.id, connectionId: conn, action: 'conectar_numero', at: ctx.now() });
     return reply.redirect(`/c/${conn}/numero?aviso=conectando`, 303);
+  });
+
+  const codeForm = (req: FastifyRequest, reply: FastifyReply, conn: string, o: { error?: string; phone?: string } = {}) =>
+    ctx.render(req, reply, {
+      title: 'Vincular con un código',
+      current: { id: conn, section: 'numero' },
+      body: html`<p class="volver"><a href="/c/${conn}/numero">${icon('volver')} Número</a></p>
+        <div class="acceso acceso-ancho">
+          <section class="tarjeta acceso-tarjeta">
+            <h1>Vincular con un código</h1>
+            ${o.error ? html`<p class="aviso aviso-error" role="alert">${icon('alerta')}${o.error}</p>` : ''}
+            <form method="post" action="/c/${conn}/codigo" class="formulario">
+              ${csrfField(req.session!.csrf_token)}
+              <label>Teléfono de WhatsApp que vas a vincular <input name="telefono" type="tel" inputmode="tel" autocomplete="tel" required
+                maxlength="30" value="${o.phone ?? ''}" placeholder="+56 9 1234 5678">
+                <small>Con el código del país (+56 para Chile).</small></label>
+              <button class="primario ancho-completo">Pedir código</button>
+            </form>
+          </section>
+        </div>`,
+    });
+
+  app.get('/c/:conn/codigo', (req, reply) => {
+    const conn = requireConnection(ctx, req, reply);
+    if (!conn) return reply;
+    // Ya vinculado, apagado o por la API: la página del número dice qué hacer.
+    if (ctx.opts.live.status(conn) !== 'qr') return reply.redirect(`/c/${conn}/numero`, 303);
+    const phone = ctx.opts.live.pairing(conn)?.phone;
+    return codeForm(req, reply, conn, phone ? { phone: `+${phone}` } : {});
+  });
+
+  app.post('/c/:conn/codigo', async (req, reply) => {
+    const conn = requireConnection(ctx, req, reply);
+    if (!conn) return reply;
+    const raw = field(req.body, 'telefono');
+    const phone = linkPhone(raw);
+    if (!phone) {
+      reply.code(400);
+      return codeForm(req, reply, conn, { phone: raw, error: 'Escribe el teléfono completo, con el código del país.' });
+    }
+    if (!(await ctx.opts.live.requestPairing(conn, phone))) {
+      reply.code(503);
+      return codeForm(req, reply, conn, { phone: raw, error: 'WhatsApp no entregó el código. Espera unos segundos e intenta de nuevo.' });
+    }
+    logPanelAction(db, { userId: req.user!.id, connectionId: conn, action: 'pedir_codigo_vinculacion', at: ctx.now() });
+    return reply.redirect(`/c/${conn}/numero`, 303);
   });
 
   /** Página de confirmación (sin scripts: un segundo paso con su propio botón). */
@@ -155,7 +202,7 @@ export function numberRoutes(app: FastifyInstance, ctx: PanelContext): void {
       points: [
         'Se cierra la sesión: el teléfono deja de tener este dispositivo vinculado y el bot deja de responder.',
         'Las conversaciones, pagos y flujos quedan guardados.',
-        'Después puedes vincular este u otro teléfono con «Conectar» (muestra un QR nuevo).',
+        'Después puedes vincular este u otro teléfono con «Conectar» (con un QR o un código nuevo).',
       ],
       action: `/c/${conn}/desvincular`,
       button: 'Sí, desvincular',

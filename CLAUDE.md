@@ -30,6 +30,7 @@ Plataforma personal de WhatsApp (Baileys + TypeScript + SQLite + Claude). Decisi
 - IA solo a través de `src/ai/` (interfaces en `types.ts`); tests con `FakeClaudeClient`, nunca contra la API real. Modelo: `claude-haiku-5-5`.
 - Estado y seguimientos en la base de datos, nunca solo en memoria.
 - Panel (`src/panel/`): HTML solo con la plantilla `html` (escapa todo); cada ruta `/c/:conn/...` revisa el acceso del usuario; todo POST lleva `_csrf`; sin estilos ni scripts en línea (CSP). Ningún botón recarga la página ni borra lo escrito: lo hace `/static/suave.js` (`client-suave.ts`); un formulario nuevo es un `<form method="post">` normal que redirige (303) a su misma página o responde 4xx con el motivo en `[data-error]`. Tests de rutas con `fastify.inject` (`test/panel/`).
+- El panel es también la app del celular «Aló» (PWA, `src/panel/pwa.ts`): el service worker solo guarda la página «Sin conexión», nunca chats ni páginas con datos.
 - Las cuentas del panel requieren aprobación: `/registro` solo crea solicitudes pendientes.
 - Cada cuenta es dueña de sus números (`connections.owner_id`, tope `max_connections`, 5 por defecto) y ve solo esos; la administradora (`is_admin`) ve todo. El acceso se revisa con `canAccessConnection`/`userConnectionIds` (`src/db/repos/panel-users.ts`); los números eliminados (`archived_at`) no se ven ni cuentan para el tope, pero sus datos no se borran.
 - Nunca commitear `.env`, `data/`, `auth_state/` ni bases de datos.

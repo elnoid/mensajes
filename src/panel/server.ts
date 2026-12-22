@@ -20,7 +20,8 @@ import { aiTestRoutes } from './routes/ai-test.js';
 import { flowRoutes } from './routes/flows.js';
 import { funnelRoutes } from './routes/funnel.js';
 import { META_WEBHOOK_PATH, metaWebhookRoutes } from './routes/meta-webhook.js';
-import { loadSession } from './session.js';
+import { PWA_PATHS, pwaRoutes } from './pwa.js';
+import { loadSession, renewSession } from './session.js';
 import { CSS } from './styles.js';
 import type { PanelOptions } from './types.js';
 
@@ -45,6 +46,7 @@ const PUBLIC = new Set([
   '/static/lienzo.js',
   '/static/bandeja.js',
   '/favicon.ico',
+  ...PWA_PATHS,
 ]);
 
 const CHAT_FILE = /^\/c\/[^/]+\/chats\/\d+\/archivo\/\d+$/;
@@ -158,7 +160,11 @@ export async function buildPanel(opts: PanelOptions): Promise<FastifyInstance> {
         }
       }
     }
-    if (PUBLIC.has(url) || req.user) return;
+    if (PUBLIC.has(url)) return;
+    if (req.user) {
+      if (req.method === 'GET') renewSession(opts.db, req, reply, https, ctx.now());
+      return;
+    }
     if (req.method === 'GET' && (!req.headers['hx-request'] || req.headers['hx-boosted'])) {
       const next = url === '/' ? '' : `?siguiente=${encodeURIComponent(req.url)}`;
       return reply.redirect(`/login${next}`, 303);
@@ -198,6 +204,7 @@ export async function buildPanel(opts: PanelOptions): Promise<FastifyInstance> {
   app.get('/favicon.ico', (_req, reply) => reply.code(204).send());
   app.get('/salud', () => ({ ok: true }));
 
+  pwaRoutes(app);
   authRoutes(app, ctx);
   accountRoutes(app, ctx);
   connectionRoutes(app, ctx);

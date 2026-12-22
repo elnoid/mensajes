@@ -159,3 +159,49 @@ describe('panel: desvincular, conectar y eliminar', () => {
     expect(env.manager.status('otra')).toBe('open');
   });
 });
+
+describe('panel: vincular con código', () => {
+  it('pide el código para el teléfono, lo muestra en vez del QR y lo olvida al vincularse o vencer', async () => {
+    env = await panelWithBot();
+    await addUser(env.db, 'leo', { conns: ['otra'] });
+    const b = new Browser(env.app);
+    await b.login('leo');
+    const adapter = env.adapter('otra');
+    expect((await b.get('/c/otra/codigo')).headers.location).toBe('/c/otra/numero'); // ya está conectado
+    await adapter.simulateQr('qr-1');
+    expect((await b.get('/c/otra/numero')).body).toContain('href="/c/otra/codigo"');
+
+    await b.get('/c/otra/codigo');
+    expect((await b.post('/c/otra/codigo', { telefono: '1234 5678' })).statusCode).toBe(400);
+    expect(adapter.pairingRequests).toEqual([]);
+    expect((await b.post('/c/otra/codigo', { telefono: '+56 9 1111 2222' })).headers.location).toBe('/c/otra/numero');
+    expect(adapter.pairingRequests).toEqual(['56911112222']);
+    const page = (await b.get('/c/otra/estado')).body;
+    expect(page).toContain('DEMO-0001');
+    expect(page).toContain('+56 9 1111 2222');
+    expect(page).not.toContain('class="qr"');
+    await adapter.simulateQr('qr-2'); // el QR se renueva solo: el código sigue sirviendo
+    expect((await b.get('/c/otra/estado')).body).toContain('DEMO-0001');
+
+    await adapter.simulateStatus('reconnecting');
+    await adapter.simulateQr('qr-3');
+    expect((await b.get('/c/otra/estado')).body).not.toContain('DEMO-0001');
+    await b.post('/c/otra/codigo', { telefono: '911112222' });
+    await adapter.simulateStatus('open');
+    expect((await b.get('/c/otra/estado')).body).not.toContain('DEMO-');
+    await b.get('/c/otra/numero');
+    expect((await b.post('/c/otra/codigo', { telefono: '911112222' })).statusCode).toBe(503);
+  });
+
+  it('nadie pide códigos para el número de otra cuenta', async () => {
+    env = await panelWithBot();
+    await addUser(env.db, 'leo', { conns: ['otra'] });
+    const b = new Browser(env.app);
+    await b.login('leo');
+    await env.adapter('ventas').simulateQr('qr-1');
+    await b.get('/');
+    expect((await b.get('/c/ventas/codigo')).statusCode).toBe(404);
+    expect((await b.post('/c/ventas/codigo', { telefono: '911112222' })).statusCode).toBe(404);
+    expect(env.adapter('ventas').pairingRequests).toEqual([]);
+  });
+});

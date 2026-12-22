@@ -9,6 +9,7 @@ import {
 import { countPanelUsers, createPanelUser, findPanelUser, touchPanelUserLogin } from '../../db/repos/panel-users.js';
 import { field, type PanelContext, query } from '../context.js';
 import { html } from '../html.js';
+import { APP_NAME } from '../layout.js';
 import { icon } from '../icons.js';
 import { DisplayNameSchema, hashPassword, MIN_PASSWORD, PasswordSchema, UsernameSchema, verifyPassword } from '../passwords.js';
 import { endSession, startSession } from '../session.js';
@@ -29,8 +30,8 @@ function safeNext(next: string): string {
 
 /** Marca del panel arriba de las tarjetas de entrar y pedir cuenta. */
 const authBrand = html`<div class="acceso-marca">
-  <span class="acceso-logo" aria-hidden="true">${icon('chats')}</span>
-  <span><strong>mensajes</strong><small>Panel de tus conexiones de WhatsApp</small></span>
+  <img class="acceso-logo" src="/static/icono.svg" alt="" width="42" height="42">
+  <span><strong>${APP_NAME}</strong><small>Panel de tus conexiones de WhatsApp</small></span>
 </div>`;
 
 function loginForm(error: string | null, username: string, next: string) {

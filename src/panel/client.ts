@@ -10,14 +10,21 @@ export const TEMA_JS = String.raw`(function () {
   var root = document.documentElement;
   try {
     var t = localStorage.getItem('tema');
-    if (t === 'oscuro' || t === 'claro') root.setAttribute('data-tema', t);
+    if (t === 'oscuro' || t === 'claro') { root.setAttribute('data-tema', t); pintarBarra(t); }
   } catch (e) {}
+  // Color de la barra del teléfono (hora y batería) en la app instalada: el mismo de la cabecera.
+  function pintarBarra(tema) {
+    document.querySelectorAll('meta[name=theme-color]').forEach(function (m) {
+      m.setAttribute('content', tema === 'oscuro' ? '#1f1d29' : '#ffffff');
+    });
+  }
   document.addEventListener('click', function (ev) {
     var b = ev.target && ev.target.closest ? ev.target.closest('[data-tema-boton]') : null;
     if (!b) return;
     var actual = root.getAttribute('data-tema') || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'oscuro' : 'claro');
     var nuevo = actual === 'oscuro' ? 'claro' : 'oscuro';
     root.setAttribute('data-tema', nuevo);
+    pintarBarra(nuevo);
     try { localStorage.setItem('tema', nuevo); } catch (e) {}
   });
 })();
@@ -798,6 +805,19 @@ export const BANDEJA_JS = String.raw`(() => {
 })();
 `;
 
+/** App instalable: registra el service worker (src/panel/pwa.ts) y avisa cuando no hay conexión. */
+export const APP_JS = String.raw`(function () {
+  var sinRed = function (si) { document.documentElement.classList.toggle('sin-red', si); };
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(function () {});
+  window.addEventListener('offline', function () { sinRed(true); });
+  window.addEventListener('online', function () { sinRed(false); });
+  document.addEventListener('htmx:sendError', function () { sinRed(true); });
+  document.addEventListener('htmx:afterOnLoad', function () { sinRed(false); });
+  if (navigator.onLine === false) sinRed(true);
+})();
+`;
+
+export const APP_JS_VERSION = createHash('sha256').update(APP_JS).digest('hex').slice(0, 10);
 export const BANDEJA_JS_VERSION = createHash('sha256').update(BANDEJA_JS).digest('hex').slice(0, 10);
 export const TEMA_JS_VERSION = createHash('sha256').update(TEMA_JS).digest('hex').slice(0, 10);
 export const LIENZO_JS_VERSION = createHash('sha256').update(LIENZO_JS).digest('hex').slice(0, 10);

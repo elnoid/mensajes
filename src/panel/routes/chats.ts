@@ -264,7 +264,7 @@ export function chatRoutes(app: FastifyInstance, ctx: PanelContext): void {
           <label class="boton-redondo" title="Adjuntar imagen o PDF">${icon('clip')}<span class="oculto">Adjuntar imagen o PDF</span>
             <input type="file" name="archivo" accept="image/jpeg,image/png,application/pdf,.pdf"></label>
           <label class="escribir-texto"><span class="oculto">Mensaje para la clienta</span>
-            <textarea name="texto" rows="1" maxlength="${MAX_MANUAL_TEXT}" placeholder="Escribe tu respuesta…">${extra.draft ?? ''}</textarea></label>
+            <textarea name="texto" rows="1" maxlength="${MAX_MANUAL_TEXT}" placeholder="Responder…">${extra.draft ?? ''}</textarea></label>
           <button type="button" class="boton-redondo" data-grabar hidden title="Grabar nota de voz" aria-label="Grabar nota de voz">${icon('microfono')}</button>
           <button class="primario">Enviar</button>
         </div>
