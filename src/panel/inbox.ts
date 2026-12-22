@@ -131,6 +131,17 @@ export function byUrgency(a: InboxChat, b: InboxChat): number {
 
 const isActive = (r: InboxRow): boolean => (ACTIVE_RUN_STATUSES as readonly string[]).includes(r.run_status ?? '');
 
+/** A la ventana de 24 h le queda poco y la conversación todavía interesa. */
+export function expiresSoon(c: InboxChat): boolean {
+  return Boolean(c.window?.soon) && (c.waiting || isActive(c) || c.run_status === null);
+}
+
+/** Chats de esos números con algún mensaje desde `since` (para las notificaciones). */
+export function recentInbox(db: DB, numbers: Numbers, since: Date, now: Date, official: (connectionId: string) => boolean): InboxChat[] {
+  const raw = db.prepare(INBOX_SQL('AND lm.wa_timestamp >= @since')).all({ conns: idsJson(numbers), since: since.toISOString() }) as InboxRow[];
+  return raw.map((r) => toChat(r, now, official));
+}
+
 /** En qué vistas cae un chat. */
 function inVista(c: InboxChat, v: Vista, now: Date): boolean {
   switch (v) {
@@ -138,7 +149,7 @@ function inVista(c: InboxChat, v: Vista, now: Date): boolean {
       return c.waiting;
     case 'vencer':
       // Quien ya pagó o cerró no interesa, salvo que esté esperando.
-      return Boolean(c.window?.soon) && (c.waiting || isActive(c) || c.run_status === null);
+      return expiresSoon(c);
     case 'bot':
       return !c.waiting && isActive(c) && !isPausedRow(c, now);
     default:

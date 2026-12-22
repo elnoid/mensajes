@@ -501,4 +501,31 @@ export const migrations: string[] = [
     UNIQUE (connection_id, title)
   );
   `,
+  // 16: notificaciones en el teléfono (pedido del 2026-12-22): teléfonos suscritos (atados a su sesión: al salir se
+  // borran), qué quiere recibir cada cuenta y qué se envió ya (para no repetir tras un reinicio).
+  `
+  CREATE TABLE IF NOT EXISTS push_subscriptions (
+    id           INTEGER PRIMARY KEY,
+    user_id      INTEGER NOT NULL REFERENCES panel_users(id) ON DELETE CASCADE,
+    session_hash TEXT NOT NULL REFERENCES panel_sessions(token_hash) ON DELETE CASCADE,
+    endpoint     TEXT NOT NULL UNIQUE,
+    p256dh       TEXT NOT NULL,
+    auth         TEXT NOT NULL,
+    subject      TEXT NOT NULL,
+    created_at   TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS push_subscriptions_session ON push_subscriptions(session_hash);
+  CREATE TABLE IF NOT EXISTS push_prefs (
+    user_id    INTEGER PRIMARY KEY REFERENCES panel_users(id) ON DELETE CASCADE,
+    kinds_off  TEXT NOT NULL,
+    hide_names INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS push_sent (
+    user_id       INTEGER NOT NULL REFERENCES panel_users(id) ON DELETE CASCADE,
+    connection_id TEXT NOT NULL REFERENCES connections(id),
+    key           TEXT NOT NULL,
+    created_at    TEXT NOT NULL,
+    PRIMARY KEY (user_id, key)
+  ) WITHOUT ROWID;
+  `,
 ];

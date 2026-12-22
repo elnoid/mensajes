@@ -1,3 +1,4 @@
+import { FakePushSender } from '../push/types.js';
 import { deflateSync } from 'node:zlib';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -456,6 +457,7 @@ const app = await startPanel({
     },
   },
   dataDir,
+  push: new FakePushSender(),
   aiAvailable: true,
   metaAds,
   metaLogin,

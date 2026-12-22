@@ -59,6 +59,21 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(fetch(e.request).catch(() => caches.match(e.request)));
   }
 });
+self.addEventListener('push', (e) => {
+  const m = e.data ? e.data.json() : {};
+  e.waitUntil(self.registration.showNotification(m.title || ${JSON.stringify(APP_NAME)}, {
+    body: m.body || '', tag: m.tag, icon: '/static/icono-192.png', data: { url: m.url || '/' },
+  }));
+});
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const url = new URL(e.notification.data.url, location.origin).href;
+  e.waitUntil(self.clients.matchAll({ type: 'window' }).then(async (ws) => {
+    if (!ws.length) return self.clients.openWindow(url);
+    const w = await ws[0].focus();
+    return w.url === url ? w : w.navigate(url);
+  }));
+});
 `;
 
 /** Rutas de la app que no piden sesión: el teléfono las pide por su cuenta. */

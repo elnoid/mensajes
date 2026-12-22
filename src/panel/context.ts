@@ -73,6 +73,7 @@ export const NOTICES: Record<string, { kind: 'ok' | 'error' | 'info'; text: stri
     text: 'Solicitud enviada. Podrás entrar cuando la administradora del panel apruebe tu cuenta.',
   },
   sesion_terminada: { kind: 'info', text: 'Tu sesión terminó: entra de nuevo y vuelves a donde estabas.' },
+  notificaciones_guardadas: { kind: 'ok', text: 'Guardado.' },
   salida: { kind: 'info', text: 'Sesión cerrada.' },
 };
 
@@ -106,7 +107,7 @@ export class PanelContext {
     return typeof code === 'string' ? (NOTICES[code] ?? null) : null;
   }
 
-  render(req: FastifyRequest, reply: FastifyReply, o: Omit<PageOptions, 'user' | 'csrf' | 'connections' | 'demo'>): FastifyReply {
+  render(req: FastifyRequest, reply: FastifyReply, o: Omit<PageOptions, 'user' | 'csrf' | 'connections' | 'demo' | 'pushKey'>): FastifyReply {
     const notice = o.notice === undefined ? this.notice(req) : o.notice;
     return reply.type('text/html; charset=utf-8').send(
       page({
@@ -117,6 +118,7 @@ export class PanelContext {
         connections: this.navConnections(req),
         pendingRequests: isAdmin(req.user) ? countPanelUsers(this.db, 'pending') : 0,
         demo: this.opts.demo ?? false,
+        pushKey: this.opts.push?.publicKey ?? null,
         allNumbers: query(req, 'numeros') === 'todos',
       }),
     );

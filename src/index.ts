@@ -1,5 +1,7 @@
 import { GraphMetaAdsClient } from './ads/graph-client.js';
 import { GraphMetaLogin } from './ads/login.js';
+import { PushWatcher } from './push/watcher.js';
+import { WebPushSender } from './push/web-push-sender.js';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import qrcode from 'qrcode-terminal';
@@ -112,15 +114,20 @@ async function main(): Promise<void> {
     },
   });
 
+  const live = liveFromManager(manager, (id) => setups.get(id), config.devTimeScale, (id) =>
+    loadConnectionSetup(config, id, flowOwnerOf(db, id)),
+  );
+  const push = config.panel.port > 0 ? new WebPushSender(config.dataDir, log) : null;
+  const pushWatcher = push ? new PushWatcher({ db, log, clock: systemClock, sender: push, live }) : null;
+  pushWatcher?.start();
   const panel =
     config.panel.port > 0
       ? await startPanel({
           db,
           log,
           clock: systemClock,
-          live: liveFromManager(manager, (id) => setups.get(id), config.devTimeScale, (id) =>
-            loadConnectionSetup(config, id, flowOwnerOf(db, id)),
-          ),
+          live,
+          ...(push ? { push } : {}),
           https: config.panel.https,
           aiAvailable: Boolean(config.anthropicApiKey),
           ...(claudeAi ? { aiTester: claudeAi } : {}),
@@ -143,6 +150,7 @@ async function main(): Promise<void> {
 
   const shutdown = async (signal: string): Promise<void> => {
     log.info({ signal }, 'deteniendo');
+    pushWatcher?.stop();
     await panel?.close();
     await manager.stopAll();
     db.close();

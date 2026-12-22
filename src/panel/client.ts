@@ -805,7 +805,7 @@ export const BANDEJA_JS = String.raw`(() => {
 })();
 `;
 
-/** App instalable: registra el service worker (src/panel/pwa.ts) y avisa cuando no hay conexión. */
+/** App instalable: registra el service worker (src/panel/pwa.ts), avisa cuando no hay conexión y activa las notificaciones. */
 export const APP_JS = String.raw`(function () {
   var sinRed = function (si) { document.documentElement.classList.toggle('sin-red', si); };
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(function () {});
@@ -814,6 +814,90 @@ export const APP_JS = String.raw`(function () {
   document.addEventListener('htmx:sendError', function () { sinRed(true); });
   document.addEventListener('htmx:afterOnLoad', function () { sinRed(false); });
   if (navigator.onLine === false) sinRed(true);
+
+  // ── Notificaciones ──
+  // El teléfono las recibe para la cuenta que las activó: si entra otra, tiene que activarlas ella.
+  var soporta = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  var MARCA = 'notificaciones';
+  var cabecera = function () { return document.querySelector('.cabecera[data-cuenta]'); };
+  var cuenta = function () { var c = cabecera(); return c ? c.dataset.cuenta : ''; };
+  var marcada = function () { try { return localStorage.getItem(MARCA) || ''; } catch (e) { return ''; } };
+  var marcar = function (v) { try { if (v) localStorage.setItem(MARCA, v); else localStorage.removeItem(MARCA); } catch (e) {} };
+  var suscripcion = function () { return navigator.serviceWorker.ready.then(function (r) { return r.pushManager.getSubscription(); }); };
+
+  function bytes(b64) {
+    var s = atob(b64.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((b64.length + 3) % 4));
+    return Uint8Array.from(s, function (c) { return c.charCodeAt(0); });
+  }
+  function igual(a, b) { return Boolean(a) && a.byteLength === b.length && new Uint8Array(a).every(function (x, i) { return x === b[i]; }); }
+  async function enviar(ruta, datos) {
+    var campo = document.querySelector('.cabecera input[name=_csrf]');
+    var res = await fetch('/notificaciones/' + ruta, {
+      method: 'POST', body: new URLSearchParams(Object.assign({ _csrf: campo ? campo.value : '' }, datos)),
+    });
+    if (!res.ok || res.redirected) throw new Error('respuesta ' + res.status);
+  }
+  async function suscribir() {
+    var quien = cuenta();
+    var clave = bytes(cabecera().dataset.pushClave);
+    var reg = await navigator.serviceWorker.ready;
+    var sub = await reg.pushManager.getSubscription();
+    if (sub && !igual(sub.options.applicationServerKey, clave)) { await sub.unsubscribe(); sub = null; }
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: clave });
+    var j = sub.toJSON();
+    await enviar('dispositivo', { endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth });
+    marcar(quien);
+  }
+  async function pintar() {
+    if (!document.querySelector('[data-push-estado]')) return;
+    var estado = 'apagado';
+    if (!soporta) estado = 'sin-soporte';
+    else if (Notification.permission === 'denied') estado = 'bloqueado';
+    else if (Notification.permission === 'granted' && marcada() === cuenta() && await suscripcion()) estado = 'encendido';
+    document.querySelectorAll('[data-push-estado]').forEach(function (d) { d.hidden = d.dataset.pushEstado !== estado; });
+  }
+  function decir(texto) {
+    var p = document.querySelector('[data-push-mensaje]');
+    if (p) { p.textContent = texto; p.hidden = !texto; }
+  }
+  var ACCIONES = {
+    activar: async function () {
+      if (await Notification.requestPermission() !== 'granted') return;
+      try { await suscribir(); } catch (e) { decir('No se pudieron activar. Revisa tu internet e intenta de nuevo.'); }
+    },
+    desactivar: async function () {
+      var sub = await suscripcion();
+      if (sub) { await enviar('quitar', { endpoint: sub.endpoint }); await sub.unsubscribe(); }
+      marcar('');
+    },
+    probar: async function () {
+      var sub = await suscripcion();
+      await enviar('probar', { endpoint: sub.endpoint });
+      decir('Enviada: debería llegarte en unos segundos.');
+    },
+  };
+  document.addEventListener('click', async function (e) {
+    var b = e.target.closest && e.target.closest('[data-push]');
+    if (!b) return;
+    b.disabled = true;
+    decir('');
+    try { await ACCIONES[b.dataset.push](); }
+    catch (err) { decir('No se pudo. Intenta de nuevo en un momento.'); }
+    b.disabled = false;
+    void pintar();
+  });
+  // Al abrir la app o volver a entrar, el servidor recibe de nuevo la suscripción (el navegador puede cambiarla).
+  var sincronizada = '';
+  function alDia() {
+    void pintar();
+    var c = cuenta();
+    if (!c) { sincronizada = ''; return; }
+    if (c === sincronizada || !soporta || Notification.permission !== 'granted' || marcada() !== c || !cabecera().dataset.pushClave) return;
+    sincronizada = c;
+    suscribir().then(pintar, function () { sincronizada = ''; });
+  }
+  document.addEventListener('htmx:afterSettle', alDia);
+  alDia();
 })();
 `;
 

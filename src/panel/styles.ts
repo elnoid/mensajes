@@ -110,7 +110,9 @@ small { display: block; font-size: .82rem; }
 @media (max-width: 760px) {
   .marca, .ocultar-movil { display: none; }
   .cabecera { gap: .5rem; }
-  .selector-nombre { max-width: 52vw; }
+  .selector { min-width: 0; }
+  .selector-nombre { max-width: 52vw; min-width: 0; }
+  .usuario { flex: none; }
   body:has(.secciones) main { padding-bottom: calc(5rem + env(safe-area-inset-bottom)); }
   .secciones { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: grid; grid-template-columns: repeat(5, 1fr);
     background: var(--tarjeta); border-top: 1px solid var(--borde); padding: .25rem .25rem max(.35rem, env(safe-area-inset-bottom)); }
@@ -143,6 +145,7 @@ a.tarjeta:hover { border-color: var(--acento); }
 .estado-neutro { background: var(--gris-suave); color: var(--sutil); }
 .codigo-vincular { margin: 1rem 0; text-align: center; font: 700 clamp(1.7rem, 9vw, 2.4rem)/1.2 var(--mono); letter-spacing: .08em;
   white-space: nowrap; user-select: all; }
+[data-push-mensaje][hidden] { display: none; }
 .qr { margin: 1rem 0; text-align: center; }
 .qr svg { width: min(280px, 100%); height: auto; background: #fff; border-radius: 8px; }
 .qr figcaption { font-size: .85rem; color: var(--sutil); }

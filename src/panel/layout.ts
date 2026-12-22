@@ -20,6 +20,8 @@ export type PageOptions = {
   pendingRequests?: number;
   notice?: { kind: 'ok' | 'error' | 'info'; text: string } | null;
   demo?: boolean;
+  /** Clave pública de las notificaciones (null: no se ofrecen). */
+  pushKey?: string | null;
   /** Se están viendo todos los números de la cuenta: se conserva al cambiar de sección. */
   allNumbers?: boolean;
 };
@@ -65,7 +67,7 @@ export function page(o: PageOptions): string {
   /** Al cambiar de número se sigue en la misma sección. */
   const here = SECTIONS.find((s) => s.id === o.current?.section)?.path ?? '';
   const header = o.user
-    ? html`<header class="cabecera">
+    ? html`<header class="cabecera" data-cuenta="${o.user.id}" data-push-clave="${o.pushKey ?? ''}">
         <a class="marca" href="/">${APP_NAME}</a>
         ${current
           ? html`<details class="selector">
@@ -92,6 +94,7 @@ export function page(o: PageOptions): string {
                 ? html`<span class="contador">${o.pendingRequests}</span>`
                 : ''}</a>`
             : ''}
+          ${o.pushKey ? html`<a href="/notificaciones" title="Notificaciones" aria-label="Notificaciones">${icon('campana')}</a>` : ''}
           <button type="button" class="boton-icono tema-boton" data-tema-boton title="Modo claro u oscuro"
             aria-label="Cambiar entre modo claro y oscuro">${icon('luna', 'i-luna')}${icon('sol', 'i-sol')}</button>
           <span class="nombre ocultar-movil">${o.user.name}</span>

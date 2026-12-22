@@ -9,6 +9,7 @@ import { field, PanelContext } from './context.js';
 import { html } from './html.js';
 import { accountRoutes } from './routes/accounts.js';
 import { authRoutes } from './routes/auth.js';
+import { notificationRoutes } from './routes/notifications.js';
 import { chatRoutes } from './routes/chats.js';
 import { numberRoutes } from './routes/numbers.js';
 import { cloudRoutes } from './routes/cloud.js';
@@ -207,6 +208,7 @@ export async function buildPanel(opts: PanelOptions): Promise<FastifyInstance> {
   pwaRoutes(app);
   authRoutes(app, ctx);
   accountRoutes(app, ctx);
+  notificationRoutes(app, ctx);
   connectionRoutes(app, ctx);
   numberRoutes(app, ctx);
   cloudRoutes(app, ctx);

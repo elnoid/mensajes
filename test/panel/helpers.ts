@@ -6,6 +6,7 @@ import { createPanelUser, setConnectionOwner } from '../../src/db/repos/panel-us
 import { hashPassword } from '../../src/panel/passwords.js';
 import { buildPanel } from '../../src/panel/server.js';
 import type { PanelOptions } from '../../src/panel/types.js';
+import { FakePushSender } from '../../src/push/types.js';
 import { liveFromManager } from '../../src/panel/start.js';
 import { flowOwnerOf } from '../../src/db/repos/flows.js';
 import { loadConnectionSetup } from '../../src/flows/loader.js';
@@ -163,7 +164,9 @@ export async function panelWithBot(
   const tester = { intents: new FakeIntentClassifier(), when: new FakeWhenParser(), replies: new FakeReplyWriter() };
   const metaAds = new FakeMetaAdsClient();
   const metaLogin = new FakeMetaLogin(metaAds.validToken);
+  const push = new FakePushSender();
   const app = await buildPanel({
+    push,
     db: bot.db,
     log: silentLog,
     clock: bot.clock,
@@ -185,6 +188,7 @@ export async function panelWithBot(
     tester,
     metaAds,
     metaLogin,
+    push,
     async close() {
       await app.close();
       await bot.manager.stopAll();
