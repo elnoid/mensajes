@@ -1,4 +1,4 @@
-import type { MessageType } from '../../whatsapp/adapter.js';
+import type { DeliveryStatus, MessageType } from '../../whatsapp/adapter.js';
 import { type DB, nowIso } from '../database.js';
 
 export type SentBy = 'contact' | 'flow' | 'ai' | 'human' | 'system';
@@ -11,6 +11,8 @@ export type NewMessage = {
   type: MessageType | 'call';
   body?: string | null;
   mediaPath?: string | null;
+  /** Nombre visible de un documento recibido. */
+  fileName?: string | null;
   sentBy: SentBy;
   offline?: boolean;
   waTimestamp: Date;
@@ -28,6 +30,11 @@ export type MessageRow = {
   sent_by: SentBy;
   offline: number;
   wa_timestamp: string;
+  /** Entrega de lo enviado (null: no se sabe). */
+  status: DeliveryStatus | null;
+  /** Motivo si falló la entrega. */
+  status_detail: string | null;
+  file_name: string | null;
 };
 
 /** Inserta el mensaje si no existe. Devuelve false si ya estaba (evento duplicado). */
@@ -35,8 +42,8 @@ export function insertMessage(db: DB, m: NewMessage): boolean {
   const info = db
     .prepare(
       `INSERT OR IGNORE INTO messages
-       (connection_id, contact_id, wa_message_id, direction, type, body, media_path, sent_by, offline, wa_timestamp)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (connection_id, contact_id, wa_message_id, direction, type, body, media_path, file_name, sent_by, offline, wa_timestamp)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       m.connectionId,
@@ -46,6 +53,7 @@ export function insertMessage(db: DB, m: NewMessage): boolean {
       m.type,
       m.body ?? null,
       m.mediaPath ?? null,
+      m.fileName ?? null,
       m.sentBy,
       m.offline ? 1 : 0,
       nowIso(m.waTimestamp),
@@ -70,6 +78,28 @@ export function setMessageMediaPath(db: DB, connectionId: string, waMessageId: s
     connectionId,
     waMessageId,
   );
+}
+
+export function getMessage(db: DB, connectionId: string, contactId: number, id: number): MessageRow | undefined {
+  return db.prepare('SELECT * FROM messages WHERE connection_id = ? AND contact_id = ? AND id = ?').get(connectionId, contactId, id) as
+    | MessageRow
+    | undefined;
+}
+
+export function getMessageByWaId(db: DB, connectionId: string, waMessageId: string): MessageRow | undefined {
+  return db.prepare('SELECT * FROM messages WHERE connection_id = ? AND wa_message_id = ?').get(connectionId, waMessageId) as
+    | MessageRow
+    | undefined;
+}
+
+const RANK = `CASE %s WHEN 'sent' THEN 1 WHEN 'delivered' THEN 2 WHEN 'read' THEN 3 WHEN 'failed' THEN 4 ELSE 0 END`;
+
+/** Anota la entrega de un mensaje enviado. Nunca retrocede (los avisos pueden llegar desordenados). */
+export function setMessageStatus(db: DB, connectionId: string, waMessageId: string, status: DeliveryStatus, detail?: string): void {
+  db.prepare(
+    `UPDATE messages SET status = @status, status_detail = @detail
+     WHERE connection_id = @conn AND wa_message_id = @id AND direction = 'out' AND ${RANK.replace('%s', 'status')} < ${RANK.replace('%s', '@status')}`,
+  ).run({ status, detail: detail ?? null, conn: connectionId, id: waMessageId });
 }
 
 /** Textos que escribió la clienta después de `since` (del más antiguo al más nuevo). */

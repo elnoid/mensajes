@@ -19,10 +19,10 @@ export type Scope = {
   suffix: string;
 };
 
-export function scopeFor(ctx: PanelContext, req: FastifyRequest, conn: string): Scope {
+export function scopeFor(ctx: PanelContext, req: FastifyRequest, conn: string, view = query(req, 'numeros')): Scope {
   const owner = getConnection(ctx.db, conn)?.owner_id ?? null;
   const numbers = ownerConnections(ctx.db, owner).filter((c) => canAccessConnection(ctx.db, req.user!, c.id));
-  const all = query(req, 'numeros') === 'todos' && numbers.length > 1;
+  const all = view === 'todos' && numbers.length > 1;
   return { conn, all, ids: all ? numbers.map((c) => c.id) : [conn], numbers, suffix: all ? 'numeros=todos' : '' };
 }
 

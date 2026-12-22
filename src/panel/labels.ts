@@ -72,3 +72,6 @@ export function messagePreview(type: string, body: string | null): string {
       return b || `[${type}]`;
   }
 }
+
+/** Entrega de un mensaje enviado. */
+export const DELIVERY: Record<string, string> = { sent: 'Enviado', delivered: 'Entregado', read: 'Leído', failed: 'No se entregó' };

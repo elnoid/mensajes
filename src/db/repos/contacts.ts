@@ -37,6 +37,14 @@ function mergeInto(db: DB, connectionId: string, keepId: number, dropId: number,
   const args = [keepId, connectionId, dropId] as const;
   db.prepare('UPDATE messages SET contact_id = ? WHERE connection_id = ? AND contact_id = ?').run(...args);
   db.prepare('UPDATE OR IGNORE chat_state SET contact_id = ? WHERE connection_id = ? AND contact_id = ?').run(...args);
+  // Si los dos tenían estado, se juntan la nota y hasta dónde se leyó (la pausa es la de keepId).
+  db.prepare(
+    `UPDATE chat_state SET
+       note = CASE WHEN d.note IS NULL THEN chat_state.note WHEN chat_state.note IS NULL THEN d.note ELSE chat_state.note || char(10) || d.note END,
+       read_message_id = NULLIF(MAX(COALESCE(chat_state.read_message_id, 0), COALESCE(d.read_message_id, 0)), 0)
+     FROM (SELECT note, read_message_id FROM chat_state WHERE connection_id = ? AND contact_id = ?) d
+     WHERE connection_id = ? AND contact_id = ?`,
+  ).run(connectionId, dropId, connectionId, keepId);
   db.prepare('DELETE FROM chat_state WHERE connection_id = ? AND contact_id = ?').run(connectionId, dropId);
   db.prepare('UPDATE OR IGNORE contact_tags SET contact_id = ? WHERE connection_id = ? AND contact_id = ?').run(...args);
   db.prepare('DELETE FROM contact_tags WHERE connection_id = ? AND contact_id = ?').run(connectionId, dropId);

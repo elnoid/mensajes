@@ -51,6 +51,15 @@ export function liveFromManager(
       if (!contact) return { ok: false, reason: 'No existe ese chat.' };
       return sendManual(rt, contact, msg);
     },
+    official: (id) => Boolean(manager.runtime(id)?.adapter.official),
+    approveReceipt: async (id, contactId, waMessageId, amount, by) => {
+      const rt = manager.runtime(id);
+      const engine = manager.engine(id);
+      if (!rt || !engine || manager.status(id) !== 'open') return { ok: false, reason: 'El número no está conectado: revisa su estado en «Resumen».' };
+      const contact = getContact(rt.db, id, contactId);
+      if (!contact) return { ok: false, reason: 'No existe ese chat.' };
+      return engine.approveReceipt(contact, waMessageId, amount, by);
+    },
     timeScale,
   };
 }

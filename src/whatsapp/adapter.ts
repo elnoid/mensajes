@@ -33,7 +33,7 @@ export type IncomingMessage = {
   fromMe: boolean;
   type: MessageType;
   text?: string;
-  /** Tipo de archivo de imágenes y documentos (p. ej. image/jpeg, application/pdf). */
+  /** Tipo de archivo de imágenes, documentos, audios y videos (p. ej. image/jpeg, application/pdf). */
   mimetype?: string;
   /** Nombre visible de un documento. */
   fileName?: string;
@@ -68,6 +68,12 @@ export type OutgoingTemplate = { name: string; language: string; params: string[
 /** Ventana de atención de la API oficial: se escribe libremente hasta 24 h después del último mensaje de la clienta. */
 export const SERVICE_WINDOW_MS = 24 * 60 * 60 * 1000;
 
+/** Entrega de un mensaje enviado, según WhatsApp. */
+export type DeliveryStatus = 'sent' | 'delivered' | 'read' | 'failed';
+
+/** Tope de un archivo recibido: más grande no se descarga (queda solo su descripción en el chat). */
+export const MAX_DOWNLOAD_BYTES = 25 * 1024 * 1024;
+
 /** Presencia visible en el chat: "escribiendo…", "grabando audio…" o nada. */
 export type ChatPresence = 'composing' | 'recording' | 'paused';
 
@@ -82,6 +88,8 @@ export type AdapterEvents = {
   /** Texto del QR para emparejar (se muestra en terminal o panel, nunca se guarda). */
   qr: string;
   status: ConnectionStatus;
+  /** Cambió la entrega de un mensaje enviado (`detail`: motivo si falló). */
+  delivery: { id: string; status: DeliveryStatus; detail?: string };
 };
 
 export type Handler<T> = (payload: T) => void | Promise<void>;
@@ -117,7 +125,7 @@ export interface WhatsAppAdapter {
    * crea. Solo funciona en números de WhatsApp Business: si no se puede, devuelve el motivo sin lanzar.
    */
   labelChat(chatId: string, label: string): Promise<LabelResult>;
-  /** Descarga la imagen o documento de un mensaje recibido hace poco (null si no se puede). */
+  /** Descarga el archivo de un mensaje recibido hace poco (null si no se puede o pesa más de MAX_DOWNLOAD_BYTES). */
   downloadMedia(msg: IncomingMessage): Promise<Buffer | null>;
   on<E extends keyof AdapterEvents>(event: E, handler: Handler<AdapterEvents[E]>): void;
 }

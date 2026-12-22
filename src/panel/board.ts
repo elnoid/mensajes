@@ -1,9 +1,10 @@
 import type { DB } from '../db/database.js';
 import { fmtShort } from './html.js';
-import { JOB_KIND, messagePreview, runLabel } from './labels.js';
-import { type BoardRow, flowDefinitionById } from './queries.js';
+import { type InboxChat, isPausedRow } from './inbox.js';
+import { JOB_KIND, runLabel } from './labels.js';
+import { flowDefinitionById } from './queries.js';
 
-/** Lo que el tablero necesita de un flujo: pasos por secuencia y etiquetas de las intenciones. */
+/** Lo que la bandeja necesita de un flujo: pasos por secuencia y etiquetas de las intenciones. */
 type FlowInfo = { sequences: Record<string, string[]>; intentTags: Record<string, string> };
 
 function readFlowInfo(def: unknown): FlowInfo {
@@ -25,23 +26,26 @@ export function humanize(id: string): string {
   return s ? s[0]!.toUpperCase() + s.slice(1) : s;
 }
 
-export type Card = {
-  row: BoardRow;
-  reason: string;
-  /** Avance en la secuencia actual (solo mientras el bot conversa). */
-  progress: { step: number; total: number; label: string } | null;
-  urgent: boolean;
-};
+export type Tone = 'alerta' | 'acento' | 'ok' | 'gris';
+
+/** Una frase de en qué está el chat, con su color. */
+export type Card = { row: InboxChat; state: string; tone: Tone };
 
 const money = (n: number): string => `$${n.toLocaleString('es-CL')}`;
 
-/** Convierte filas del tablero en tarjetas: una frase de por qué está ahí y el avance. */
+/** "1 h 10 min", "25 min". */
+export function fmtLeft(ms: number): string {
+  const min = Math.max(1, Math.floor(ms / 60_000));
+  const h = Math.floor(min / 60);
+  return h === 0 ? `${min} min` : min % 60 === 0 ? `${h} h` : `${h} h ${min % 60} min`;
+}
+
+/** Convierte filas de la bandeja en fichas: por qué te espera o qué está haciendo el bot. */
 export class BoardDescriber {
   private readonly flows = new Map<number, FlowInfo>();
 
   constructor(
     private readonly db: DB,
-    private readonly connectionId: string,
     private readonly now: Date,
     private readonly timezone: string,
   ) {}
@@ -60,47 +64,52 @@ export class BoardDescriber {
     return fmtShort(iso, this.now, this.timezone);
   }
 
-  describe(r: BoardRow): Card {
-    const flow = this.flow(r.flow_id);
-    let progress: Card['progress'] = null;
-    if (flow && r.run_sequence && r.run_step && (r.run_status === 'running' || r.run_status === 'waiting_reply')) {
-      const steps = flow.sequences[r.run_sequence] ?? [];
-      const i = steps.indexOf(r.run_step);
-      if (i >= 0) progress = { step: i + 1, total: steps.length, label: humanize(r.run_step) };
-    }
-    return { row: r, reason: this.reason(r, flow), progress, urgent: r.carril === 'atencion' };
+  describe(r: InboxChat): Card {
+    const left = r.window?.soon ? `Ventana vence en ${fmtLeft(new Date(r.window.closesAt).getTime() - this.now.getTime())}` : null;
+    const closed = r.window && !r.window.open ? 'solo con plantilla' : null;
+    if (r.waiting) return { row: r, state: [this.pending(r), left ?? closed].filter(Boolean).join(' · '), tone: 'alerta' };
+    const [state, tone] = this.status(r);
+    if (left && tone !== 'ok') return { row: r, state: `${left} · ${state}`, tone: 'acento' };
+    return { row: r, state: [state, closed].filter(Boolean).join(' · '), tone };
   }
 
-  private reason(r: BoardRow, flow: FlowInfo | null): string {
+  /** Por qué te espera. */
+  private pending(r: InboxChat): string {
+    if (r.pay_status === 'doubtful' && r.run_status !== 'paid') return `Revisa su comprobante${r.pay_reason ? `: ${r.pay_reason}` : ''}`;
+    if (isPausedRow(r, this.now)) return 'Bot pausado, te toca responder';
+    if (r.ai_needs_human) return 'La IA pide que respondas tú';
+    if (r.run_status === null) return 'Escribió fuera del flujo';
+    if (r.run_status === 'waiting_payment' && r.last_direction === 'out' && r.last_intent) {
+      const tag = this.flow(r.flow_id)?.intentTags[r.last_intent] ?? humanize(r.last_intent);
+      return `«${tag}»: falta el comprobante`;
+    }
+    if (r.run_status === 'paid') return 'Ya pagó y te escribió';
+    return 'Te escribió y nadie le ha respondido';
+  }
+
+  private status(r: InboxChat): [string, Tone] {
     const next = r.next_job_at ? this.when(r.next_job_at) : '';
-    if (r.paused_until && r.paused_until > this.now.toISOString()) return `Bot pausado hasta ${this.when(r.paused_until)}`;
-    if (r.pay_status === 'doubtful' && r.run_status !== 'paid') {
-      return `Comprobante por revisar${r.pay_reason ? `: ${r.pay_reason}` : ''}`;
-    }
-    if (!r.run_status) {
-      const preview = messagePreview(r.last_type, r.last_body).slice(0, 80);
-      return r.last_direction === 'in' ? `Escribió fuera del flujo: «${preview}»` : 'Sin flujo';
-    }
+    if (isPausedRow(r, this.now)) return [`Bot pausado hasta ${this.when(r.paused_until!)}`, 'gris'];
     switch (r.run_status) {
-      case 'running':
-        return 'Recibiendo los mensajes del flujo';
-      case 'waiting_reply':
-        return next ? `Esperando su respuesta · próximo envío ${next}` : 'Esperando su respuesta';
-      case 'asking_when':
-        return 'Le preguntamos cuándo puede hacer el aporte';
-      case 'waiting_payment': {
-        if (next && r.next_job_kind === 'reminder') return `Pidió que le recordemos ${next}`;
-        if (next) return `Próximo ${JOB_KIND[r.next_job_kind ?? ''] ?? 'envío'} ${next}`;
-        if (r.last_intent) {
-          const tag = flow?.intentTags[r.last_intent] ?? humanize(r.last_intent);
-          return `«${tag}»: revisa si llegó el aporte`;
-        }
-        return r.last_direction === 'out' ? `Último seguimiento ${this.when(r.last_at)}, sin respuesta` : 'Respondió; revisa el chat';
+      case null:
+        return ['Sin flujo', 'gris'];
+      case 'running': {
+        const steps = (r.run_sequence && this.flow(r.flow_id)?.sequences[r.run_sequence]) || [];
+        const i = r.run_step ? steps.indexOf(r.run_step) : -1;
+        return [`El bot está enviando${i >= 0 ? `, paso ${i + 1} de ${steps.length}` : ''}`, 'gris'];
       }
+      case 'waiting_reply':
+        return [next ? `Esperando su respuesta · próximo envío ${next}` : 'Esperando su respuesta', 'gris'];
+      case 'asking_when':
+        return ['Le preguntamos cuándo puede hacer el aporte', 'gris'];
+      case 'waiting_payment':
+        if (next && r.next_job_kind === 'reminder') return [`Pidió que le recordemos ${next}`, 'gris'];
+        if (next) return [`Esperando aporte · ${JOB_KIND[r.next_job_kind ?? ''] ?? 'envío'} ${next}`, 'gris'];
+        return ['Esperando aporte', 'gris'];
       case 'paid':
-        return r.paid_amount ? `Aporte de ${money(r.paid_amount)} confirmado` : 'Aporte confirmado';
+        return [r.paid_amount ? `Pagó ${money(r.paid_amount)}` : 'Pagó', 'ok'];
       default:
-        return runLabel(r.run_status, r.run_end_reason);
+        return [runLabel(r.run_status, r.run_end_reason), 'gris'];
     }
   }
 }

@@ -3,6 +3,7 @@ import {
   type AdapterEvents,
   type ChatPresence,
   type ConnectionStatus,
+  type DeliveryStatus,
   type Handler,
   type IncomingCall,
   type IncomingMessage,
@@ -181,6 +182,11 @@ export class FakeAdapter implements WhatsAppAdapter {
 
   async emitMessage(msg: IncomingMessage): Promise<void> {
     await this.emitter.emit('message', msg);
+  }
+
+  /** Simula el aviso de entrega de un mensaje enviado. */
+  async simulateDelivery(id: string, status: DeliveryStatus, detail?: string): Promise<void> {
+    await this.emitter.emit('delivery', { id, status, ...(detail ? { detail } : {}) });
   }
 
   async simulateCall(partial: SimulatedCall): Promise<void> {

@@ -477,4 +477,28 @@ export const migrations: string[] = [
   );
   CREATE INDEX IF NOT EXISTS panel_notices_conn ON panel_notices(connection_id, read_at, id);
   `,
+  // 15: bandeja de Chats (pedido del 2026-12-22): hasta qué mensaje se leyó cada chat, «no requiere respuesta»,
+  // nota privada, estado de entrega de lo enviado (enviado/entregado/leído/falló), nombre de los documentos
+  // recibidos y respuestas rápidas de cada número. Lo que ya había queda como leído.
+  `
+  ALTER TABLE chat_state ADD COLUMN read_message_id INTEGER;
+  ALTER TABLE chat_state ADD COLUMN handled_at TEXT;
+  ALTER TABLE chat_state ADD COLUMN note TEXT;
+  ALTER TABLE messages ADD COLUMN status TEXT;
+  ALTER TABLE messages ADD COLUMN status_detail TEXT;
+  ALTER TABLE messages ADD COLUMN file_name TEXT;
+  INSERT INTO chat_state (connection_id, contact_id, read_message_id)
+    SELECT connection_id, contact_id, MAX(id) FROM messages WHERE true GROUP BY connection_id, contact_id
+    ON CONFLICT (connection_id, contact_id) DO UPDATE SET read_message_id = excluded.read_message_id;
+  CREATE INDEX messages_inbox ON messages(connection_id, contact_id, direction, wa_timestamp, type, sent_by);
+  CREATE INDEX flow_events_contact ON flow_events(connection_id, contact_id, event);
+  CREATE TABLE quick_replies (
+    id            INTEGER PRIMARY KEY,
+    connection_id TEXT NOT NULL REFERENCES connections(id),
+    title         TEXT NOT NULL,
+    text          TEXT NOT NULL,
+    created_at    TEXT NOT NULL,
+    UNIQUE (connection_id, title)
+  );
+  `,
 ];

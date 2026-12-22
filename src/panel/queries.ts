@@ -9,7 +9,7 @@ import { ACTIVE_RUN_STATUSES } from '../db/repos/runs.js';
 export type Numbers = string | string[];
 
 /** Lista de números como JSON, para `connection_id IN (SELECT value FROM json_each(?))`. */
-const idsJson = (n: Numbers): string => JSON.stringify(typeof n === 'string' ? [n] : n);
+export const idsJson = (n: Numbers): string => JSON.stringify(typeof n === 'string' ? [n] : n);
 const IN_IDS = 'IN (SELECT value FROM json_each(?))';
 
 const ACTIVE_IN = `(${ACTIVE_RUN_STATUSES.map((s) => `'${s}'`).join(', ')})`;
@@ -26,7 +26,8 @@ export const ESTADOS = {
 } as const;
 export type Estado = keyof typeof ESTADOS;
 
-export type ChatFilters = { q?: string; tag?: string; estado?: Estado; paso?: string };
+/** `id`: un solo chat (para saber en qué está el que se tiene abierto). */
+export type ChatFilters = { q?: string; tag?: string; estado?: Estado; paso?: string; id?: number };
 
 export type ChatListRow = {
   id: number;
@@ -51,15 +52,23 @@ export type ChatListRow = {
   tags: string | null;
 };
 
-function chatWhere(f: ChatFilters, now: Date): { sql: string; params: Record<string, unknown> } {
+export function chatWhere(f: ChatFilters, now: Date): { sql: string; params: Record<string, unknown> } {
   const conds: string[] = [];
   const params: Record<string, unknown> = { now: nowIso(now) };
   const q = f.q?.trim();
   if (q) {
     const digits = q.replace(/\D/g, '');
-    conds.push(`(c.name LIKE @q ESCAPE '\\' ${digits.length >= 3 ? 'OR c.phone LIKE @digits' : ''})`);
+    // También lo que se dijo en el chat, desde 3 letras.
+    const body = q.length >= 3
+      ? `OR EXISTS (SELECT 1 FROM messages b WHERE b.connection_id = c.connection_id AND b.contact_id = c.id AND b.body LIKE @q ESCAPE '\\')`
+      : '';
+    conds.push(`(c.name LIKE @q ESCAPE '\\' ${digits.length >= 3 ? 'OR c.phone LIKE @digits' : ''} ${body})`);
     params.q = `%${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
     if (digits.length >= 3) params.digits = `%${digits}%`;
+  }
+  if (f.id !== undefined) {
+    conds.push('c.id = @id');
+    params.id = f.id;
   }
   if (f.tag) {
     conds.push(`EXISTS (SELECT 1 FROM contact_tags ct JOIN tags t ON t.id = ct.tag_id
@@ -98,7 +107,7 @@ function chatWhere(f: ChatFilters, now: Date): { sql: string; params: Record<str
   return { sql: conds.length ? `AND ${conds.join(' AND ')}` : '', params };
 }
 
-const CHAT_SELECT = `
+export const CHAT_SELECT = `
   SELECT c.id, c.connection_id, c.name, c.phone, c.lid,
     lm.wa_timestamp AS last_at, lm.body AS last_body, lm.type AS last_type, lm.direction AS last_direction,
     lm.sent_by AS last_sent_by,
@@ -157,17 +166,6 @@ export function listCurrentSteps(db: DB, numbers: Numbers): string[] {
   ).map((r) => r.current_step);
 }
 
-export function removeTag(db: DB, connectionId: string, contactId: number, name: string): boolean {
-  return (
-    db
-      .prepare(
-        `DELETE FROM contact_tags WHERE connection_id = ? AND contact_id = ?
-         AND tag_id = (SELECT id FROM tags WHERE connection_id = ? AND name = ?)`,
-      )
-      .run(connectionId, contactId, connectionId, name).changes > 0
-  );
-}
-
 export type Summary = {
   /** Personas que entraron al flujo hoy. */
   startedToday: number;
@@ -194,81 +192,6 @@ export function connectionSummary(db: DB, numbers: Numbers, now: Date, dayStart:
     ),
     pendingJobs: n(`SELECT COUNT(*) n FROM scheduled_jobs WHERE connection_id ${IN_IDS} AND status = 'pending'`),
   };
-}
-
-/* ── Tablero de chats: cuatro columnas según qué hay que hacer ── */
-
-export const CARRILES = {
-  atencion: { label: 'Necesitan atención', hint: 'Revisa o responde tú' },
-  flujo: { label: 'En el flujo', hint: 'El bot está conversando' },
-  aporte: { label: 'Esperando aporte', hint: 'Seguimientos en marcha' },
-  cerradas: { label: 'Cerradas', hint: 'Pagaron, no siguieron o sin flujo' },
-} as const;
-export type Carril = keyof typeof CARRILES;
-
-export type BoardRow = ChatListRow & {
-  carril: Carril;
-  last_intent: string | null;
-  pay_status: string | null;
-  pay_amount: number | null;
-  pay_reason: string | null;
-  paid_amount: number | null;
-  next_job_kind: string | null;
-  next_job_at: string | null;
-};
-
-function boardSql(where: string): string {
-  return `
-  SELECT x.*, CASE
-      WHEN x.paused_until > @now THEN 'atencion'
-      WHEN x.pay_status = 'doubtful' AND COALESCE(x.run_status, '') <> 'paid' THEN 'atencion'
-      WHEN x.run_status IS NULL AND x.last_direction = 'in' THEN 'atencion'
-      WHEN x.run_status = 'waiting_payment' AND x.next_job_at IS NULL AND x.last_intent IS NOT NULL THEN 'atencion'
-      WHEN x.run_status IN ('running', 'waiting_reply') THEN 'flujo'
-      WHEN x.run_status IN ('waiting_payment', 'asking_when') THEN 'aporte'
-      ELSE 'cerradas' END AS carril
-  FROM (
-    SELECT q.*,
-      (SELECT substr(e.event, 8) FROM flow_events e WHERE e.connection_id = q.connection_id AND e.flow_run_id = q.run_id
-         AND e.event LIKE 'intent:%' ORDER BY e.id DESC LIMIT 1) AS last_intent,
-      p.status AS pay_status, p.amount AS pay_amount, p.reason AS pay_reason,
-      (SELECT pv.amount FROM payments pv WHERE pv.connection_id = q.connection_id AND pv.contact_id = q.id AND pv.status = 'valid'
-         ORDER BY pv.id DESC LIMIT 1) AS paid_amount,
-      j.kind AS next_job_kind, j.run_at AS next_job_at
-    FROM (${CHAT_SELECT} ${where}) q
-    LEFT JOIN payments p ON p.id = (SELECT y.id FROM payments y WHERE y.connection_id = q.connection_id AND y.contact_id = q.id
-                                    ORDER BY y.id DESC LIMIT 1)
-    LEFT JOIN scheduled_jobs j ON j.id = (SELECT z.id FROM scheduled_jobs z WHERE z.connection_id = q.connection_id
-                                          AND z.contact_id = q.id AND z.status = 'pending' ORDER BY z.run_at LIMIT 1)
-  ) x`;
-}
-
-/**
- * Chats repartidos en carriles (los más recientes primero), con los mismos filtros que la lista.
- * `carril` limita a uno solo (para "ver todas"); `perLane` corta cada carril.
- */
-export function listBoard(
-  db: DB,
-  numbers: Numbers,
-  f: ChatFilters,
-  now: Date,
-  opts: { carril?: Carril; perLane: number; offset?: number },
-): { rows: BoardRow[]; counts: Record<Carril, number> } {
-  const w = chatWhere(f, now);
-  const params = { ...w.params, conns: idsJson(numbers) };
-  const base = boardSql(w.sql);
-  const counts = { atencion: 0, flujo: 0, aporte: 0, cerradas: 0 } as Record<Carril, number>;
-  for (const r of db.prepare(`SELECT carril, COUNT(*) n FROM (${base}) GROUP BY carril`).all(params) as { carril: Carril; n: number }[]) {
-    counts[r.carril] = r.n;
-  }
-  const rows = db
-    .prepare(
-      `SELECT * FROM (SELECT b.*, ROW_NUMBER() OVER (PARTITION BY b.carril ORDER BY b.last_at DESC, b.id DESC) AS pos
-         FROM (${base}) b ${opts.carril ? 'WHERE b.carril = @carril' : ''})
-       WHERE pos > @offset AND pos <= @offset + @per ORDER BY last_at DESC, id DESC`,
-    )
-    .all({ ...params, carril: opts.carril ?? null, offset: opts.offset ?? 0, per: opts.perLane }) as BoardRow[];
-  return { rows, counts };
 }
 
 /** Definición (JSON sin validar) de una versión de flujo por id; para mostrar pasos e intenciones. */

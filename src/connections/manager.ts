@@ -10,11 +10,13 @@ import {
   setConnectionStatus,
   touchConnectionOnline,
 } from '../db/repos/connections.js';
+import { setMessageStatus } from '../db/repos/messages.js';
 import { FlowEngine } from '../flows/engine.js';
 import type { ConnectionSetup } from '../flows/loader.js';
 import { handleCall } from '../pipeline/calls.js';
 import { handleSelfCommand } from '../pipeline/commands.js';
 import { handleIncoming } from '../pipeline/incoming.js';
+import { keepIncomingMedia } from '../pipeline/media.js';
 import type { ConnectionRuntime } from '../pipeline/runtime.js';
 import type { ConnectionStatus, WhatsAppAdapter } from '../whatsapp/adapter.js';
 
@@ -144,15 +146,20 @@ export class ConnectionManager {
       this.opts.onQr?.(connectionId, qr);
     });
     adapter.on('message', async (msg) => {
-      const result = await handleIncoming(rt, msg, {
-        respond: async (_rt, contact, m) => {
-          const outcome = await engine.onMessage(contact, m);
-          rt.log.debug({ outcome, contactId: contact.id }, 'flujo');
-        },
-        command: (_rt, text) => handleSelfCommand(rt, text, { timeScale }),
-      });
-      rt.log.debug({ result, type: msg.type, offline: msg.offline }, 'mensaje procesado');
+      try {
+        const result = await handleIncoming(rt, msg, {
+          respond: async (_rt, contact, m) => {
+            const outcome = await engine.onMessage(contact, m);
+            rt.log.debug({ outcome, contactId: contact.id }, 'flujo');
+          },
+          command: (_rt, text) => handleSelfCommand(rt, text, { timeScale }),
+        });
+        rt.log.debug({ result, type: msg.type, offline: msg.offline }, 'mensaje procesado');
+      } finally {
+        await keepIncomingMedia(rt, setup.receivedDir, msg);
+      }
     });
+    adapter.on('delivery', (d) => setMessageStatus(this.opts.db, connectionId, d.id, d.status, d.detail));
     adapter.on('call', (call) => handleCall(rt, call));
 
     const interval = this.opts.schedulerIntervalMs ?? 250;

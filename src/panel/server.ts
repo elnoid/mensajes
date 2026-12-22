@@ -1,4 +1,4 @@
-import { LIENZO_JS, TEMA_JS } from './client.js';
+import { BANDEJA_JS, LIENZO_JS, TEMA_JS } from './client.js';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import formbody from '@fastify/formbody';
@@ -37,17 +37,20 @@ const PUBLIC = new Set([
   '/static/figtree.woff2',
   '/static/tema.js',
   '/static/lienzo.js',
+  '/static/bandeja.js',
   '/favicon.ico',
 ]);
 
+const CHAT_FILE = /^\/c\/[^/]+\/chats\/\d+\/archivo\/\d+$/;
+
 const SECURITY_HEADERS: Record<string, string> = {
   'content-security-policy':
-    "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; " +
+    "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; media-src 'self' blob:; " +
     "form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
   'x-frame-options': 'DENY',
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'same-origin',
-  'permissions-policy': 'camera=(), microphone=(), geolocation=()',
+  'permissions-policy': 'camera=(), microphone=(self), geolocation=()',
 };
 
 /** Un POST solo se acepta si viene de una página del propio panel. */
@@ -93,7 +96,9 @@ export async function buildPanel(opts: PanelOptions): Promise<FastifyInstance> {
 
   app.addHook('onSend', async (req, reply, payload) => {
     for (const [k, v] of Object.entries(SECURITY_HEADERS)) reply.header(k, v);
-    if (!req.url.startsWith('/static/')) reply.header('cache-control', 'no-store');
+    // Los archivos de un chat no cambian: el navegador los guarda un rato para no bajarlos en cada refresco.
+    if (CHAT_FILE.test(req.url) && reply.statusCode < 300) reply.header('cache-control', 'private, max-age=600');
+    else if (!req.url.startsWith('/static/')) reply.header('cache-control', 'no-store');
     return payload;
   });
 
@@ -131,6 +136,9 @@ export async function buildPanel(opts: PanelOptions): Promise<FastifyInstance> {
   );
   app.get('/static/lienzo.js', (_req, reply) =>
     reply.type('text/javascript; charset=utf-8').header('cache-control', 'public, max-age=3600').send(LIENZO_JS),
+  );
+  app.get('/static/bandeja.js', (_req, reply) =>
+    reply.type('text/javascript; charset=utf-8').header('cache-control', 'public, max-age=3600').send(BANDEJA_JS),
   );
   app.get('/static/figtree.woff2', (_req, reply) =>
     reply.type('font/woff2').header('cache-control', 'public, max-age=604800').send(FONT),

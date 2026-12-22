@@ -27,7 +27,9 @@ function crear(meta = fakeMeta()) {
   const estados: string[] = [];
   a.on('message', (m) => void recibidos.push(m));
   a.on('status', (s) => void estados.push(s));
-  return { a, hub, meta, recibidos, estados };
+  const entregas: unknown[] = [];
+  a.on('delivery', (d) => void entregas.push(d));
+  return { a, hub, meta, recibidos, estados, entregas };
 }
 
 describe('API oficial: conexión', () => {
@@ -196,6 +198,9 @@ describe('API oficial: avisos del webhook', () => {
     await t.hub.dispatch(aviso({ messages: [{ from: '56911111111', id: 'wamid.R', timestamp: '1', type: 'reaction', reaction: { emoji: '❤️' } }] }));
     await t.hub.dispatch(aviso({ statuses: [{ id: 'wamid.1', status: 'delivered', recipient_id: '56911111111' }] }));
     expect(t.recibidos).toHaveLength(0);
+    expect(t.entregas).toEqual([{ id: 'wamid.1', status: 'delivered' }]);
+    await t.hub.dispatch(aviso({ statuses: [{ id: 'wamid.2', status: 'failed', recipient_id: '56911111111', errors: [{ code: 131047, title: 'Re-engagement message' }] }] }));
+    expect(t.entregas[1]).toMatchObject({ id: 'wamid.2', status: 'failed', detail: expect.stringContaining('más de 24 horas') as string });
     const otro = aviso({ messages: [] });
     (otro.entry[0]!.changes[0]!.value.metadata as { phone_number_id: string }).phone_number_id = '999999';
     expect(await t.hub.dispatch(otro)).toEqual({ delivered: 0, unknownNumbers: ['999999'], invalid: 0 });

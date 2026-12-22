@@ -58,6 +58,7 @@ test('chats: buscar, filtrar, abrir, pausar y reactivar, etiquetar', async ({ pa
   await expect(page.locator('ul.chats > li')).toHaveCount(1); // htmx actualiza la lista sin recargar
   await expect(page).toHaveURL(/q=josefina/);
   await page.getByLabel('Buscar').fill('');
+  await page.getByText('Filtros', { exact: true }).click();
   await page.getByLabel('Etiqueta').selectOption('revisar');
   await expect(page.locator('ul.chats > li')).toHaveCount(1);
   await expect(page.locator('ul.chats')).toContainText('Francisca');
@@ -69,12 +70,12 @@ test('chats: buscar, filtrar, abrir, pausar y reactivar, etiquetar', async ({ pa
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Hilda');
   await page.getByLabel('Duración de la pausa').selectOption({ label: '1 h' });
   await page.getByRole('button', { name: 'Pausar' }).click();
-  await expect(page.getByText('Pausado hasta')).toBeVisible();
+  await expect(page.locator('#panel-contacto').getByText('Pausado hasta')).toBeVisible();
   await expect(page.getByText('(panel: demo)')).toBeVisible();
   await page.getByRole('button', { name: 'Reactivar el bot' }).click();
   await expect(page.getByRole('button', { name: 'Pausar' })).toBeVisible();
 
-  await page.getByLabel('Etiqueta', { exact: true }).fill('llamar');
+  await page.getByLabel('Agregar etiqueta').fill('llamar');
   await page.getByRole('button', { name: 'Agregar' }).click();
   await expect(page.locator('.etiquetas-editables')).toContainText('llamar');
   await page.getByRole('button', { name: 'Quitar llamar' }).click();
@@ -85,6 +86,7 @@ test('exportar CSV con los filtros', async ({ page }) => {
   await login(page);
   await page.goto('/c/costura/chats?estado=pagado');
   const download = page.waitForEvent('download');
+  await page.getByText('Exportar', { exact: true }).click();
   await page.getByRole('link', { name: 'CSV (Excel)' }).click();
   const file = await download;
   expect(file.suggestedFilename()).toMatch(/^chats-costura-\d{8}\.csv$/);
@@ -445,6 +447,41 @@ test('cambiar de sección no recarga la página', async ({ page }) => {
   expect(await marca()).toBe(1);
 });
 
+test('bandeja: «Te esperan», respuesta rápida, adjunto y aprobar un comprobante', async ({ page }) => {
+  await login(page);
+  await page.goto('/c/costura/chats');
+  await page.getByRole('navigation', { name: 'Qué chats ver' }).getByRole('link', { name: /Te esperan/ }).click();
+  await expect(page).toHaveURL(/vista=esperan/);
+  await page.locator('ul.chats a', { hasText: 'Francisca' }).click();
+  await listo(page);
+  await expect(page).toHaveURL(/chats\/\d+\?vista=esperan/);
+  await expect(page.getByRole('img', { name: 'Imagen que envió la clienta' })).toBeVisible();
+
+  // Lo escrito no se pierde al guardar una nota; la respuesta rápida llena el cuadro.
+  const cuadro = page.getByLabel('Mensaje para la clienta');
+  await cuadro.fill('a medio escribir');
+  await page.getByLabel('Nota privada').fill('Llamar el lunes');
+  await page.getByRole('button', { name: 'Guardar nota' }).click();
+  await expect(page.getByLabel('Nota privada')).toHaveValue('Llamar el lunes');
+  await expect(cuadro).toHaveValue('a medio escribir');
+  await page.locator('.rapidas').getByRole('link', { name: 'Pedir comprobante' }).click();
+  await expect(cuadro).toHaveValue(/comprobante/);
+  await cuadro.fill('');
+
+  await page.getByRole('button', { name: 'Es válido' }).click();
+  await expect(page.getByRole('status')).toContainText('Comprobante aprobado');
+  await expect(page.locator('p.comprobante.valido')).toContainText('$2.000');
+
+  await page.goto('/c/costura/chats?q=gabi');
+  await page.locator('ul.chats a', { hasText: 'Gabi' }).click();
+  await listo(page);
+  await page.getByLabel('Adjuntar imagen o PDF').setInputFiles({ name: 'catalogo.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 e2e') });
+  await expect(page.locator('[data-adjunto]')).toContainText('catalogo.pdf');
+  await page.locator('#responder').getByRole('button', { name: 'Enviar', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('Mensaje enviado');
+  await expect(page.locator('.mensaje.por-human').last()).toContainText('catalogo.pdf');
+});
+
 test('responder a una clienta desde el chat, sin recargar la página', async ({ page }) => {
   await login(page);
   await page.goto('/c/costura/chats');
@@ -452,7 +489,7 @@ test('responder a una clienta desde el chat, sin recargar la página', async ({ 
   await listo(page);
   await page.evaluate(() => ((globalThis as unknown as { marca: number }).marca = 1));
   await page.getByLabel('Mensaje para la clienta').fill('Hola, te escribo desde el panel 😊');
-  await page.locator('#responder').getByRole('button', { name: 'Enviar' }).click();
+  await page.locator('#responder').getByRole('button', { name: 'Enviar', exact: true }).click();
   await expect(page.getByRole('status')).toContainText('Mensaje enviado');
   await expect(page.locator('.mensaje.por-human').last()).toContainText('Hola, te escribo desde el panel 😊');
   await expect(page.locator('.mensaje.por-human').last()).toContainText('Escrito por ti');

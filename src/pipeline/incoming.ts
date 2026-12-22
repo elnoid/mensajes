@@ -52,6 +52,7 @@ export async function handleIncoming(
     direction: msg.fromMe ? 'out' : 'in',
     type: msg.type,
     body: msg.text ?? null,
+    fileName: msg.fileName ?? null,
     sentBy: msg.fromMe ? 'human' : 'contact',
     offline: msg.offline,
     waTimestamp: msg.timestamp,

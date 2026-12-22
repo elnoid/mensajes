@@ -82,3 +82,13 @@ export function listPayments(db: DB, connectionId: string, contactId?: number): 
     .prepare('SELECT * FROM payments WHERE connection_id = ? AND (? IS NULL OR contact_id = ?) ORDER BY id')
     .all(connectionId, contactId ?? null, contactId ?? null) as PaymentRow[];
 }
+
+/** Comprobante aprobado a mano: el pago leído de ese mensaje pasa a válido (conserva el día en que llegó). */
+export function approvePayment(db: DB, connectionId: string, id: number, amount: number | null, reason: string): void {
+  db.prepare(`UPDATE payments SET status = 'valid', amount = COALESCE(?, amount), reason = ? WHERE connection_id = ? AND id = ?`).run(
+    amount,
+    reason,
+    connectionId,
+    id,
+  );
+}

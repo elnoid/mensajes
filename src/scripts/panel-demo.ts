@@ -251,7 +251,7 @@ function clienta(name: string): { ref: ContactRef; dice: (t: string) => Promise<
           ? { status: 'valid', amount: [3000, 5000, 10000][seq % 3]!, recipientMatch: 'rut', reason: 'demo' }
           : { status: 'doubtful', amount: 2000, reason: 'el RUT del destinatario no coincide (demo)' },
       );
-      await wa.simulateMessage({ contact: ref, type: 'image', mimetype: 'image/jpeg', media: Buffer.from('demo'), pushName: name });
+      await wa.simulateMessage({ contact: ref, type: 'image', mimetype: 'image/jpeg', media: demoPng(360, 480), pushName: name });
     },
   };
 }

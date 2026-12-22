@@ -25,8 +25,10 @@ import {
   type Handler,
   type IncomingCall,
   type AdReferral,
+  type DeliveryStatus,
   type IncomingMessage,
   type LabelResult,
+  MAX_DOWNLOAD_BYTES,
   type MessageType,
   type OutgoingMedia,
   type WhatsAppAdapter,
@@ -42,10 +44,13 @@ const IGNORED_CONTENT = new Set([
   'pollUpdateMessage',
 ]);
 
+/** Estado de entrega de Baileys (WebMessageInfo.Status): 0 error, 2 servidor, 3 teléfono, 4 leído, 5 escuchado. */
+const DELIVERY: Record<number, DeliveryStatus> = { 0: 'failed', 2: 'sent', 3: 'delivered', 4: 'read', 5: 'read' };
+
 const MAX_BACKOFF_MS = 60_000;
 /** Ids de mensajes enviados por el bot que aún esperan su eco en messages.upsert. */
 const MAX_OWN_SENT = 2000;
-/** Mensajes con imagen o documento que se guardan para poder descargarlos (comprobantes). */
+/** Mensajes con un archivo que se guardan para poder descargarlo. */
 const MAX_MEDIA = 300;
 
 export type BaileysAdapterOptions = {
@@ -313,6 +318,13 @@ export class BaileysAdapter implements WhatsAppAdapter {
       }
     });
 
+    socket.ev.on('messages.update', (updates) => {
+      for (const { key, update } of updates) {
+        const status = typeof update.status === 'number' ? DELIVERY[update.status] : undefined;
+        if (key.fromMe && key.id && status) void this.emitter.emit('delivery', { id: key.id, status });
+      }
+    });
+
     socket.ev.on('labels.edit', (label) => {
       this.labels.set(label.id, { id: label.id, name: label.name ?? '', deleted: Boolean(label.deleted) });
     });
@@ -388,18 +400,25 @@ export class BaileysAdapter implements WhatsAppAdapter {
       }
       case 'audioMessage':
         type = 'audio';
+        mimetype = content.audioMessage?.mimetype ?? 'audio/ogg';
         break;
       case 'videoMessage':
         type = 'video';
         text = content.videoMessage?.caption ?? undefined;
+        mimetype = content.videoMessage?.mimetype ?? 'video/mp4';
         break;
       case 'stickerMessage':
         type = 'sticker';
+        mimetype = content.stickerMessage?.mimetype ?? 'image/webp';
         break;
     }
 
     const ad = adReferralFrom(content as Record<string, unknown>, kind);
-    if (type === 'image' || type === 'document') this.rememberMedia(id, raw);
+    if (type !== 'text' && type !== 'other') {
+      const inner = content.documentWithCaptionMessage?.message?.documentMessage ?? (content as Record<string, unknown>)[kind];
+      const size = Number((inner as { fileLength?: unknown } | null | undefined)?.fileLength ?? 0);
+      if (size <= MAX_DOWNLOAD_BYTES) this.rememberMedia(id, raw);
+    }
     const ts = Number(raw.messageTimestamp ?? 0);
     return {
       connectionId: this.connectionId,

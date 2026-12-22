@@ -5,6 +5,7 @@ import type { Logger } from '../core/logger.js';
 import type { DB } from '../db/database.js';
 import type { PanelSessionRow } from '../db/repos/panel-auth.js';
 import type { PanelUserRow } from '../db/repos/panel-users.js';
+import type { ApproveResult } from '../flows/engine.js';
 import type { ConnectionSetup } from '../flows/loader.js';
 import type { ManualMessage, ManualResult } from '../pipeline/manual.js';
 import type { ReplyWindow } from '../pipeline/window.js';
@@ -36,6 +37,10 @@ export interface PanelLive {
   replyWindow(connectionId: string, contactId: number): ReplyWindow | null;
   /** Envía lo que la dueña escribió en el panel (solo con el número conectado). */
   sendManual(connectionId: string, contactId: number, msg: ManualMessage): Promise<ManualResult>;
+  /** true si el número va por la API oficial de Meta (ventana de 24 h). */
+  official(connectionId: string): boolean;
+  /** Aprueba a mano un comprobante (mensaje `waMessageId`) y sigue con la secuencia de «pagó». */
+  approveReceipt(connectionId: string, contactId: number, waMessageId: string, amount: number | null, by: string): Promise<ApproveResult>;
   /** Solo en panel:demo: simula que se escaneó el QR. */
   simulateScan?: (connectionId: string) => Promise<void>;
   /** Solo desarrollo: acelera la duración de las pausas, igual que #pausa. */

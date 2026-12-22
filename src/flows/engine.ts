@@ -1,9 +1,8 @@
-import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { AiServices, ChatLine, Intent } from '../ai/types.js';
 import { localDayAt } from '../core/time.js';
 import { SHORT_PAUSE_MS, scaleDelay } from '../core/time-scale.js';
-import { getChatState, isPaused } from '../db/repos/chat-state.js';
+import { clearPause, getChatState, isPaused, markChatHandled } from '../db/repos/chat-state.js';
 import { getConnection, setConnectionAiPrompt, setQuietHours } from '../db/repos/connections.js';
 import {
   aiContextHash,
@@ -24,8 +23,8 @@ import {
 import { type ContactRow, getContact, toRef } from '../db/repos/contacts.js';
 import { lastEventSince, logFlowEvent } from '../db/repos/events.js';
 import { countAiCalls } from '../db/repos/ai-calls.js';
-import { hasIncomingAfter, incomingTextsAfter, listMessages, type MessageRow, setMessageMediaPath } from '../db/repos/messages.js';
-import { findOperationUsedByOther, insertPayment } from '../db/repos/payments.js';
+import { getMessageByWaId, hasIncomingAfter, incomingTextsAfter, listMessages, type MessageRow } from '../db/repos/messages.js';
+import { approvePayment, findOperationUsedByOther, insertPayment, listPayments } from '../db/repos/payments.js';
 import {
   activeFlowsForConnection,
   type FlowRow,
@@ -55,12 +54,14 @@ import {
   getRun,
   lastRun,
   isActiveStatus,
+  reopenRun,
   updateRun,
 } from '../db/repos/runs.js';
 import { addPanelNotice } from '../db/repos/panel-notices.js';
-import { addTag, listContactTags } from '../db/repos/tags.js';
+import { addTag, listContactTags, removeTag } from '../db/repos/tags.js';
 import { describeSituation } from './situation.js';
 import { describeContact } from '../pipeline/format.js';
+import { saveIncomingMedia } from '../pipeline/media.js';
 import type { ConnectionRuntime } from '../pipeline/runtime.js';
 import { sendMediaToContact, sendTemplateToContact, sendToContact } from '../pipeline/sender.js';
 import { replyWindow } from '../pipeline/window.js';
@@ -124,6 +125,9 @@ const SEQUENCE_RECHECK_MS = 30_000;
 const HISTORY_LINES = 20;
 /** Resultados tras los que la IA puede responder (lo demás ya lo respondió el flujo). */
 const REPLYABLE = new Set<MessageOutcome>(['stored', 'deferred', 'reply_continues', 'receipt_not_receipt']);
+
+/** Resultado de aprobar un comprobante a mano (`sequence`: el bot le está enviando la secuencia de «pagó»). */
+export type ApproveResult = { ok: true; sequence: boolean } | { ok: false; reason: string };
 
 /**
  * Motor de flujo de una conexión. Cada paso y cada espera es un job en scheduled_jobs;
@@ -436,7 +440,7 @@ export class FlowEngine {
   ): Promise<MessageOutcome> {
     if (!def.receipt) return 'stored';
     const { db, connectionId } = this.rt;
-    const media = await this.saveIncomingMedia(contact, msg);
+    const media = await saveIncomingMedia(this.rt, this.opts.setup.receivedDir, msg);
     let verdict = await this.services().receipts.read({
       connectionId,
       contactId: contact.id,
@@ -508,26 +512,51 @@ export class FlowEngine {
     return 'receipt_not_receipt';
   }
 
-  /** Descarga una imagen o PDF recibido, lo guarda en data/media/<número>/recibidos/ y lo anota en messages. */
-  private async saveIncomingMedia(
-    contact: ContactRow,
-    msg: IncomingMessage,
-  ): Promise<{ data: Buffer; mimetype: string } | null> {
-    const data = await this.rt.adapter.downloadMedia(msg).catch(() => null);
-    if (!data) return null;
-    const mimetype = msg.mimetype ?? (msg.type === 'image' ? 'image/jpeg' : 'application/octet-stream');
-    const folder = this.opts.setup.receivedDir;
-    if (folder) {
-      try {
-        await mkdir(folder, { recursive: true });
-        const file = path.join(folder, `${msg.id.replace(/[^A-Za-z0-9_-]/g, '_')}.${extensionFor(mimetype)}`);
-        await writeFile(file, data);
-        setMessageMediaPath(this.rt.db, this.rt.connectionId, msg.id, file);
-      } catch (err) {
-        this.rt.log.warn({ err, contactId: contact.id }, 'no se pudo guardar el archivo recibido');
-      }
+  /**
+   * Aprobación a mano desde el panel de un comprobante (dudoso, o que llegó con el bot en pausa): lo deja
+   * válido y, si la clienta aún no recibe la secuencia de «pagó», reactiva el bot en el chat y se la envía.
+   */
+  async approveReceipt(contact: ContactRow, waMessageId: string, amount: number | null, by: string): Promise<ApproveResult> {
+    const { db, connectionId } = this.rt;
+    const now = this.rt.now();
+    const payment = listPayments(db, connectionId, contact.id).find((p) => p.wa_message_id === waMessageId);
+    if (payment?.status === 'valid') return { ok: false, reason: 'Ese comprobante ya estaba aprobado.' };
+    // Cuenta en las ventas del día en que llegó, como los que aprueba la IA.
+    const message = getMessageByWaId(db, connectionId, waMessageId);
+    const arrived = message ? new Date(message.wa_timestamp) : now;
+    const run = lastRun(db, connectionId, contact.id);
+    if (run?.status === 'running') {
+      return { ok: false, reason: 'El bot le está enviando mensajes en este momento: espera a que termine y apruébalo.' };
     }
-    return { data, mimetype };
+    const def = run ? this.definition(run.flow_id) : undefined;
+    const receipt = def?.receipt;
+    // Ya pagó, o la secuencia de «pagó» ya había partido: no se le manda dos veces.
+    const sends = Boolean(run && receipt && run.status !== 'paid' && run.current_sequence !== receipt.valid.sequence);
+    if (sends && !this.windowOpen(contact)) {
+      return {
+        ok: false,
+        reason: 'Pasaron más de 24 horas desde su último mensaje y el bot no podría enviarle lo de quien pagó. Escríbele con una plantilla y, cuando te conteste, aprueba el comprobante.',
+      };
+    }
+    const hint = db.transaction((): PresenceHint | false => {
+      const reason = `aprobado a mano por ${by}`;
+      if (payment) approvePayment(db, connectionId, payment.id, amount, reason);
+      else insertPayment(db, { connectionId, contactId: contact.id, flowRunId: run?.id ?? null, waMessageId, amount, status: 'valid', reason, at: arrived });
+      if (receipt?.doubtful.tag) removeTag(db, connectionId, contact.id, receipt.doubtful.tag);
+      markChatHandled(db, connectionId, contact.id, now);
+      if (!run || !def || !receipt) return false;
+      if (receipt.valid.tag) addTag(db, connectionId, contact.id, receipt.valid.tag, now);
+      this.event(run, null, 'receipt_valid', { amount: amount ?? payment?.amount, manual: by });
+      if (!sends) return false;
+      if (!isActiveStatus(run.status) && !reopenRun(db, connectionId, run.id)) return false;
+      cancelRunJobs(db, connectionId, run.id, now);
+      clearPause(db, connectionId, contact.id, now);
+      updateRun(db, connectionId, run.id, { status: 'running', sequence: receipt.valid.sequence, step: null });
+      return this.advance(getRun(db, connectionId, run.id)!, def, contact, receipt.valid.sequence, 0);
+    })();
+    if (hint === false) return { ok: true, sequence: false };
+    await this.afterAdvance(hint);
+    return { ok: true, sequence: true };
   }
 
   // ───────────────────────────── jobs ─────────────────────────────
@@ -1143,18 +1172,6 @@ export function describeMessage(m: MessageRow): string {
 /** Imagen, o documento PDF: lo que puede ser un comprobante. */
 export function isReceiptCandidate(msg: IncomingMessage): boolean {
   return msg.type === 'image' || (msg.type === 'document' && (msg.mimetype ?? '').includes('pdf'));
-}
-
-const EXTENSIONS: Record<string, string> = {
-  'image/jpeg': 'jpg',
-  'image/png': 'png',
-  'image/webp': 'webp',
-  'image/gif': 'gif',
-  'application/pdf': 'pdf',
-};
-
-function extensionFor(mimetype: string): string {
-  return EXTENSIONS[mimetype.split(';')[0]!.trim().toLowerCase()] ?? 'bin';
 }
 
 /** 15000 → "$15.000". */

@@ -9,6 +9,7 @@ import {
   type IncomingCall,
   type IncomingMessage,
   type LabelResult,
+  MAX_DOWNLOAD_BYTES,
   type MessageType,
   type OutgoingMedia,
   type OutgoingTemplate,
@@ -105,7 +106,7 @@ export class CloudAdapter implements WhatsAppAdapter {
   private retryTimer: NodeJS.Timeout | null = null;
   /** Último mensaje recibido de cada chat (para «escribiendo…», que va asociado a un mensaje). */
   private readonly lastIncoming = new Map<string, string>();
-  /** Id de la media de Meta de cada mensaje recibido con imagen o documento (para descargar comprobantes). */
+  /** Id de la media de Meta de cada mensaje recibido con un archivo (para descargarlo). */
   private readonly mediaByMessage = new Map<string, string>();
   /** Archivos ya subidos a Meta: ruta → id de media. */
   private readonly uploaded = new Map<string, { id: string; key: string; at: number }>();
@@ -240,8 +241,8 @@ export class CloudAdapter implements WhatsAppAdapter {
     const mediaId = this.mediaByMessage.get(msg.id);
     if (!mediaId) return null;
     try {
-      const info = (await this.graph('GET', mediaId)) as { url?: string };
-      if (!info.url) return null;
+      const info = (await this.graph('GET', mediaId)) as { url?: string; file_size?: number };
+      if (!info.url || (info.file_size ?? 0) > MAX_DOWNLOAD_BYTES) return null;
       const res = await this.fetchFn(info.url, {
         headers: { authorization: `Bearer ${this.opts.credentials.token}` },
         signal: AbortSignal.timeout(60_000),
@@ -328,8 +329,10 @@ export class CloudAdapter implements WhatsAppAdapter {
   private async handleWebhook(field: string, value: CloudValue): Promise<void> {
     if (field === 'messages') {
       for (const s of value.statuses ?? []) {
-        if (s.status === 'failed') {
-          this.log.warn({ id: s.id, errores: s.errors?.map((e) => `${e.code ?? ''} ${e.title ?? e.message ?? ''}`.trim()) }, 'Meta no pudo entregar un mensaje');
+        const errors = s.errors?.map((e) => (e.code !== undefined && ERROR_HINTS[e.code]) || `${e.code ?? ''} ${e.title ?? e.message ?? ''}`.trim());
+        if (s.status === 'failed') this.log.warn({ id: s.id, errores: errors }, 'Meta no pudo entregar un mensaje');
+        if (s.id && (s.status === 'sent' || s.status === 'delivered' || s.status === 'read' || s.status === 'failed')) {
+          await this.emitter.emit('delivery', { id: s.id, status: s.status, ...(errors?.[0] ? { detail: errors[0].slice(0, 300) } : {}) });
         }
       }
       for (const raw of value.messages ?? []) {
@@ -376,6 +379,16 @@ export class CloudAdapter implements WhatsAppAdapter {
         break;
       case 'video':
         text = m.video?.caption;
+        mimetype = m.video?.mime_type;
+        if (m.video) this.remember(this.mediaByMessage, m.id, m.video.id);
+        break;
+      case 'audio':
+        mimetype = m.audio?.mime_type;
+        if (m.audio) this.remember(this.mediaByMessage, m.id, m.audio.id);
+        break;
+      case 'sticker':
+        mimetype = m.sticker?.mime_type;
+        if (m.sticker) this.remember(this.mediaByMessage, m.id, m.sticker.id);
         break;
       case 'button':
         text = m.button?.text;

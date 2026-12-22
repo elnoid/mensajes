@@ -20,7 +20,8 @@ import { icon } from '../icons.js';
 import { connectionMark, csrfField, statusBadge } from '../layout.js';
 import { usageText } from './accounts.js';
 import { bucketer, parsePeriod } from '../period.js';
-import { connectionSummary, listBoard, type SalesPoint, salesByBucket, salesByFlow } from '../queries.js';
+import { listInbox } from '../inbox.js';
+import { connectionSummary, type SalesPoint, salesByBucket, salesByFlow } from '../queries.js';
 import { type Scope, scopeFor, scopeSelector, withScope } from '../scope.js';
 import { errorPage } from '../server.js';
 import { cloudInfo } from '../../whatsapp/cloud/credentials.js';
@@ -209,7 +210,7 @@ export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void 
 
     const card = (c: ConnectionRow) => {
       const s = connectionSummary(db, c.id, now, localDayAt(now, 0, 0, 0, c.timezone));
-      const { counts } = listBoard(db, c.id, {}, now, { perLane: 0 });
+      const { counts } = listInbox(db, c.id, {}, now, { vista: 'esperan', limit: 0, official: (id) => ctx.opts.live.official(id) });
       const status = ctx.connectionStatus(c.id);
       // Un número sin conectar lleva a su página (con el QR); uno conectado, a su resumen de ventas.
       return html`<a class="tarjeta conexion" href="/c/${c.id}${status === 'open' ? '' : '/numero'}">
@@ -220,8 +221,8 @@ export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void 
           <span><strong>${s.activeRuns}</strong> en el flujo</span>
           <span><strong>${s.paid7d}</strong> ${s.paid7d === 1 ? 'aporte' : 'aportes'} en 7 días</span>
         </span>
-        ${counts.atencion
-          ? html`<span class="etiqueta etiqueta-alerta">${counts.atencion} ${counts.atencion === 1 ? 'necesita' : 'necesitan'} atención</span>`
+        ${counts.esperan
+          ? html`<span class="etiqueta etiqueta-alerta">${counts.esperan} ${counts.esperan === 1 ? 'te espera' : 'te esperan'}</span>`
           : ''}
       </a>`;
     };

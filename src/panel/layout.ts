@@ -1,6 +1,6 @@
 import type { PanelUserRow } from '../db/repos/panel-users.js';
 import { type Html, html } from './html.js';
-import { LIENZO_JS_VERSION, TEMA_JS_VERSION } from './client.js';
+import { BANDEJA_JS_VERSION, LIENZO_JS_VERSION, TEMA_JS_VERSION } from './client.js';
 import { CSS_VERSION } from './styles.js';
 import { colorIndex, icon, type IconName, initials } from './icons.js';
 
@@ -100,6 +100,7 @@ export function page(o: PageOptions): string {
 <script src="/static/tema.js?v=${TEMA_JS_VERSION}"></script>
 <script src="/static/htmx.min.js" defer></script>
 <script src="/static/lienzo.js?v=${LIENZO_JS_VERSION}" defer></script>
+<script src="/static/bandeja.js?v=${BANDEJA_JS_VERSION}" defer></script>
 </head>
 <body hx-boost="true">
 ${o.demo ? html`<div class="demo">Datos de demostración: nada de esto es real ni se envía a WhatsApp.</div>` : ''}

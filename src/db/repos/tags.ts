@@ -23,3 +23,14 @@ export function listContactTags(db: DB, connectionId: string, contactId: number)
       .all(connectionId, contactId) as { name: string }[]
   ).map((r) => r.name);
 }
+
+export function removeTag(db: DB, connectionId: string, contactId: number, name: string): boolean {
+  return (
+    db
+      .prepare(
+        `DELETE FROM contact_tags WHERE connection_id = ? AND contact_id = ?
+         AND tag_id = (SELECT id FROM tags WHERE connection_id = ? AND name = ?)`,
+      )
+      .run(connectionId, contactId, connectionId, name).changes > 0
+  );
+}

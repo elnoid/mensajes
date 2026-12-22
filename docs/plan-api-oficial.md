@@ -83,7 +83,8 @@ se prueba todo sin tocar ningún número real.
    WhatsApp) cuando el número esté por la API.
 4. ✅ **Responder desde el panel** (2026-12-21, camino (c) elegido): cuadro «Responder» en cada chat
    (texto; pasadas 24 h, plantilla de Meta). Verificación: `test/panel/chats.test.ts` y el e2e «responder a una
-   clienta desde el chat». La coexistencia (abajo) queda para cuando se pueda ser Tech Provider o usar un BSP.
+   clienta desde el chat». Desde el 2026-12-22, «Chats» es una bandeja con «Te esperan» por urgencia (primero las
+   ventanas de 24 h por vencer), archivos, notas de voz y aprobación de comprobantes (ver `SPEC.md`). La coexistencia (abajo) queda para cuando se pueda ser Tech Provider o usar un BSP.
 
    **Coexistencia** (pendiente) (usar la app en el teléfono y la API a la vez): la conexión de un número existente se
    hace con el «Embedded Signup» de Meta (la clienta escanea un código desde WhatsApp Business). Según varias

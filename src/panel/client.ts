@@ -337,5 +337,209 @@ export const LIENZO_JS = String.raw`(function () {
 })();
 `;
 
+/**
+ * «Chats»: se refresca sola (sin tocar lo que se está escribiendo), respuestas rápidas, archivo adjunto y
+ * nota de voz. Sin JavaScript todo sigue funcionando, menos grabar.
+ */
+export const BANDEJA_JS = String.raw`(() => {
+  'use strict';
+  const CADA_MS = 15000;
+  const $ = (s, r) => (r || document).querySelector(s);
+
+  // ── Cuadro para escribir ──
+  const ajustarAlto = (t) => { t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight + 2, 180) + 'px'; };
+  const caja = () => $('#responder textarea[name=texto]');
+  const cajaDeRespuesta = () => { const f = $('#responder form.escribir'); return f && $('textarea[name=texto]', f); };
+
+  const mostrarAdjunto = (texto) => {
+    const p = $('[data-adjunto]');
+    if (!p) return;
+    p.hidden = !texto;
+    $('span', p).textContent = texto || '';
+  };
+
+  document.addEventListener('input', (e) => {
+    if (e.target.matches && e.target.matches('.escribir textarea')) ajustarAlto(e.target);
+  });
+  document.addEventListener('change', (e) => {
+    if (!e.target.matches || !e.target.matches('.escribir input[type=file]')) return;
+    const f = e.target.files[0];
+    mostrarAdjunto(f ? 'Adjunto: ' + f.name : '');
+  });
+  // Enter envía en el computador (Mayús+Enter, otra línea); en el celular, Enter es otra línea.
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.shiftKey || e.isComposing || !e.target.matches || !e.target.matches('.escribir textarea')) return;
+    if (!window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
+    e.preventDefault();
+    e.target.form.requestSubmit();
+  });
+  // Un solo envío por mensaje, aunque se toque dos veces.
+  document.addEventListener('submit', (e) => {
+    const f = e.target;
+    if (!f.closest || !f.closest('.bandeja') || f.method !== 'post') return;
+    if (f.dataset.enviando) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+    f.dataset.enviando = '1';
+    setTimeout(() => { delete f.dataset.enviando; }, 20000);
+  }, true);
+  const liberar = () => document.querySelectorAll('[data-enviando]').forEach((f) => { delete f.dataset.enviando; });
+  document.addEventListener('htmx:afterRequest', liberar);
+  document.addEventListener('htmx:confirm', (e) => { if (e.detail.question) setTimeout(liberar, 0); });
+
+  document.addEventListener('click', (e) => {
+    const rapida = e.target.closest && e.target.closest('[data-rapida]');
+    const t = cajaDeRespuesta();
+    if (rapida && rapida.dataset.rapida && t) {
+      e.preventDefault();
+      e.stopPropagation();
+      t.value = rapida.dataset.rapida;
+      ajustarAlto(t);
+      t.focus();
+      return;
+    }
+    if (e.target.closest && e.target.closest('[data-quitar-adjunto]')) {
+      const f = $('.escribir input[type=file]');
+      if (grabacion) { grabacion.descartar = true; grabacion.stop(); }
+      if (f) f.value = '';
+      mostrarAdjunto('');
+      return;
+    }
+    const grabar = e.target.closest && e.target.closest('[data-grabar]');
+    if (grabar) { if (grabacion) grabacion.stop(); else void empezar(grabar); return; }
+    document.querySelectorAll('.bandeja details.menu[open]').forEach((d) => { if (!d.contains(e.target)) d.open = false; });
+  }, true);
+
+  // ── Nota de voz ──
+  let grabacion = null;
+  const puedeGrabar = () => Boolean(window.MediaRecorder && window.DataTransfer && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+  const TIPOS = [['audio/ogg;codecs=opus', 'ogg'], ['audio/webm;codecs=opus', 'webm'], ['audio/mp4', 'm4a']];
+
+  async function empezar(boton) {
+    const tipo = TIPOS.find((x) => MediaRecorder.isTypeSupported(x[0]));
+    if (!tipo) { mostrarAdjunto('Este navegador no puede grabar.'); return; }
+    let flujo;
+    try { flujo = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+    catch { mostrarAdjunto('No se pudo usar el micrófono: revisa el permiso del navegador.'); return; }
+    if (grabacion || !boton.isConnected) { flujo.getTracks().forEach((x) => x.stop()); return; }
+    const partes = [];
+    const rec = new MediaRecorder(flujo, { mimeType: tipo[0] });
+    const inicio = Date.now();
+    const enviar = $('.escribir button.primario');
+    const reloj = setInterval(() => {
+      const s = Math.floor((Date.now() - inicio) / 1000);
+      mostrarAdjunto('● Grabando ' + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') + ' · toca el micrófono para terminar');
+      if (s >= 600) rec.stop();
+    }, 250);
+    rec.ondataavailable = (e) => { if (e.data.size) partes.push(e.data); };
+    rec.onstop = () => {
+      clearInterval(reloj);
+      flujo.getTracks().forEach((x) => x.stop());
+      grabacion = null;
+      boton.classList.remove('grabando');
+      if (enviar) enviar.disabled = false;
+      const input = $('.escribir input[type=file]');
+      if (rec.descartar || !partes.length || !boton.isConnected || !input) { mostrarAdjunto(''); return; }
+      const dt = new DataTransfer();
+      dt.items.add(new File(partes, 'nota-de-voz.' + tipo[1], { type: tipo[0].split(';')[0] }));
+      input.files = dt.files;
+      mostrarAdjunto('Nota de voz lista para enviar');
+    };
+    grabacion = rec;
+    boton.classList.add('grabando');
+    if (enviar) enviar.disabled = true;
+    rec.start();
+  }
+
+  // ── Refresco ──
+  const PARTES = ['lista', 'chat-estado', 'chat-acciones', 'chat-ventana', 'hilo', 'chat-pendiente', 'lado-flujo'];
+  /** Lo último que mandó el servidor de cada parte (el DOM vivo cambia: detalles abiertos, etc.). */
+  let visto = {};
+  let pidiendo = null;
+  const anotar = (doc) => {
+    visto = {};
+    for (const id of PARTES) { const el = doc.getElementById(id); if (el) visto[id] = el.innerHTML; }
+  };
+
+  function ocupada(el) {
+    if (el.contains(document.activeElement) && document.activeElement !== document.body) {
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) return true;
+    }
+    return Array.from(el.querySelectorAll('audio, video')).some((m) => !m.paused && !m.ended);
+  }
+
+  async function refrescar() {
+    if (document.hidden || pidiendo || !$('.bandeja') || document.querySelector('.htmx-request')) return;
+    const url = new URL(location.href);
+    ['aviso', 'rapida'].forEach((k) => url.searchParams.delete(k));
+    url.hash = '';
+    const antes = location.href;
+    pidiendo = new AbortController();
+    try {
+      const r = await fetch(url, { signal: pidiendo.signal, headers: { accept: 'text/html' } });
+      if (!r.ok || r.redirected || location.href !== antes) return;
+      const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
+      if (location.href !== antes || !$('.bandeja')) return;
+      for (const id of PARTES) {
+        const el = document.getElementById(id);
+        const nuevo = doc.getElementById(id);
+        if (!el || !nuevo || visto[id] === nuevo.innerHTML || ocupada(el)) continue;
+        const abiertos = Array.from(el.querySelectorAll('details[open][id]')).map((d) => d.id);
+        visto[id] = nuevo.innerHTML;
+        el.replaceChildren(...Array.from(nuevo.childNodes).map((n) => document.importNode(n, true)));
+        abiertos.forEach((x) => { const d = document.getElementById(x); if (d) d.open = true; });
+        if (window.htmx) window.htmx.process(el);
+      }
+      // La ventana de 24 horas se cerró (o se volvió a abrir): cambia el cuadro, salvo que haya algo escrito.
+      const caja1 = $('#responder');
+      const caja2 = doc.getElementById('responder');
+      const t = caja();
+      const file = $('.escribir input[type=file]');
+      if (caja1 && caja2 && caja1.dataset.modo !== caja2.dataset.modo && !(t && t.value) && !(file && file.value) && !grabacion && !caja1.contains(document.activeElement)) {
+        const copia = document.importNode(caja2, true);
+        caja1.replaceWith(copia);
+        if (window.htmx) window.htmx.process(copia);
+        preparar();
+      }
+    } catch { /* sin conexión: se intenta en la próxima vuelta */ }
+    finally { pidiendo = null; }
+  }
+
+  function preparar() {
+    const boton = $('[data-grabar]');
+    if (boton && puedeGrabar()) boton.hidden = false;
+    const t = cajaDeRespuesta();
+    if (t && t.value) ajustarAlto(t);
+  }
+  function iniciar() {
+    if (!$('.bandeja')) return;
+    anotar(document);
+    preparar();
+    const actual = $('.ficha.actual');
+    const lista = $('.bandeja-lista');
+    if (actual && lista && actual.offsetTop > lista.clientHeight) actual.scrollIntoView({ block: 'center' });
+  }
+
+  document.addEventListener('htmx:beforeSwap', (e) => {
+    if (pidiendo) pidiendo.abort();
+    if (grabacion && e.detail.target === document.body) { grabacion.descartar = true; grabacion.stop(); }
+  });
+  document.addEventListener('htmx:afterSettle', (e) => {
+    if (e.detail.target === document.body || e.target === document.body) iniciar();
+    else anotar(document);
+  });
+  document.addEventListener('htmx:historyRestore', iniciar);
+  // Al filtrar cambia la dirección: los formularios del chat vuelven a esa misma vista.
+  document.addEventListener('htmx:pushedIntoHistory', () => {
+    const p = new URLSearchParams(location.search);
+    ['aviso', 'rapida'].forEach((k) => p.delete(k));
+    document.querySelectorAll('.bandeja input[name=lista]').forEach((i) => { i.value = p.toString(); });
+  });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) void refrescar(); });
+  setInterval(() => void refrescar(), CADA_MS);
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar);
+  else iniciar();
+})();
+`;
+
+export const BANDEJA_JS_VERSION = createHash('sha256').update(BANDEJA_JS).digest('hex').slice(0, 10);
 export const TEMA_JS_VERSION = createHash('sha256').update(TEMA_JS).digest('hex').slice(0, 10);
 export const LIENZO_JS_VERSION = createHash('sha256').update(LIENZO_JS).digest('hex').slice(0, 10);

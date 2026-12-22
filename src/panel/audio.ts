@@ -9,8 +9,8 @@ import path from 'node:path';
  * WhatsApp: OGG Opus, mono, 48 kHz. Usa el ffmpeg que trae el paquete `ffmpeg-static`.
  */
 
-/** Extensiones que el panel convierte; .ogg/.opus ya en Opus se guardan tal cual. */
-const INPUT_FORMAT: Record<string, string> = { '.mp3': 'mp3', '.m4a': 'mov', '.mp4': 'mov', '.wav': 'wav', '.aac': 'aac', '.ogg': 'ogg', '.opus': 'ogg' };
+/** Extensiones que el panel convierte; .ogg/.opus ya en Opus se guardan tal cual. .webm es lo que graba Chrome en «Chats». */
+const INPUT_FORMAT: Record<string, string> = { '.mp3': 'mp3', '.m4a': 'mov', '.mp4': 'mov', '.wav': 'wav', '.aac': 'aac', '.ogg': 'ogg', '.opus': 'ogg', '.webm': 'matroska' };
 
 export const CONVERTIBLE_AUDIO = /\.(mp3|m4a|mp4|wav|aac|ogg|opus)$/i;
 

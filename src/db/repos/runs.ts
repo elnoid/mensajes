@@ -106,3 +106,14 @@ export function lastRun(db: DB, connectionId: string, contactId: number): FlowRu
     .prepare('SELECT * FROM flow_runs WHERE connection_id = ? AND contact_id = ? ORDER BY id DESC LIMIT 1')
     .get(connectionId, contactId) as FlowRunRow | undefined;
 }
+
+/** Reabre una ejecución que terminó sin pago (p. ej. se cortó por la pausa). Devuelve false si no se pudo. */
+export function reopenRun(db: DB, connectionId: string, id: number): boolean {
+  const info = db
+    .prepare(
+      `UPDATE flow_runs SET status = 'waiting_payment', end_reason = NULL, ended_at = NULL
+       WHERE connection_id = ? AND id = ? AND status IN ('lost', 'completed', 'cancelled')`,
+    )
+    .run(connectionId, id);
+  return info.changes > 0;
+}

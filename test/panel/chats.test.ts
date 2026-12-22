@@ -256,11 +256,11 @@ describe('panel: conexión y QR', () => {
 });
 
 describe('panel: responder desde el chat', () => {
-  it('por QR: el mensaje sale por WhatsApp, queda como «Escrito por ti» y en el registro; el bot no se pausa solo', async () => {
+  it('por QR: el mensaje sale por WhatsApp, queda como «Escrito por ti» y en el registro; el bot se pausa si queda marcado', async () => {
     const { b, ana, a } = await conClientas();
     const pagina = (await b.get(`/c/ventas/chats/${ana.id}`)).body;
     expect(pagina).toContain(`action="/c/ventas/chats/${ana.id}/responder"`);
-    expect(pagina).toContain('El bot sigue activo en este chat');
+    expect(pagina).toMatch(/name="pausar" value="1" checked> Al enviar, pausar el bot 24 h/);
 
     const res = await b.post(`/c/ventas/chats/${ana.id}/responder`, { tipo: 'texto', texto: '  Hola Ana, te escribo yo 😊\r\nCualquier duda me dices  ' });
     expect(res.statusCode).toBe(303);
@@ -270,7 +270,17 @@ describe('panel: responder desde el chat', () => {
     expect(despues).toContain('Escrito por ti');
     expect(listPanelAudit(env.db, 'ventas').at(-1)).toMatchObject({ action: 'responder_chat' });
     expect(listPanelAudit(env.db, 'ventas').at(-1)!.detail_json).not.toContain('Hola Ana');
-    expect(getChatState(env.db, 'ventas', ana.id)?.paused_until ?? null).toBeNull();
+    expect(getChatState(env.db, 'ventas', ana.id)?.paused_until ?? null).toBeNull(); // se desmarcó
+
+    const conPausa = await b.post(`/c/ventas/chats/${ana.id}/responder`, { tipo: 'texto', texto: 'Sigo yo', pausar: '1' });
+    expect(conPausa.headers.location).toBe(`/c/ventas/chats/${ana.id}?aviso=respuesta_enviada_pausa#responder`);
+    const hasta = getChatState(env.db, 'ventas', ana.id)!;
+    expect(hasta.paused_by).toBe('panel: anto');
+    expect(new Date(hasta.paused_until!).getTime() - env.clock.now().getTime()).toBe(24 * 60 * 60_000);
+    // Una pausa que ya había no se acorta ni se alarga al volver a escribir.
+    await env.advance(60_000);
+    await b.post(`/c/ventas/chats/${ana.id}/responder`, { tipo: 'texto', texto: 'Otra', pausar: '1' });
+    expect(getChatState(env.db, 'ventas', ana.id)!.paused_until).toBe(hasta.paused_until);
   });
 
   it('un mensaje vacío no se envía; si WhatsApp falla se muestra el motivo y no se pierde lo escrito', async () => {

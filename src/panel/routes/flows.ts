@@ -1,6 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import multipart, { type Multipart, type MultipartFile } from '@fastify/multipart';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   activateFlowVersion,
@@ -38,7 +37,6 @@ import {
   applyAction,
   applyFields,
   applyUploads,
-  MAX_UPLOAD_BYTES,
   uploadAccept,
   diffFlows,
   dropEmptyCaptions,
@@ -66,30 +64,10 @@ import { icon, type IconName } from '../icons.js';
 import { canvasForm, type EditorView } from '../flow-canvas.js';
 import { csrfField } from '../layout.js';
 import { errorPage } from '../server.js';
-import { loadSession } from '../session.js';
+import { acceptUploads, mediaType, uploadsOf } from '../uploads.js';
 import { requireConnection } from './connections.js';
 import { cloudInfo } from '../../whatsapp/cloud/credentials.js';
 
-
-const MEDIA_TYPES: Record<string, string> = {
-  '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp',
-  '.ogg': 'audio/ogg', '.opus': 'audio/ogg', '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.pdf': 'application/pdf',
-};
-
-/** Tipo por el contenido (los primeros bytes) y, si no se reconoce, por la extensión. */
-function mediaType(file: string, data: Buffer): string {
-  const head = data.subarray(0, 12);
-  if (head.subarray(0, 4).toString('latin1') === 'OggS') return 'audio/ogg';
-  if (head.subarray(0, 4).toString('latin1') === 'RIFF' && head.subarray(8, 12).toString('latin1') === 'WAVE') return 'audio/wav';
-  if (head[0] === 0x89 && head.subarray(1, 4).toString('latin1') === 'PNG') return 'image/png';
-  if (head[0] === 0xff && head[1] === 0xd8) return 'image/jpeg';
-  return MEDIA_TYPES[path.extname(file).toLowerCase()] ?? 'application/octet-stream';
-}
-
-type Upload = { filename: string; data: Buffer };
-
-/** Archivos subidos en cada pedido (fuera del body, para que un campo de texto no se haga pasar por archivo). */
-const uploadsByRequest = new WeakMap<FastifyRequest, Record<string, Upload>>();
 
 type Validation = { problems: string[]; warnings: string[]; definition?: FlowDefinition; json?: string; hash?: string };
 
@@ -767,7 +745,7 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
       draft = (sent ? parseDraft(sent) : null) ?? structuredClone(base);
       if (sent && !parseDraft(sent)) pre.push('No se pudo leer el borrador: se volvió a la versión guardada.');
       pre.push(...applyFields(draft, req.body));
-      pre.push(...(await applyUploads(draft, uploadsByRequest.get(req) ?? {}, mediaDirOf(conn))));
+      pre.push(...(await applyUploads(draft, uploadsOf(req), mediaDirOf(conn))));
       const bankSaved = saveBankField(req, conn, owner, name);
       const accion = field(req.body, 'accion');
       saveNow = accion === 'guardar';
@@ -873,36 +851,7 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
   // «Revisar» recibe el formulario del editor, que puede traer archivos (multipart). Solo esta ruta los
   // acepta, y solo con sesión iniciada: el archivo se lee después de revisar quién lo envía.
   void app.register(async (scope) => {
-    await scope.register(multipart, {
-      attachFieldsToBody: true,
-      limits: { fileSize: MAX_UPLOAD_BYTES, files: 20, fields: 3000, parts: 3100 },
-    });
-    scope.addHook('onRequest', async (req, reply) => {
-      if (!req.isMultipart()) return;
-      loadSession(db, req, ctx.opts.https ?? false, ctx.now());
-      if (!req.user) return reply.code(401).send('Inicia sesión');
-    });
-    scope.addHook('preValidation', async (req) => {
-      if (!req.isMultipart() || !req.body) return;
-      const flat: Record<string, unknown> = {};
-      const files: Record<string, Upload> = {};
-      for (const [k, v] of Object.entries(req.body as Record<string, Multipart | Multipart[]>)) {
-        for (const part of Array.isArray(v) ? v : [v]) {
-          if (part.type === 'file') {
-            if (part.filename) files[k] = { filename: part.filename, data: await (part as MultipartFile).toBuffer() };
-          } else {
-            const value = typeof part.value === 'string' ? part.value : '';
-            flat[k] = k in flat ? ([] as unknown[]).concat(flat[k], value) : value;
-          }
-        }
-      }
-      req.body = flat;
-      uploadsByRequest.set(req, files);
-    });
-    scope.setErrorHandler((err: { code?: string }, req, reply) => {
-      if (err.code === 'FST_REQ_FILE_TOO_LARGE') return errorPage(ctx, req, reply, 413, 'El archivo pesa más de 16 MB.');
-      return reply.send(err);
-    });
+    await acceptUploads(scope, ctx);
     scope.post('/c/:conn/flujos/:name/revisar', review);
   });
 
