@@ -36,6 +36,7 @@ Coexistencia de la API oficial con la app del teléfono (requiere Tech Provider 
   responden solo si son posteriores a `last_online_at` (latido cada 60 s) y el atraso es menor que
   `late_grace_min`. En la primera conexión de un número no se responde nada atrasado (evita contestar historial).
 - Llamadas: llegan con LID y `callerPn` (teléfono).
+- **Aviso «sincronización completada» en el teléfono** (2026-12-22, WhiskeySockets/Baileys#2591): aparece cuando Baileys le pide al teléfono un mensaje que no llegó bien, porque ese pedido despierta a WhatsApp. `PhoneRequests` (`src/whatsapp/baileys/phone-requests.ts`) distingue dos casos: un mensaje que no se pudo descifrar espera 30 s a que lo reenvíe quien lo mandó y solo después se pide al teléfono; uno que llega sin contenido (así entrega WhatsApp los de anuncios) se pide de inmediato, porque es la única forma de leerlo. Cada pedido queda en el registro con su `motivo`. No usar `enableAutoPlaceholderResend: false` (opción anunciada por Baileys) sin comprobar que no se pierden los mensajes de anuncios.
 
 ### Llamadas
 - Toda llamada entrante (voz o video) se rechaza automáticamente en todas las conexiones.

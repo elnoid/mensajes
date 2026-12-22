@@ -35,6 +35,7 @@ import {
   type WhatsAppAdapter,
 } from '../adapter.js';
 import { type ContactRef, hasIdentity, mergeRefs, parseJid, sameContact } from '../jid.js';
+import { PhoneRequests } from './phone-requests.js';
 import { findLabel, labelDisplayName, nextLabelId, type WaLabel } from '../labels.js';
 
 const IGNORED_CONTENT = new Set([
@@ -84,12 +85,17 @@ export class BaileysAdapter implements WhatsAppAdapter {
   private readonly labels = new Map<string, WaLabel>();
   /** Ya se pidieron todas las etiquetas a WhatsApp en esta conexión. */
   private labelsLoaded = false;
+  /** Mensajes que no llegaron bien y habría que pedirle al teléfono. */
+  private readonly phoneRequests: PhoneRequests;
   private keys: ReturnType<typeof makeCacheableSignalKeyStore> | null = null;
 
   constructor(private readonly opts: BaileysAdapterOptions) {
     this.connectionId = opts.connectionId;
     this.log = opts.logger.child({ connectionId: opts.connectionId });
     this.emitter = new AdapterEmitter((err, event) => this.log.error({ err, event }, 'error en handler'));
+    this.phoneRequests = new PhoneRequests((motivo, id) =>
+      this.log.info({ motivo, id }, 'mensaje pedido al teléfono (puede mostrar «sincronización completada»)'),
+    );
   }
 
   on<E extends keyof AdapterEvents>(event: E, handler: Handler<AdapterEvents[E]>): void {
@@ -290,6 +296,7 @@ export class BaileysAdapter implements WhatsAppAdapter {
       syncFullHistory: false,
       shouldIgnoreJid: (jid) => Boolean(isJidGroup(jid) || isJidBroadcast(jid) || isJidStatusBroadcast(jid)),
       getMessage: async () => undefined,
+      placeholderResendCache: this.phoneRequests,
     });
     this.socket = socket;
 
@@ -343,6 +350,7 @@ export class BaileysAdapter implements WhatsAppAdapter {
       }
       for (const raw of messages) {
         const id = raw.key.id;
+        if (id && raw.message) this.phoneRequests.del(id); // llegó: no hay que pedirlo al teléfono
         if (raw.key.fromMe && id && this.ownSent.delete(id)) continue; // eco de un envío del bot
         const msg = this.toIncoming(raw, type === 'append');
         if (msg) void this.emitter.emit('message', msg);
