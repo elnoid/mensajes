@@ -196,7 +196,7 @@ describe('encendido y límite de la IA', () => {
     expect(() => setAiStage(db, ana, null, 'paid', false)).toThrow(RangeError);
   });
 
-  it('la IA funciona en cada número salvo que la administradora le quite el permiso a la cuenta', () => {
+  it('la IA funciona en cada número salvo que el administrador le quite el permiso a la cuenta', () => {
     const { db, ana, bea } = base();
     // El encendido antiguo (cuenta y número) ya no cuenta: la IA va donde va el flujo.
     setConnectionAiEnabled(db, 'a1', false, T);

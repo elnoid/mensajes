@@ -117,7 +117,7 @@ describe('«Probar la IA»', () => {
     expect(own.body).toContain('De «costura», versión 2');
   });
 
-  it('acceso, _csrf, permiso de la administradora y tope de pruebas del día', async () => {
+  it('acceso, _csrf, permiso del administrador y tope de pruebas del día', async () => {
     const { b } = await admin();
     const vale = await addUser(env.db, 'vale', { conns: ['otra'] });
     const vb = new Browser(env.app);

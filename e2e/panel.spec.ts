@@ -211,7 +211,7 @@ test('flujos de la cuenta: dónde funciona y «Todos mis números»', async ({ p
   await expect(page.getByRole('heading', { name: 'Resumen de ventas' })).toBeVisible();
 });
 
-test('pedir una cuenta: queda pendiente, se aprueba y la administradora le asigna un número', async ({ page, browser }) => {
+test('pedir una cuenta: queda pendiente, se aprueba y el administrador le asigna un número', async ({ page, browser }) => {
   await page.goto('/registro');
   await page.getByLabel('Tu nombre').fill('Marta');
   await page.getByLabel('Usuario').fill('marta');
@@ -233,7 +233,7 @@ test('pedir una cuenta: queda pendiente, se aprueba y la administradora le asign
   await expect(page.getByRole('heading', { name: 'Todavía no tienes números' })).toBeVisible();
   expect((await page.goto('/c/costura/chats'))?.status()).toBe(404);
 
-  // La administradora le asigna el número sin dueña, le cambia el tope y después le quita el acceso
+  // El administrador le asigna el número sin dueña, le cambia el tope y después le quita el acceso
   const cuenta = () => owner.locator('li.cuenta', { hasText: 'Marta' });
   await expect(cuenta()).toContainText('0 de 5 números');
   await cuenta().getByText('Cambiar').click();

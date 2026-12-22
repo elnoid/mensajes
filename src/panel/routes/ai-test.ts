@@ -69,7 +69,7 @@ export function aiTestRoutes(app: FastifyInstance, ctx: PanelContext): void {
     if (!ctx.opts.aiTester || ctx.opts.aiAvailable === false) {
       return 'Falta la clave de la IA en el servidor (ANTHROPIC_API_KEY en .env): no se puede probar.';
     }
-    if (owner !== null && getPanelUser(db, owner)?.ai_allowed !== 1) return 'La administradora no le dio permiso a esta cuenta para usar la IA.';
+    if (owner !== null && getPanelUser(db, owner)?.ai_allowed !== 1) return 'El administrador no le dio permiso a esta cuenta para usar la IA.';
     if (testCallsToday(conn) >= MAX_TEST_CALLS_PER_DAY) {
       return `Llegaste a ${MAX_TEST_CALLS_PER_DAY} usos de la IA en pruebas en las últimas 24 horas en este número. Vuelve a probar mañana.`;
     }

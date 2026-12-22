@@ -143,7 +143,7 @@ describe('la IA vive en cada flujo', () => {
     expect(env.ai.replies.calls.at(-1)!.prompt).toBe(`Vendemos velas.\nPago: ${BANCO_PRUEBA}`);
   });
 
-  it('la página avisa si la administradora no le dio permiso a la cuenta', async () => {
+  it('la página avisa si el administrador no le dio permiso a la cuenta', async () => {
     env = await panelWithBot();
     const vale = await addUser(env.db, 'vale');
     transferNumber(env.db, env.dataDir, 'ventas', vale.id); // el flujo de costura pasa a su cuenta

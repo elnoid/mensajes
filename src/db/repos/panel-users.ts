@@ -3,7 +3,7 @@ import { connectionIdFromName, createOwnedConnection } from './connections.js';
 
 /**
  * Usuarios del panel. Cada cuenta es dueña de sus números (`connections.owner_id`), hasta
- * `max_connections` (5 por defecto). La administradora (`is_admin = 1`) ve todas las cuentas y todos
+ * `max_connections` (5 por defecto). El administrador (`is_admin = 1`) ve todas las cuentas y todos
  * los números (también los sin dueña), aprueba solicitudes y cambia topes.
  * Una cuenta pedida desde /registro queda `pending` y no puede entrar hasta que la aprueben.
  */
@@ -17,7 +17,7 @@ export type PanelUserRow = {
   status: PanelUserStatus;
   is_admin: number;
   max_connections: number;
-  /** La administradora le permite usar la IA (1 por defecto). */
+  /** El administrador le permite usar la IA (1 por defecto). */
   ai_allowed: number;
   request_note: string | null;
   approved_by: number | null;
@@ -153,7 +153,7 @@ export function setConnectionOwner(db: DB, connectionId: string, ownerId: number
   })();
 }
 
-/** Números que puede ver el usuario: la administradora, todos (también los futuros); una cuenta, los suyos. Nunca los eliminados. */
+/** Números que puede ver el usuario: el administrador, todos (también los futuros); una cuenta, los suyos. Nunca los eliminados. */
 export function userConnectionIds(db: DB, user: Pick<PanelUserRow, 'id' | 'is_admin'>): string[] {
   const rows = user.is_admin
     ? db.prepare('SELECT id FROM connections WHERE archived_at IS NULL ORDER BY id').all()

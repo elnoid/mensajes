@@ -9,7 +9,7 @@ Hay dos formas:
   publicitarias compartir y elige una en el panel. Necesita la app de Meta de abajo, una sola vez para todo el panel.
 - **Pegar un token**: siempre disponible, también sin la app (en «Conectar pegando un token»).
 
-## Armar la app de Meta (una sola vez, la administradora)
+## Armar la app de Meta (una sola vez, el administrador)
 
 1. En [developers.facebook.com](https://developers.facebook.com) › Mis apps › **Crear app**. Caso de uso «Otro», tipo
    **Negocio**, y asóciala a tu portafolio comercial.

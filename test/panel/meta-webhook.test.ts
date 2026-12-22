@@ -137,7 +137,7 @@ describe('webhook de la API oficial (/meta/webhook)', () => {
   });
 });
 
-describe('panel: «Conexión con Meta» (administradora)', () => {
+describe('panel: «Conexión con Meta» (administrador)', () => {
   it('muestra la URL y el token; el App Secret se guarda en data/ (600) y desde ahí se aceptan los avisos', async () => {
     const t = await iniciar({ desdePanel: true });
     await addUser(t.db, 'admin');

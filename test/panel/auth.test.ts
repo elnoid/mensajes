@@ -209,7 +209,7 @@ describe('panel: cuentas con aprobación', () => {
     expect(limit.statusCode).toBe(429);
   });
 
-  it('solo la administradora administra cuentas y números', async () => {
+  it('solo el administrador administra cuentas y números', async () => {
     env = await panelWithBot();
     const leo = await addUser(env.db, 'leo', { conns: ['ventas'] });
     const x = await addUser(env.db, 'x', {}, 'pending');
@@ -270,7 +270,7 @@ describe('panel: números de cada cuenta', () => {
     );
   });
 
-  it('hacer y quitar administradora; nadie se cambia el rol a sí misma', async () => {
+  it('hacer y quitar administrador; nadie se cambia su propio rol', async () => {
     env = await panelWithBot();
     const anto = await addUser(env.db, 'anto');
     const leo = await addUser(env.db, 'leo', { conns: ['ventas'] });
@@ -290,7 +290,7 @@ describe('panel: números de cada cuenta', () => {
     expect(findPanelUser(env.db, 'anto')!.is_admin).toBe(1);
   });
 
-  it('la administradora ve los números agrupados por cuenta y los sin dueña', async () => {
+  it('el administrador ve los números agrupados por cuenta y los sin dueña', async () => {
     env = await panelWithBot(['ventas', 'otra', 'tercera']);
     await addUser(env.db, 'anto', { admin: true, conns: ['ventas'] });
     await addUser(env.db, 'leo', { conns: ['otra'] });

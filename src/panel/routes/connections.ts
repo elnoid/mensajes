@@ -95,7 +95,7 @@ async function statusFragment(ctx: PanelContext, req: FastifyRequest, conn: stri
     ${cloud.cloud && cloud.problem ? html`<p class="aviso aviso-error" role="alert">${icon('alerta')}${cloud.problem}</p>` : ''}
     ${cloud.cloud && webhook && !webhook.app.appSecret()
       ? html`<p class="aviso aviso-error" role="alert">${icon('alerta')}Falta el App Secret de Meta: los mensajes de las clientas no
-          llegan. ${req.user && isAdmin(req.user) ? html`Ponlo en <a href="/meta">Conexión con Meta</a>.` : 'Avísale a la administradora.'}</p>`
+          llegan. ${req.user && isAdmin(req.user) ? html`Ponlo en <a href="/meta">Conexión con Meta</a>.` : 'Avísale al administrador.'}</p>`
       : ''}
     ${action}
     <dl class="datos">
@@ -268,7 +268,7 @@ export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void 
       });
     }
 
-    // Administradora: sus números primero, luego los de cada cuenta y al final los sin dueña.
+    // Administrador: sus números primero, luego los de cada cuenta y al final los sin dueña.
     const owners = listPanelUsers(db).filter((u) => u.status !== 'pending');
     const groups = [user, ...owners.filter((u) => u.id !== user.id)]
       .map((u) => ({ u, list: conns.filter((c) => c.owner_id === u.id) }))

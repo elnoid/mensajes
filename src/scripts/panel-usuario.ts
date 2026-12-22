@@ -21,7 +21,7 @@ import { DisplayNameSchema, hashPassword, PasswordSchema, UsernameSchema } from 
  *   npm run panel:usuario -- --usuario leo --nombre "Leo" --numeros prueba,ventas
  *   npm run panel:usuario -- --usuario leo --numeros tienda      (le asigna un número a una cuenta que ya existe)
  *   npm run panel:usuario -- --usuario anto --clave-nueva
- * --admin: administradora (ve todas las cuentas y números y aprueba solicitudes).
+ * --admin: administrador (ve todas las cuentas y números y aprueba solicitudes).
  * --numeros: la cuenta queda como dueña de esos números (respeta su tope, 5 por defecto).
  * --sin-ia: la cuenta no puede usar la IA (por defecto sí; se cambia en el panel, en "Cuentas").
  *   Con una cuenta que ya existe: --sin-ia le quita el permiso y --con-ia se lo devuelve.
@@ -174,7 +174,7 @@ async function main(): Promise<void> {
       if (aiChange !== undefined) setPanelUserAiAllowed(db, existing.id, aiChange);
     })();
     const changes = [
-      ...(values.admin ? ['ahora es administradora'] : []),
+      ...(values.admin ? ['ahora es administrador'] : []),
       ...(connectionIds.length ? [`dueña de ${connectionIds.join(', ')}`] : []),
       ...(aiChange === undefined ? [] : [aiChange ? 'puede usar IA' : 'sin IA']),
     ];
@@ -189,7 +189,7 @@ async function main(): Promise<void> {
     assign(user.id);
     if (aiChange === false) setPanelUserAiAllowed(db, user.id, false);
   })();
-  const parts = [values.admin ? 'administradora' : 'cuenta normal'];
+  const parts = [values.admin ? 'administrador' : 'cuenta normal'];
   if (connectionIds.length) parts.push(`dueña de ${connectionIds.join(', ')}`);
   if (aiChange === false) parts.push('sin IA');
   out(`✅ Usuario "${username}" creado (${parts.join(', ')}).`);

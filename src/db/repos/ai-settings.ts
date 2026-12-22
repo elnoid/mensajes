@@ -4,7 +4,7 @@ import type { FlowOwner } from './flows.js';
 /**
  * Límite de la IA de cada cuenta (`ai_settings`, una fila por cuenta; owner null = números sin dueña)
  * y momentos de cada flujo en que responde (`ai_stages_off` guarda solo los que la cuenta apaga). La
- * administradora decide si cada cuenta puede usarla (`panel_users.ai_allowed`). Desde la migración 10
+ * administrador decide si cada cuenta puede usarla (`panel_users.ai_allowed`). Desde la migración 10
  * `ai_settings.enabled` y `connections.ai_enabled` quedan siempre en 1 y no se usan: la IA responde en
  * cada flujo que tiene prompt.
  */
@@ -78,7 +78,7 @@ export function listAiConnectionIds(db: DB, owner: FlowOwner): string[] {
   ).map((r) => r.id);
 }
 
-/** Permiso de la administradora para que una cuenta use la IA. */
+/** Permiso del administrador para que una cuenta use la IA. */
 export function setPanelUserAiAllowed(db: DB, userId: number, allowed: boolean): void {
   db.prepare('UPDATE panel_users SET ai_allowed = ? WHERE id = ?').run(allowed ? 1 : 0, userId);
 }
@@ -88,7 +88,7 @@ export type AiStatus =
   | { active: false; owner: FlowOwner; reason: 'sin_numero' | 'archivado' | 'sin_permiso' };
 
 /**
- * ¿Puede usar la IA este número? Sí si no está eliminado y la administradora le dio permiso a la cuenta
+ * ¿Puede usar la IA este número? Sí si no está eliminado y el administrador le dio permiso a la cuenta
  * (los números sin dueña no lo necesitan). Desde la migración 10 no hay encendido por cuenta ni por
  * número: la IA responde en los flujos que tienen prompt, en los momentos marcados de cada uno.
  */

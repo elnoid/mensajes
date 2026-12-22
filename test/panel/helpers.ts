@@ -22,7 +22,7 @@ export function claveHash(): Promise<string> {
   return hashCache;
 }
 
-/** Crea una cuenta: administradora por defecto; con `conns` es una cuenta normal dueña de esos números. */
+/** Crea una cuenta: administrador por defecto; con `conns` es una cuenta normal dueña de esos números. */
 export async function addUser(
   db: DB,
   username: string,

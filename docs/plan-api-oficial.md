@@ -103,7 +103,7 @@ se prueba todo sin tocar ningún número real.
      Embedded Signup en el panel; (b) conectar los números a través de un BSP (pago mensual; otro adaptador);
      (c) número solo por la API, sin app en el teléfono, y responder a mano desde «Chats» del panel.
 5. ✅ **Servidor y webhook** (2026-12-21): el webhook usa la URL pública con HTTPS que ya da Caddy
-   (`https://<dominio>/meta/webhook`). La administradora lo configura en el panel, sin tocar el servidor:
+   (`https://<dominio>/meta/webhook`). El administrador lo configura en el panel, sin tocar el servidor:
    «Cuentas» → «Conexión con Meta» (`/meta`) muestra la URL, el token de verificación (lo crea el bot al azar),
    pide el App Secret (se guarda en `data/meta-app.json`, permisos 600; el `.env` tiene prioridad) y muestra si
    Meta verificó la URL y cuándo llegó el último aviso. Al guardar un número con el identificador de la cuenta,

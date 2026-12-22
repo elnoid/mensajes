@@ -19,7 +19,7 @@ type FileBody = { app_secret?: string; verify_token?: string };
  * Datos de la app de Meta para el webhook (una app para todo el servidor): el App Secret (para revisar
  * la firma de cada aviso) y el token de verificación (para que Meta acepte la URL). Se toman del .env
  * (`META_APP_SECRET`, `META_VERIFY_TOKEN`) o, si no están ahí, de `data/meta-app.json` (permisos 600),
- * que la administradora completa desde el panel sin tocar el servidor. Nunca van a la base ni a git.
+ * que el administrador completa desde el panel sin tocar el servidor. Nunca van a la base ni a git.
  */
 export class MetaAppConfig {
   readonly stats: WebhookStats = { verifiedAt: null, lastDeliveryAt: null, rejected: 0, lastRejectedAt: null };
