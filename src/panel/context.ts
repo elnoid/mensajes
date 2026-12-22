@@ -72,6 +72,7 @@ export const NOTICES: Record<string, { kind: 'ok' | 'error' | 'info'; text: stri
     kind: 'ok',
     text: 'Solicitud enviada. Podrás entrar cuando la administradora del panel apruebe tu cuenta.',
   },
+  sesion_terminada: { kind: 'info', text: 'Tu sesión terminó: entra de nuevo y vuelves a donde estabas.' },
   salida: { kind: 'info', text: 'Sesión cerrada.' },
 };
 
@@ -116,6 +117,7 @@ export class PanelContext {
         connections: this.navConnections(req),
         pendingRequests: isAdmin(req.user) ? countPanelUsers(this.db, 'pending') : 0,
         demo: this.opts.demo ?? false,
+        allNumbers: query(req, 'numeros') === 'todos',
       }),
     );
   }

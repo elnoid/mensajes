@@ -28,6 +28,8 @@ export const TEMA_JS = String.raw`(function () {
  * bloques y sus «+», el mapa chico y abrir el panel lateral del bloque elegido (también con #ancla).
  */
 export const LIENZO_JS = String.raw`(function () {
+  // Con JavaScript las ventanas se abren por clase; el #ancla solo las abre sin él.
+  document.documentElement.classList.add('con-js');
   function abrir(cajon, el) {
     document.querySelectorAll('.lz-cajon.abierto').forEach(function (c) { if (c !== cajon) c.classList.remove('abierto'); });
     document.querySelectorAll('.lz-nodo.elegido').forEach(function (n) { n.classList.remove('elegido'); });
@@ -64,25 +66,38 @@ export const LIENZO_JS = String.raw`(function () {
     try { if (abierto) sessionStorage.setItem('lienzo-cajon', abierto.id); } catch (e) {}
   });
   function cerrar() {
-    if (location.hash && location.hash !== '#lienzo') location.hash = 'lienzo';
+    if (location.hash) { try { history.replaceState(history.state, '', location.pathname + location.search); } catch (e) {} }
     abrir(null, null);
   }
   document.addEventListener('click', function (ev) {
     var a = ev.target && ev.target.closest ? ev.target.closest('a[href="#lienzo"]') : null;
-    if (a) abrir(null, null);
+    if (a) { ev.preventDefault(); cerrar(); }
+    // La ventana se abre en el mismo clic (el #ancla queda en la dirección para que «Atrás» la cierre).
+    var v = ev.target && ev.target.closest ? ev.target.closest('a[href^="#cajon-"]') : null;
+    var destino = v ? document.getElementById(v.getAttribute('href').slice(1)) : null;
+    if (destino) abrir(destino, null);
   });
   // La ventana del bloque se cierra también con Esc o tocando fuera de ella.
   document.addEventListener('keydown', function (ev) {
-    if (ev.key === 'Escape' && document.querySelector('.lz-cajon.abierto, .lz-cajon:target')) cerrar();
+    if (ev.key === 'Escape' && document.querySelector('.lz-cajon.abierto')) cerrar();
   });
   document.addEventListener('pointerdown', function (ev) {
-    var abierta = document.querySelector('.lz-cajon.abierto, .lz-cajon:target');
-    if (!abierta || abierta.contains(ev.target)) return;
+    var abierta = document.querySelector('.lz-cajon.abierto');
+    if (!abierta || enCurso || abierta.contains(ev.target) || ev.target.closest('.aviso-flotante')) return;
     var r = abierta.getBoundingClientRect();
     if (ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top && ev.clientY <= r.bottom) return;
     ev.preventDefault();
     cerrar();
+    // El clic que cierra no toca lo que hay detrás.
+    tragarClic = Date.now();
   });
+  var tragarClic = 0;
+  document.addEventListener('click', function (ev) {
+    if (Date.now() - tragarClic > 700) return;
+    tragarClic = 0;
+    ev.preventDefault();
+    ev.stopPropagation();
+  }, true);
 
   // Subir y bajar mensajes sin recargar: se mueven en la página y se anota la posición en "pos:<id>";
   // el orden se guarda con «Guardar cambios» (o con cualquier otro botón del editor).
@@ -154,6 +169,11 @@ export const LIENZO_JS = String.raw`(function () {
         var borrador = doc.querySelector('input[name="borrador"]');
         if (borrador && form.elements.borrador) form.elements.borrador.value = borrador.value;
         if (nuevo && actual) {
+          // Lo que se escribió en este mensaje mientras subía el archivo no se pierde.
+          actual.querySelectorAll('textarea, input:not([type="hidden"]):not([type="file"]):not([type="checkbox"])').forEach(function (c) {
+            var gemelo = [].filter.call(nuevo.querySelectorAll('textarea, input'), function (x) { return x.name === c.name; })[0];
+            if (c.name && gemelo && c.value !== String(datos.get(c.name))) gemelo.value = c.value;
+          });
           actual.replaceWith(document.importNode(nuevo, true));
           actual = document.getElementById('p-' + id);
           marcarBordes(actual.parentNode);
@@ -176,7 +196,7 @@ export const LIENZO_JS = String.raw`(function () {
 
   // Agregar, borrar, duplicar… sin recargar: el servidor aplica la acción al borrador y se cambia solo el
   // editor; la ventana del bloque sigue abierta (se busca por sus mensajes: su número puede cambiar).
-  var ACCION_SIN_RECARGAR = /^(agregar|borrar|duplicar|subir|bajar|recordatorio|texto_imagen|sin_texto_imagen|cuando_paga|quitar_secuencia):?/;
+  var ACCION_SIN_RECARGAR = /^(agregar|borrar|duplicar|subir|bajar|recordatorio|texto_imagen|sin_texto_imagen|cuando_paga|quitar_secuencia|cuenta_pago):?/;
   var enCurso = false;
   function idsDeMensajes(raiz) {
     return [].map.call(raiz.querySelectorAll('.hilo li[id^="p-"]:not(.insertar)'), function (li) { return li.id; });
@@ -184,10 +204,14 @@ export const LIENZO_JS = String.raw`(function () {
   function avisarAccion(form, nodo) {
     document.querySelectorAll('main > .aviso-error, .aviso-accion').forEach(function (a) { a.remove(); });
     if (!nodo) return;
+    // Sin una ventana abierta, el aviso flota: la página no se mueve.
+    if (!form.querySelector('.lz-cajon.abierto')) {
+      window.panelSuave.flotante(nodo.textContent.replace(/\s+/g, ' ').trim()).classList.add('aviso-accion');
+      return;
+    }
     nodo.classList.add('aviso-accion');
     var cuerpo = form.querySelector('.lz-cajon.abierto .lz-cajon-cuerpo');
-    if (cuerpo) cuerpo.insertBefore(nodo, cuerpo.firstChild);
-    else form.parentNode.insertBefore(nodo, form);
+    cuerpo.insertBefore(nodo, cuerpo.firstChild);
     nodo.scrollIntoView({ block: 'nearest' });
   }
   function errorDeAccion(form, texto) {
@@ -197,7 +221,17 @@ export const LIENZO_JS = String.raw`(function () {
     d.textContent = texto;
     avisarAccion(form, d);
   }
+  function claveDeDetalle(d) {
+    var con = d.closest('[id]'), s = d.querySelector('summary');
+    return (con ? con.id : '') + '|' + d.className + '|' + (s ? s.textContent.replace(/\s+/g, ' ').trim() : '');
+  }
   function cambiarEditor(form, nuevo) {
+    // Los desplegables abiertos siguen abiertos (menos los «+», que ya se usaron).
+    var abiertos = [].filter.call(form.querySelectorAll('details[open]'), function (d) {
+      return !d.closest('.insertar') && !d.matches('.lz-mas, .lz-agregar, .agregar');
+    }).map(claveDeDetalle);
+    nuevo.querySelectorAll('details').forEach(function (d) { if (abiertos.indexOf(claveDeDetalle(d)) >= 0) d.open = true; });
+    var lateral = document.querySelector('.lz-cajon-lateral.abierto');
     var antes = idsDeMensajes(form);
     var abierta = form.querySelector('.lz-cajon.abierto');
     var cuerpo = abierta && abierta.querySelector('.lz-cajon-cuerpo');
@@ -205,11 +239,13 @@ export const LIENZO_JS = String.raw`(function () {
     var suyos = abierta ? idsDeMensajes(abierta) : [];
     var esBloque = !!(abierta && abierta.querySelector('input[name^="pos:"]'));
     // Las imágenes ya cargadas se reutilizan, para que no parpadeen.
-    var fotos = [].slice.call(form.querySelectorAll('img'));
-    nuevo.querySelectorAll('img').forEach(function (img) {
+    var fotos = [].slice.call(form.querySelectorAll('img, audio'));
+    nuevo.querySelectorAll('img, audio').forEach(function (img) {
       for (var i = 0; i < fotos.length; i++) {
         if (fotos[i].className === img.className && fotos[i].getAttribute('src') === img.getAttribute('src')) {
-          img.replaceWith(fotos.splice(i, 1)[0]);
+          var foto = fotos.splice(i, 1)[0];
+          foto.replaceWith(foto.cloneNode(true)); // la versión anterior queda completa, para «Deshacer»
+          img.replaceWith(foto);
           return;
         }
       }
@@ -226,10 +262,13 @@ export const LIENZO_JS = String.raw`(function () {
         return !!cajon;
       });
     } else if (abierta) cajon = document.getElementById(abierta.id);
-    if (nuevo.classList.contains('lz-form')) {
+    if (nuevo.classList.contains('lz-form') && lateral) {
+      alCambiarTamano = null;
+      montarLienzo();
+    } else if (nuevo.classList.contains('lz-form')) {
       // La dirección apunta a la ventana abierta (o a ninguna), sin pasar por «hashchange».
       if (cajon || location.hash) {
-        try { history.replaceState(history.state, '', '#' + (cajon ? cajon.id : 'lienzo')); } catch (e) {}
+        try { history.replaceState(history.state, '', location.pathname + location.search + (cajon ? '#' + cajon.id : '')); } catch (e) {}
       }
       abrir(cajon, null);
       if (cajon) {
@@ -242,21 +281,73 @@ export const LIENZO_JS = String.raw`(function () {
     }
     var agregado = idsDeMensajes(cajon || nuevo).filter(function (id) { return antes.indexOf(id) < 0; })[0];
     if (agregado && (cajon || !nuevo.classList.contains('lz-form'))) {
-      document.getElementById(agregado).scrollIntoView({ block: 'nearest' });
+      var li = document.getElementById(agregado);
+      li.scrollIntoView({ block: 'nearest' });
+      li.tabIndex = -1;
+      li.focus({ preventScroll: true });
     }
+  }
+  function abrirVacio(form) {
+    var vacio = [].filter.call(form.querySelectorAll('textarea[name^="texto:"]'), function (t) {
+      return !t.value.trim() && !t.placeholder;
+    })[0];
+    if (!vacio) return;
+    var cajon = vacio.closest('.lz-cajon');
+    if (cajon) abrir(cajon, vacio);
+    else vacio.scrollIntoView({ block: 'center' });
+    vacio.focus({ preventScroll: true });
+  }
+  /** Lo que usa /static/suave.js cuando la página cambia sin recargar. */
+  window.panelEditor = {
+    cambiar: cambiarEditor,
+    error: function (form, texto) { abrirVacio(form); errorDeAccion(form, 'No se guardó: ' + texto); }
+  };
+  function ensuciar(ev) {
+    var f = ev.target.form;
+    if (f && f.id === 'editor-flujo') f.setAttribute('data-sucio', '');
+  }
+  document.addEventListener('input', ensuciar);
+  document.addEventListener('change', ensuciar);
+  // Enter en un campo corto no guarda ni publica nada.
+  document.addEventListener('keydown', function (ev) {
+    var t = ev.target;
+    if (ev.key === 'Enter' && t.tagName === 'INPUT' && t.form && t.form.id === 'editor-flujo') ev.preventDefault();
+  });
+  function ofrecerDeshacer(antes, texto) {
+    var p = window.panelSuave.flotante(texto, 'info');
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'enlace';
+    b.textContent = 'Deshacer';
+    b.addEventListener('click', function () {
+      p.remove();
+      var ahora = document.getElementById('editor-flujo');
+      if (!ahora || enCurso) return;
+      antes.inert = false;
+      antes.querySelectorAll('.lz-cajon.abierto').forEach(function (c) { c.classList.remove('abierto'); });
+      antes.querySelectorAll('.ocupado').forEach(function (x) { x.classList.remove('ocupado'); });
+      cambiarEditor(ahora, antes);
+      antes.setAttribute('data-sucio', '');
+    });
+    p.append(' ', b);
   }
   document.addEventListener('click', function (ev) {
     var b = ev.target && ev.target.closest ? ev.target.closest('button[name="accion"]') : null;
     if (!b || ev.defaultPrevented || !b.form || b.form.id !== 'editor-flujo' || !ACCION_SIN_RECARGAR.test(b.value)) return;
     if (!window.fetch || !window.DOMParser) return;
     ev.preventDefault();
-    if (enCurso) return;
+    if (enCurso || (ev.detail > 1 && b.value.indexOf('borrar:') === 0)) return;
     enCurso = true;
     var form = b.form;
     var datos = new FormData(form);
     datos.set('accion', b.value);
     // Mientras responde (un momento) no se puede escribir: lo escrito se perdería al cambiar el editor.
     form.inert = true;
+    var capa = document.createElement('div');
+    capa.className = 'lz-capa'; // los toques no atraviesan la ventana mientras responde
+    document.body.appendChild(capa);
+    b.classList.add('ocupado');
+    var listo = function () { form.inert = false; b.classList.remove('ocupado'); };
     fetch(form.action, { method: 'POST', body: datos, credentials: 'same-origin' })
       .then(function (r) { return r.text(); })
       .then(function (texto) {
@@ -264,19 +355,24 @@ export const LIENZO_JS = String.raw`(function () {
         var doc = new DOMParser().parseFromString(texto, 'text/html');
         var nuevo = doc.getElementById('editor-flujo');
         if (!nuevo) {
-          form.inert = false;
+          listo();
           return errorDeAccion(form, 'No se pudo hacer el cambio. Puede que tu sesión haya terminado: vuelve a entrar en otra pestaña e inténtalo de nuevo.');
         }
         var alerta = doc.querySelector('main > .aviso-error');
         nuevo = document.importNode(nuevo, true);
         cambiarEditor(form, nuevo);
-        avisarAccion(nuevo, alerta ? document.importNode(alerta, true) : null);
+        alerta = alerta ? document.importNode(alerta, true) : null;
+        if (alerta) { var titulo = alerta.querySelector('strong'); if (titulo) titulo.remove(); }
+        avisarAccion(nuevo, alerta);
+        var ok = doc.querySelector('.aviso-flotante');
+        if (ok && !alerta) window.panelSuave.flotante(ok.textContent.trim(), 'ok');
+        else if (!alerta && /^(borrar|quitar_secuencia):/.test(b.value)) ofrecerDeshacer(form, b.value.indexOf('borrar') === 0 ? 'Borrado.' : 'Mensajes quitados.');
       })
       .catch(function () {
-        form.inert = false;
+        listo();
         if (form.isConnected) errorDeAccion(form, 'No se pudo hacer el cambio (¿sin conexión?). Inténtalo de nuevo.');
       })
-      .then(function () { enCurso = false; });
+      .then(function () { enCurso = false; capa.remove(); });
   });
 
   function marcarTodos() {
@@ -291,6 +387,7 @@ export const LIENZO_JS = String.raw`(function () {
   function montarLienzo() {
     var lz = document.querySelector('[data-lienzo]');
     if (!lz) return;
+    if (lz.panelAplicar) { alCambiarTamano = lz.panelAplicar; lz.panelAplicar(); return; }
     var mundo = lz.querySelector('.lz-mundo');
     var svg = lz.querySelector('.lz-aristas');
     var mapa = lz.querySelector('.lz-mapa');
@@ -431,6 +528,7 @@ export const LIENZO_JS = String.raw`(function () {
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(dibujar);
     lz.querySelectorAll('img').forEach(function (img) { if (!img.complete) img.addEventListener('load', dibujar); });
     alCambiarTamano = aplicar;
+    lz.panelAplicar = aplicar;
     lz.classList.add('listo');
   }
 
@@ -440,6 +538,8 @@ export const LIENZO_JS = String.raw`(function () {
   // El panel cambia de página sin recargar (hx-boost): al llegar contenido nuevo al <body>, se arma de nuevo.
   function alCambiarPagina(ev) {
     if (ev.detail && ev.detail.target !== document.body && ev.type !== 'htmx:historyRestore') return;
+    // La misma página, cambiada solo en parte: lo abierto sigue abierto.
+    if (ev.type !== 'htmx:historyRestore' && window.panelSuave.reciente) { marcarTodos(); montarLienzo(); return; }
     alCambiarTamano = null;
     iniciar();
   }
@@ -487,17 +587,14 @@ export const BANDEJA_JS = String.raw`(() => {
     e.preventDefault();
     e.target.form.requestSubmit();
   });
-  // Un solo envío por mensaje, aunque se toque dos veces.
-  document.addEventListener('submit', (e) => {
-    const f = e.target;
-    if (!f.closest || !f.closest('.bandeja') || f.method !== 'post') return;
-    if (f.dataset.enviando) { e.preventDefault(); e.stopImmediatePropagation(); return; }
-    f.dataset.enviando = '1';
-    setTimeout(() => { delete f.dataset.enviando; }, 20000);
-  }, true);
-  const liberar = () => document.querySelectorAll('[data-enviando]').forEach((f) => { delete f.dataset.enviando; });
-  document.addEventListener('htmx:afterRequest', liberar);
-  document.addEventListener('htmx:confirm', (e) => { if (e.detail.question) setTimeout(liberar, 0); });
+  // Lo que se está escribiendo se recuerda por chat (en esta pestaña) hasta que se envía.
+  const claveBorrador = () => 'borrador:' + location.pathname;
+  const recordar = () => {
+    const t = cajaDeRespuesta();
+    if (!t) return;
+    try { if (t.value) sessionStorage.setItem(claveBorrador(), t.value); else sessionStorage.removeItem(claveBorrador()); } catch { /* nada */ }
+  };
+  document.addEventListener('input', (e) => { if (e.target === cajaDeRespuesta()) recordar(); });
 
   document.addEventListener('click', (e) => {
     const rapida = e.target.closest && e.target.closest('[data-rapida]');
@@ -505,7 +602,12 @@ export const BANDEJA_JS = String.raw`(() => {
     if (rapida && rapida.dataset.rapida && t) {
       e.preventDefault();
       e.stopPropagation();
-      t.value = rapida.dataset.rapida;
+      if (t.value.trim()) {
+        const a = t.selectionStart, texto = rapida.dataset.rapida;
+        const antes = a > 0 && !/\s$/.test(t.value.slice(0, a)) ? ' ' : '';
+        t.setRangeText(antes + texto, a, t.selectionEnd, 'end');
+      } else t.value = rapida.dataset.rapida;
+      recordar();
       ajustarAlto(t);
       t.focus();
       return;
@@ -573,13 +675,6 @@ export const BANDEJA_JS = String.raw`(() => {
     for (const id of PARTES) { const el = doc.getElementById(id); if (el) visto[id] = el.innerHTML; }
   };
 
-  function ocupada(el) {
-    if (el.contains(document.activeElement) && document.activeElement !== document.body) {
-      if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) return true;
-    }
-    return Array.from(el.querySelectorAll('audio, video')).some((m) => !m.paused && !m.ended);
-  }
-
   async function refrescar() {
     if (document.hidden || pidiendo || !$('.bandeja') || document.querySelector('.htmx-request')) return;
     const url = new URL(location.href);
@@ -595,11 +690,9 @@ export const BANDEJA_JS = String.raw`(() => {
       for (const id of PARTES) {
         const el = document.getElementById(id);
         const nuevo = doc.getElementById(id);
-        if (!el || !nuevo || visto[id] === nuevo.innerHTML || ocupada(el)) continue;
-        const abiertos = Array.from(el.querySelectorAll('details[open][id]')).map((d) => d.id);
+        if (!el || !nuevo || visto[id] === nuevo.innerHTML) continue;
         visto[id] = nuevo.innerHTML;
-        el.replaceChildren(...Array.from(nuevo.childNodes).map((n) => document.importNode(n, true)));
-        abiertos.forEach((x) => { const d = document.getElementById(x); if (d) d.open = true; });
+        window.panelSuave.actualizar(el, document.importNode(nuevo, true));
         if (window.htmx) window.htmx.process(el);
       }
       // La ventana de 24 horas se cerró (o se volvió a abrir): cambia el cuadro, salvo que haya algo escrito.
@@ -621,20 +714,70 @@ export const BANDEJA_JS = String.raw`(() => {
     const boton = $('[data-grabar]');
     if (boton && puedeGrabar()) boton.hidden = false;
     const t = cajaDeRespuesta();
-    if (t && t.value) ajustarAlto(t);
+    if (t && !t.value && !window.panelSuave.reciente) {
+      try { t.value = sessionStorage.getItem(claveBorrador()) || ''; } catch { /* nada */ }
+    }
+    if (t) { if (t.value) ajustarAlto(t); else t.style.height = ''; }
+    recordar();
+    const archivo = $('.escribir input[type=file]');
+    if (archivo && !archivo.files.length && !grabacion) mostrarAdjunto('');
   }
+
+  // ── Lugar en la lista de chats ──
+  const claveLista = () => 'lista:' + location.pathname.split('/')[2];
+  const guardarLista = () => {
+    const l = $('.bandeja-lista');
+    if (!l || !l.offsetParent) return;
+    try { sessionStorage.setItem(claveLista(), JSON.stringify({ l: l.scrollTop, w: $('.con-chat') ? null : window.scrollY })); } catch { /* nada */ }
+  };
+  const volverALaLista = () => {
+    const l = $('.bandeja-lista');
+    if (!l || !l.offsetParent) return;
+    let g = null;
+    try { g = JSON.parse(sessionStorage.getItem(claveLista()) || 'null'); } catch { /* nada */ }
+    if (g) {
+      l.scrollTop = g.l;
+      if (g.w && !$('.con-chat')) setTimeout(() => window.scrollTo(0, g.w), 0);
+    }
+  };
+  document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('.bandeja-lista a.ficha')) guardarLista(); }, true);
+
+  /** «Exportar» y el selector de números usan los filtros que se están viendo. */
+  function enlacesConFiltros() {
+    const p = new URLSearchParams(location.search);
+    ['aviso', 'rapida', 'ver'].forEach((k) => p.delete(k));
+    document.querySelectorAll('.bandeja-filtros a[href*="/exportar"]').forEach((a) => {
+      const q = new URLSearchParams(p);
+      q.delete('vista');
+      q.set('formato', new URL(a.href).searchParams.get('formato'));
+      a.setAttribute('href', new URL(a.href).pathname + '?' + q);
+    });
+  }
+  // Los enlaces de números piden su dirección al tocarlos: ahí se les agregan los filtros.
+  document.addEventListener('htmx:configRequest', (e) => {
+    const a = e.detail.elt;
+    if (!a.matches || !a.matches('.bandeja-filtros .alcance a')) return;
+    const u = new URL(e.detail.path, location.href);
+    const p = new URLSearchParams(location.search);
+    ['aviso', 'rapida', 'ver', 'numeros'].forEach((k) => p.delete(k));
+    if (u.searchParams.get('numeros')) p.set('numeros', u.searchParams.get('numeros'));
+    e.detail.path = u.pathname + (p.size ? '?' + p : '');
+  });
   function iniciar() {
     if (!$('.bandeja')) return;
     anotar(document);
     preparar();
+    enlacesConFiltros();
+    if (window.panelSuave.reciente) return;
+    volverALaLista();
     const actual = $('.ficha.actual');
     const lista = $('.bandeja-lista');
-    if (actual && lista && actual.offsetTop > lista.clientHeight) actual.scrollIntoView({ block: 'center' });
+    if (actual && lista && (actual.offsetTop < lista.scrollTop || actual.offsetTop + actual.offsetHeight > lista.scrollTop + lista.clientHeight)) actual.scrollIntoView({ block: 'nearest' });
   }
 
   document.addEventListener('htmx:beforeSwap', (e) => {
     if (pidiendo) pidiendo.abort();
-    if (grabacion && e.detail.target === document.body) { grabacion.descartar = true; grabacion.stop(); }
+    if (grabacion && e.detail.target === document.body && e.detail.shouldSwap && !e.detail.panelSuave) { grabacion.descartar = true; grabacion.stop(); }
   });
   document.addEventListener('htmx:afterSettle', (e) => {
     if (e.detail.target === document.body || e.target === document.body) iniciar();
@@ -646,6 +789,7 @@ export const BANDEJA_JS = String.raw`(() => {
     const p = new URLSearchParams(location.search);
     ['aviso', 'rapida'].forEach((k) => p.delete(k));
     document.querySelectorAll('.bandeja input[name=lista]').forEach((i) => { i.value = p.toString(); });
+    enlacesConFiltros();
   });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) void refrescar(); });
   setInterval(() => void refrescar(), CADA_MS);

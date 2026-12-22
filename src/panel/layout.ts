@@ -1,6 +1,7 @@
 import type { PanelUserRow } from '../db/repos/panel-users.js';
 import { type Html, html } from './html.js';
 import { BANDEJA_JS_VERSION, LIENZO_JS_VERSION, TEMA_JS_VERSION } from './client.js';
+import { SUAVE_JS_VERSION } from './client-suave.js';
 import { CSS_VERSION } from './styles.js';
 import { colorIndex, icon, type IconName, initials } from './icons.js';
 
@@ -16,6 +17,8 @@ export type PageOptions = {
   pendingRequests?: number;
   notice?: { kind: 'ok' | 'error' | 'info'; text: string } | null;
   demo?: boolean;
+  /** Se están viendo todos los números de la cuenta: se conserva al cambiar de sección. */
+  allNumbers?: boolean;
 };
 
 const SECTIONS: { id: NonNullable<PageOptions['current']>['section']; label: string; path: string; icon: IconName }[] = [
@@ -25,6 +28,9 @@ const SECTIONS: { id: NonNullable<PageOptions['current']>['section']; label: str
   { id: 'flujos', label: 'Flujos', path: '/flujos', icon: 'flujos' },
   { id: 'numero', label: 'Número', path: '/numero', icon: 'telefono' },
 ];
+
+/** Secciones que pueden mirar todos los números de la cuenta. */
+const SCOPED = new Set(['resumen', 'chats', 'embudo']);
 
 /** Cuadrado con las iniciales y el color propio de la conexión. */
 export function connectionMark(c: { id: string; name: string }, extra = ''): Html {
@@ -53,6 +59,8 @@ export function csrfField(token: string | undefined): Html {
 export function page(o: PageOptions): string {
   const conns = o.connections ?? [];
   const current = o.current ? (conns.find((c) => c.id === o.current!.id) ?? { id: o.current.id, name: o.current.id, status: 'stopped' }) : null;
+  /** Al cambiar de número se sigue en la misma sección. */
+  const here = SECTIONS.find((s) => s.id === o.current?.section)?.path ?? '';
   const header = o.user
     ? html`<header class="cabecera">
         <a class="marca" href="/">mensajes</a>
@@ -62,7 +70,7 @@ export function page(o: PageOptions): string {
                 <span class="punto punto-${current.status === 'open' ? 'ok' : 'off'}" title="${STATUS_LABEL[current.status] ?? current.status}"></span>${icon('abajo')}</summary>
               <ul class="selector-lista">
                 ${conns.map(
-                  (c) => html`<li><a href="/c/${c.id}" class="${c.id === current.id ? 'activa' : ''}">${connectionMark(c)}
+                  (c) => html`<li><a href="/c/${c.id}${here}" class="${c.id === current.id ? 'activa' : ''}">${connectionMark(c)}
                     <span>${c.name}<small>${STATUS_LABEL[c.status] ?? c.status}</small></span></a></li>`,
                 )}
                 <li><a href="/">Todos los números</a></li>
@@ -70,7 +78,7 @@ export function page(o: PageOptions): string {
             </details>
             <nav class="secciones" aria-label="Secciones">
               ${SECTIONS.map(
-                (s) => html`<a href="/c/${current.id}${s.path}" class="${s.id === o.current!.section ? 'activa' : ''}"
+                (s) => html`<a href="/c/${current.id}${s.path}${o.allNumbers && SCOPED.has(s.id) ? '?numeros=todos' : ''}" class="${s.id === o.current!.section ? 'activa' : ''}"
                   ${s.id === o.current!.section ? html`aria-current="page"` : ''}>${icon(s.icon)}<span>${s.label}</span></a>`,
               )}
             </nav>`
@@ -99,14 +107,16 @@ export function page(o: PageOptions): string {
 <link rel="stylesheet" href="/static/panel.css?v=${CSS_VERSION}">
 <script src="/static/tema.js?v=${TEMA_JS_VERSION}"></script>
 <script src="/static/htmx.min.js" defer></script>
+<script src="/static/idiomorph.min.js" defer></script>
+<script src="/static/suave.js?v=${SUAVE_JS_VERSION}" defer></script>
 <script src="/static/lienzo.js?v=${LIENZO_JS_VERSION}" defer></script>
 <script src="/static/bandeja.js?v=${BANDEJA_JS_VERSION}" defer></script>
 </head>
-<body hx-boost="true">
+<body hx-boost="true" hx-ext="suave">
 ${o.demo ? html`<div class="demo">Datos de demostración: nada de esto es real ni se envía a WhatsApp.</div>` : ''}
 ${header}
 <main>
-${o.notice ? html`<p class="aviso aviso-${o.notice.kind} aviso-flotante" role="status">${o.notice.kind === 'ok' ? icon('check') : ''}${o.notice.text}</p>` : ''}
+${o.notice ? html`<p class="aviso aviso-${o.notice.kind} aviso-flotante" role="${o.notice.kind === 'error' ? 'alert' : 'status'}">${o.notice.kind === 'ok' ? icon('check') : ''}${o.notice.text}</p>` : ''}
 ${o.body}
 </main>
 </body>

@@ -493,6 +493,7 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
         media,
         mediaUrl,
         hidden: hiddenFields,
+        dirty: Boolean(o.draft),
         startFields,
         stepItem,
         addBar,
@@ -505,7 +506,8 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
       });
     }
 
-    return html`<form method="post" action="${action}" class="editor-flujo" id="editor-flujo" enctype="multipart/form-data">
+    return html`<form method="post" action="${action}" class="editor-flujo" id="editor-flujo" enctype="multipart/form-data"
+      ${o.draft ? 'data-sucio' : ''}>
       ${hiddenFields}
       <section class="tarjeta inicio-flujo">
         <h2>Cómo empieza</h2>
@@ -853,6 +855,12 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
   void app.register(async (scope) => {
     await acceptUploads(scope, ctx);
     scope.post('/c/:conn/flujos/:name/revisar', review);
+  });
+
+  // Abrir a mano la dirección de «Revisar» lleva al editor.
+  app.get('/c/:conn/flujos/:name/revisar', (req, reply) => {
+    const found = flowFor(req, reply);
+    return found ? reply.redirect(`/c/${found.conn}/flujos/${found.name}`, 303) : reply;
   });
 
   /** Archivos de media de la cuenta, para la vista previa del editor (solo quien tiene acceso al número). */

@@ -13,6 +13,8 @@ export type CanvasParts = {
   media: MediaFiles;
   mediaUrl: (file: string) => string;
   hidden: Html;
+  /** Hay cambios sin guardar en el borrador. */
+  dirty: boolean;
   startFields: Html;
   stepItem: (step: Step, i: number, n: number) => Html;
   addBar: (seq: string, pos: number, anchor: string) => Html;
@@ -343,7 +345,8 @@ export function canvasForm(p: CanvasParts): Html {
   }
 
   const mainLen = main.steps.length;
-  return html`<form method="post" action="${action}" class="editor-flujo lz-form" id="editor-flujo" enctype="multipart/form-data">
+  return html`<form method="post" action="${action}" class="editor-flujo lz-form" id="editor-flujo" enctype="multipart/form-data"
+    ${p.dirty ? 'data-sucio' : ''}>
     ${p.hidden}
     <div class="lz-marco">
       <div class="lz-lienzo" id="lienzo" data-lienzo>

@@ -93,9 +93,8 @@ export function funnelRoutes(app: FastifyInstance, ctx: PanelContext): void {
           <nav class="segmentos" aria-label="Período">${Object.entries(PERIODS).map(
             ([k, p]) => html`<a href="${periodHref(k)}" class="${k === periodKey ? 'activa' : ''}" ${k === periodKey ? html`aria-current="page"` : ''}>${p.label}</a>`,
           )}</nav></div>
-        ${scopeSelector(ctx, req, scope, '/embudo', new URLSearchParams({ flujo: name, periodo: periodKey }).toString())}
-        <form class="filtros" method="get" action="/c/${conn}/embudo" hx-get="/c/${conn}/embudo" hx-target="main"
-          hx-select="main" hx-swap="outerHTML" hx-push-url="true" hx-trigger="change">
+        ${scopeSelector(ctx, req, scope, '/embudo', new URLSearchParams({ flujo: name, periodo: periodKey, ...(version ? { version: String(version) } : {}) }).toString())}
+        <form class="filtros" method="get" action="/c/${conn}/embudo" data-auto>
           <input type="hidden" name="periodo" value="${periodKey}">
           ${scope.all ? html`<input type="hidden" name="numeros" value="todos">` : ''}
           ${names.length > 1

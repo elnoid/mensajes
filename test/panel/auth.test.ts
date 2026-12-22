@@ -111,7 +111,7 @@ describe('panel: login y sesión', () => {
 
     await b.login('anto');
     const pagina = await b.get('/c/ventas');
-    expect(pagina.body).toContain('<body hx-boost="true">');
+    expect(pagina.body).toContain('<body hx-boost="true" hx-ext="suave">');
     // Los errores (4xx) también se muestran al navegar sin recargar
     expect(pagina.body).toContain('"responseHandling":[{"code":"204","swap":false},{"code":"...","swap":true}]');
   });

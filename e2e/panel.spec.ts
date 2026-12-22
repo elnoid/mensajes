@@ -171,6 +171,8 @@ test('flujos: agregar un mensaje y crear un flujo nuevo', async ({ page }) => {
   // La ventana del bloque se cierra con Esc; la lista de antes sigue disponible
   await page.keyboard.press('Escape');
   await expect(page.locator('.lz-cajon.abierto')).toHaveCount(0);
+  // Hay cambios sin guardar: pregunta antes de salir
+  page.once('dialog', (d) => void d.accept());
   await page.getByRole('link', { name: 'Lista', exact: true }).click();
   await expect(page.locator('#secuencia-inicio')).toBeVisible();
 
@@ -246,13 +248,13 @@ test('pedir una cuenta: queda pendiente, se aprueba y la administradora le asign
   await expect(page.locator('a.tarjeta.conexion')).toHaveCount(1);
   await expect(page.locator('a.tarjeta.conexion')).toContainText('Tienda (demo)');
 
-  await cuenta().getByText('Cambiar').click();
+  // «Cambiar» sigue abierto después de cada botón
   await cuenta().getByLabel('Tope de números de Marta').fill('1');
   await cuenta().getByRole('button', { name: 'Guardar tope' }).click();
   await expect(owner.getByRole('status')).toContainText('Tope de números actualizado');
   await expect(cuenta()).toContainText('1 de 1 número');
 
-  await cuenta().getByText('Cambiar').click();
+  owner.once('dialog', (d) => void d.accept());
   await cuenta().getByRole('button', { name: 'Quitar acceso al panel' }).click();
   await expect(cuenta()).toContainText('sin acceso');
   await page.goto('/c/tienda');
@@ -359,7 +361,7 @@ test('Cuentas: gasto de IA y permiso para usarla', async ({ page }) => {
   await expect(page.locator('li.cuenta', { hasText: '@vale' }).locator('.cuenta-ia')).toHaveText(/Sin IA/);
 
   const vale2 = page.locator('li.cuenta', { hasText: '@vale' });
-  await vale2.locator('summary', { hasText: 'Cambiar' }).click();
+  // «Cambiar» sigue abierto después de guardar
   await vale2.getByLabel('Puede usar IA').check();
   await vale2.getByRole('button', { name: 'Guardar', exact: true }).click();
   await expect(page.getByRole('status')).toContainText('puede usar la IA');

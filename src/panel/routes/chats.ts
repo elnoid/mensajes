@@ -99,7 +99,7 @@ export function chatRoutes(app: FastifyInstance, ctx: PanelContext): void {
     const vista = get('vista') in VISTAS ? (get('vista') as Vista) : 'todos';
     const scope = scopeFor(ctx, req, conn, get('numeros'));
     const limit = Math.min(MAX_SHOWN, Math.max(PAGE, Math.trunc(Number(get('ver'))) || PAGE));
-    const base: Record<string, string> = { vista: vista === 'todos' ? '' : vista, numeros: scope.all ? 'todos' : '' };
+    const base: Record<string, string> = { vista: vista === 'todos' ? '' : vista, numeros: scope.all ? 'todos' : '', ver: limit > PAGE ? String(limit) : '' };
     return { scope, f, vista, limit, query: (extra = {}) => filterQuery(f, { ...base, ...extra }) };
   };
 
@@ -135,7 +135,7 @@ export function chatRoutes(app: FastifyInstance, ctx: PanelContext): void {
         ${scopeSelector(ctx, req, scope, '/chats', filterQuery(f, { vista: vista === 'todos' ? '' : vista }).slice(1))}
         <form class="filtros" method="get" action="${here}" hx-get="${here}"
           hx-target="#lista" hx-select="#lista" hx-swap="outerHTML" hx-push-url="true"
-          hx-trigger="input changed delay:400ms from:input[name=q], change">
+          hx-trigger="input changed delay:400ms from:input[name=q], change, submit">
           ${vista === 'todos' ? '' : html`<input type="hidden" name="vista" value="${vista}">`}
           ${scope.all ? html`<input type="hidden" name="numeros" value="todos">` : ''}
           <label class="buscador">${icon('buscar')}<span class="oculto">Buscar</span>
@@ -298,9 +298,7 @@ export function chatRoutes(app: FastifyInstance, ctx: PanelContext): void {
       const draft = quickOptions(ctx, conn, contact).find((q) => q.key === query(req, 'rapida'))?.text;
       if (draft) extra = { ...extra, draft };
     }
-    /** Los formularios del lateral cambian solo el lateral (sin perder lo que se está escribiendo). */
-    const side = (action: string) => html`method="post" action="${base}/${action}" hx-post="${base}/${action}"
-      hx-target="#panel-contacto" hx-select="#panel-contacto > *" hx-swap="innerHTML"`;
+    const side = (action: string) => html`method="post" action="${base}/${action}"`;
 
     return ctx.render(req, reply, {
       title: contact.name?.trim() || formatPhone(contact.phone),
@@ -666,7 +664,7 @@ export function chatRoutes(app: FastifyInstance, ctx: PanelContext): void {
     if (!found) return reply;
     const { conn, contact } = found;
     const tag = field(req.body, 'etiqueta').trim().replace(/\s+/g, ' ').slice(0, MAX_TAG);
-    if (!tag || tag.includes('|')) return errorPage(ctx, req, reply, 400, 'Etiqueta inválida.');
+    if (!tag || tag.includes('|')) return errorPage(ctx, req, reply, 400, 'Escribe una etiqueta (sin el signo «|»).');
     addTag(db, conn, contact.id, tag, ctx.now());
     logPanelAction(db, { userId: req.user!.id, connectionId: conn, action: 'etiquetar', detail: { contacto: contact.id, etiqueta: tag }, at: ctx.now() });
     return reply.redirect(back(req, conn, contact, 'etiqueta'), 303);

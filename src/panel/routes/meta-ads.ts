@@ -111,7 +111,8 @@ export function metaAdsRoutes(app: FastifyInstance, ctx: PanelContext): void {
                         <details class="meta-ads-manual"><summary>Pegar un token</summary>${form}</details>`
                       : form}
                   </details>
-                  <form method="post" action="/c/${conn}/meta-ads/quitar" class="meta-quitar">${csrf}
+                  <form method="post" action="/c/${conn}/meta-ads/quitar" class="meta-quitar"
+                    hx-confirm="¿Desconectar Meta Ads? Se borra el token del servidor.">${csrf}
                     <button class="enlace peligro-enlace">Desconectar Meta Ads</button></form>`
                 : html`<h2>Conecta tu cuenta publicitaria</h2>
                   <p>Con la conexión, el Resumen muestra cuánto invertiste en anuncios, cuánto te quedó y el ROAS

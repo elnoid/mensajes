@@ -1,6 +1,8 @@
 import { BANDEJA_JS, LIENZO_JS, TEMA_JS } from './client.js';
+import { SUAVE_JS } from './client-suave.js';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import path from 'node:path';
 import formbody from '@fastify/formbody';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { field, PanelContext } from './context.js';
@@ -24,6 +26,8 @@ import type { PanelOptions } from './types.js';
 
 const require = createRequire(import.meta.url);
 const HTMX = readFileSync(require.resolve('htmx.org/dist/htmx.min.js'));
+/** Compara dos páginas y cambia solo lo distinto (licencia 0BSD); lo usa /static/suave.js. */
+const IDIOMORPH = readFileSync(path.join(path.dirname(require.resolve('idiomorph')), 'idiomorph.min.js'));
 /** Tipografía Figtree (licencia OFL), servida desde el propio panel: sin CDN. */
 const FONT = readFileSync(require.resolve('@fontsource-variable/figtree/files/figtree-latin-wght-normal.woff2'));
 
@@ -33,6 +37,8 @@ const PUBLIC = new Set([
   '/registro',
   '/salud',
   '/static/htmx.min.js',
+  '/static/idiomorph.min.js',
+  '/static/suave.js',
   '/static/panel.css',
   '/static/figtree.woff2',
   '/static/tema.js',
@@ -67,13 +73,37 @@ function sameOrigin(req: FastifyRequest): boolean {
   return site === undefined || site === 'same-origin' || site === 'none';
 }
 
+/** Página del panel desde donde htmx hizo el pedido (camino y parámetros), o null. */
+function htmxPage(req: FastifyRequest): URL | null {
+  const raw = req.headers['hx-current-url'];
+  if (!req.headers['hx-request'] || typeof raw !== 'string') return null;
+  try {
+    return new URL(raw);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Tras un botón se vuelve a la misma página con la misma vista: la redirección conserva los parámetros
+ * que la página ya tenía (período, números, filtros, modo del editor).
+ */
+function keepView(req: FastifyRequest, location: string): string {
+  const from = htmxPage(req);
+  if (!from) return location;
+  const to = new URL(location, 'http://panel');
+  if (to.host !== 'panel' || to.pathname !== from.pathname) return location;
+  for (const [k, v] of from.searchParams) if (k !== 'aviso' && k !== 'rapida' && !to.searchParams.has(k)) to.searchParams.set(k, v);
+  return `${to.pathname}${to.search}${to.hash}`;
+}
+
 export function errorPage(ctx: PanelContext, req: FastifyRequest, reply: FastifyReply, code: number, text: string): FastifyReply {
   reply.code(code);
   return ctx.render(req, reply, {
     title: code === 404 ? 'No encontrado' : 'Error',
     notice: null,
     body: html`<section class="tarjeta"><h1>${code === 404 ? 'No encontrado' : 'No se pudo completar'}</h1>
-      <p>${text}</p><p><a href="/">Volver al inicio</a></p></section>`,
+      <p data-error>${text}</p><p><a href="/">Volver al inicio</a></p></section>`,
   });
 }
 
@@ -96,6 +126,12 @@ export async function buildPanel(opts: PanelOptions): Promise<FastifyInstance> {
 
   app.addHook('onSend', async (req, reply, payload) => {
     for (const [k, v] of Object.entries(SECURITY_HEADERS)) reply.header(k, v);
+    if (req.method === 'POST' && req.headers['hx-request']) {
+      const to = reply.getHeader('location');
+      if (reply.statusCode === 303 && typeof to === 'string') reply.header('location', keepView(req, to));
+      // La dirección de un POST no se puede abrir: si la página se muestra ahí mismo, no queda en el historial.
+      else reply.header('hx-push-url', 'false');
+    }
     // Los archivos de un chat no cambian: el navegador los guarda un rato para no bajarlos en cada refresco.
     if (CHAT_FILE.test(req.url) && reply.statusCode < 300) reply.header('cache-control', 'private, max-age=600');
     else if (!req.url.startsWith('/static/')) reply.header('cache-control', 'no-store');
@@ -112,7 +148,13 @@ export async function buildPanel(opts: PanelOptions): Promise<FastifyInstance> {
       if (req.session) {
         const token = field(req.body, '_csrf') || String(req.headers['x-csrf-token'] ?? '');
         if (token !== req.session.csrf_token) {
-          return errorPage(ctx, req, reply, 403, 'La página expiró. Recárgala e intenta de nuevo.');
+          reply.code(403);
+          return ctx.render(req, reply, {
+            title: 'Error',
+            notice: null,
+            body: html`<section class="tarjeta" data-expirada><h1>No se pudo completar</h1>
+              <p data-error>La página expiró. Recárgala e intenta de nuevo.</p><p><a href="/">Volver al inicio</a></p></section>`,
+          });
         }
       }
     }
@@ -121,12 +163,22 @@ export async function buildPanel(opts: PanelOptions): Promise<FastifyInstance> {
       const next = url === '/' ? '' : `?siguiente=${encodeURIComponent(req.url)}`;
       return reply.redirect(`/login${next}`, 303);
     }
-    if (req.headers['hx-request']) reply.header('hx-redirect', '/login');
+    // Un refresco automático va al login y después vuelve; un formulario avisa sin salir de la página (suave.js).
+    if (req.headers['hx-request'] && req.method === 'GET') {
+      const from = htmxPage(req);
+      reply.header('hx-redirect', from ? `/login?aviso=sesion_terminada&siguiente=${encodeURIComponent(from.pathname + from.search)}` : '/login');
+    }
     return reply.code(401).send('Inicia sesión');
   });
 
   app.get('/static/htmx.min.js', (_req, reply) =>
     reply.type('text/javascript; charset=utf-8').header('cache-control', 'public, max-age=86400').send(HTMX),
+  );
+  app.get('/static/idiomorph.min.js', (_req, reply) =>
+    reply.type('text/javascript; charset=utf-8').header('cache-control', 'public, max-age=86400').send(IDIOMORPH),
+  );
+  app.get('/static/suave.js', (_req, reply) =>
+    reply.type('text/javascript; charset=utf-8').header('cache-control', 'public, max-age=3600').send(SUAVE_JS),
   );
   app.get('/static/panel.css', (_req, reply) =>
     reply.type('text/css; charset=utf-8').header('cache-control', 'public, max-age=3600').send(CSS),

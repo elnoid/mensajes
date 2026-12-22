@@ -131,10 +131,12 @@ export function accountRoutes(app: FastifyInstance, ctx: PanelContext): void {
               : html`<section class="ajuste ajuste-acciones">
                   <h3>Rol y acceso</h3>
                   <form method="post" class="en-linea">${csrfField(csrf)}
-                    <button formaction="/cuentas/${u.id}/${u.is_admin ? 'quitar-admin' : 'hacer-admin'}">${u.is_admin
+                    <button formaction="/cuentas/${u.id}/${u.is_admin ? 'quitar-admin' : 'hacer-admin'}"
+                      ${u.is_admin ? '' : html`data-confirmar="¿Hacer administradora a ${u.name}? Verá todas las cuentas y números."`}>${u.is_admin
                       ? 'Quitar rol de administradora'
                       : 'Hacer administradora'}</button>
-                    <button class="${off ? '' : 'peligro'}" formaction="/cuentas/${u.id}/${off ? 'activar' : 'desactivar'}">
+                    <button class="${off ? '' : 'peligro'}" formaction="/cuentas/${u.id}/${off ? 'activar' : 'desactivar'}"
+                      ${off ? '' : html`data-confirmar="¿Quitarle a ${u.name} el acceso al panel?"`}>
                       ${off ? 'Devolver acceso' : 'Quitar acceso al panel'}</button>
                   </form>
                 </section>`}
@@ -169,7 +171,7 @@ export function accountRoutes(app: FastifyInstance, ctx: PanelContext): void {
                         ${u.request_note ? html`<blockquote>${u.request_note}</blockquote>` : ''}
                         <label class="casilla"><input type="checkbox" name="ia" value="1" checked> Puede usar IA</label>
                         <div class="solicitud-acciones">
-                          <button class="peligro" formaction="/cuentas/${u.id}/rechazar">Rechazar</button>
+                          <button class="peligro" formaction="/cuentas/${u.id}/rechazar" data-confirmar="¿Rechazar la solicitud de ${u.name}?">Rechazar</button>
                           <button class="primario">${icon('check')} Aprobar</button>
                         </div>
                       </form>

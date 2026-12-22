@@ -5,7 +5,7 @@ import { defineConfig } from '@playwright/test';
  *   npm run e2e
  * En Windows, la primera vez: npx playwright install chromium
  */
-const PORT = 3456;
+const PORT = Number(process.env.E2E_PORT ?? 3456);
 
 export default defineConfig({
   testDir: 'e2e',

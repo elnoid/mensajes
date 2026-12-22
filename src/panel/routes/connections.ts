@@ -571,6 +571,8 @@ export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void 
   });
 
   app.get('/c/:conn/estado', async (req, reply) => {
+    // Si el número ya no está (se eliminó en otra pestaña), se vuelve al inicio.
+    if (!ctx.connectionFor(req)) reply.header('hx-redirect', '/');
     const conn = requireConnection(ctx, req, reply);
     if (!conn) return reply;
     return reply.type('text/html; charset=utf-8').send((await statusFragment(ctx, req, conn)).value);
