@@ -173,7 +173,7 @@ export const SUAVE_JS = String.raw`(() => {
   document.addEventListener('htmx:beforeSwap', (e) => {
     const d = e.detail;
     const elt = origen(d);
-    if (elt.id !== 'estado') { actual = null; suave = false; reemplazar = false; }
+    if (elt.id !== 'estado') { actual = null; suave = false; reemplazar = false; arriba = false; }
     const texto = d.serverResponse || '';
     const post = esPost(d);
     const pagina = texto.includes('<main');
@@ -198,7 +198,12 @@ export const SUAVE_JS = String.raw`(() => {
     const url = d.xhr.responseURL || '';
     const redirigido = !post || camino(url) !== camino(d.pathInfo.requestPath);
     const misma = titulo(texto) === document.title && (!redirigido || camino(url) === camino(location.href));
-    if (!misma) return;
+    if (!misma) {
+      // Página nueva: sube apenas cambia. htmx lo haría al asentarla (20 ms después) y, si en ese lapso se
+      // tocó «Atrás», ese salto atrasado pisaría la altura recién recuperada.
+      if (d.boosted && !d.pathInfo.anchor) { d.swapOverride = 'innerHTML show:none'; arriba = true; }
+      return;
+    }
     const problema = post ? new DOMParser().parseFromString(texto, 'text/html').querySelector('.aviso-flotante.aviso-error') : null;
     if (problema) { d.shouldSwap = false; avisar(elt, problema.textContent.trim()); return; }
     actual = envio || (elt.tagName === 'FORM' ? { form: elt, valores: new Map(Array.from(elt.elements).map((c) => [c, valor(c)])) } : null)
@@ -210,6 +215,8 @@ export const SUAVE_JS = String.raw`(() => {
   });
   let suave = false;
   let reemplazar = false;
+  let arriba = false;
+  document.addEventListener('htmx:afterSwap', () => { if (arriba) { arriba = false; window.scrollTo(0, 0); } });
 
   /** La sesión terminó: no se sale de la página, para no perder lo escrito. */
   function sesionTerminada(el) {
