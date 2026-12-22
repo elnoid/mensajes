@@ -528,4 +528,22 @@ export const migrations: string[] = [
     PRIMARY KEY (user_id, key)
   ) WITHOUT ROWID;
   `,
+  // 17: valor en pesos de otras monedas por día (gasto de Meta Ads en dólares, pedido del 2026-12-22). Es un dato
+  // público, igual para todas las cuentas: sin dueña ni connection_id. fx_checks: cuándo se buscó cada año.
+  `
+  CREATE TABLE IF NOT EXISTS fx_rates (
+    currency TEXT NOT NULL,
+    day      TEXT NOT NULL,
+    clp      REAL NOT NULL,
+    source   TEXT NOT NULL CHECK (source IN ('banco', 'respaldo')),
+    PRIMARY KEY (currency, day)
+  ) WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS fx_checks (
+    currency   TEXT NOT NULL,
+    year       INTEGER NOT NULL,
+    checked_at TEXT NOT NULL,
+    ok         INTEGER NOT NULL,
+    PRIMARY KEY (currency, year)
+  ) WITHOUT ROWID;
+  `,
 ];

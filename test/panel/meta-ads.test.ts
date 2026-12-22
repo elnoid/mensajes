@@ -99,18 +99,33 @@ describe('panel: Meta Ads', () => {
     expect(existsSync(configFile())).toBe(false);
   });
 
-  it('una cuenta publicitaria en dólares pide el tipo de cambio; cambiar la tasa mantiene el token', async () => {
+  it('una cuenta en dólares se convierte sola: cada día con el último cierre disponible ese día', async () => {
     const { b } = await setup();
+    const now = env.clock.now().getTime();
+    const day = (d: number) => dayKey(new Date(now - d * 86_400_000), 'America/Santiago');
     env.metaAds.info = { ...env.metaAds.info, currency: 'USD' };
-    env.metaAds.rows[0]!.spend = 10;
+    env.metaAds.rows = [
+      { day: day(0), adId: '1', adName: 'Video', campaignId: '7', campaignName: 'Invierno', spend: 10 },
+      { day: day(3), adId: '1', adName: 'Video', campaignId: '7', campaignName: 'Invierno', spend: 10 },
+    ];
+    // Sin valor no se conecta, y se dice por qué
+    env.fx.fail = true;
     const missing = await b.post('/c/ventas/meta-ads', { cuenta: 'act_1234567', token: TOKEN });
     expect(missing.statusCode).toBe(400);
-    expect(missing.body).toContain('Tu cuenta publicitaria usa USD');
-    await b.post('/c/ventas/meta-ads', { cuenta: 'act_1234567', token: TOKEN, tasa: '1.000' });
-    expect((await b.get('/c/ventas')).body).toMatch(/Invertiste \(Meta\)<\/span><strong>\$10\.000<\/strong>/);
-    const kept = await b.post('/c/ventas/meta-ads', { cuenta: 'act_1234567', token: '', tasa: '950' });
-    expect(kept.statusCode).toBe(303);
-    expect(JSON.parse(readFileSync(configFile(), 'utf8'))).toMatchObject({ token: TOKEN, pesosPorUnidad: 950 });
+    expect(missing.body).toContain('No se pudo buscar cuántos pesos vale 1 USD');
+    env.fx.fail = false;
+    env.clock.advance(11 * 60_000);
+    env.fx.closes.USD = [{ day: day(4), clp: 900 }, { day: day(1), clp: 1000 }]; // hoy todavía no sale
+    expect((await b.get('/c/ventas/meta-ads')).body).not.toContain('name="tasa"');
+    expect((await b.post('/c/ventas/meta-ads', { cuenta: 'act_1234567', token: TOKEN })).statusCode).toBe(303);
+    expect(JSON.parse(readFileSync(configFile(), 'utf8'))).toMatchObject({ moneda: 'USD', pesosPorUnidad: 1000 });
+    const hoy = await b.get('/c/ventas');
+    expect(hoy.body).toMatch(/Invertiste \(Meta\)<\/span><strong>\$10\.000<\/strong>/);
+    expect(hoy.body).toContain('dólar a $1.000');
+    const semana = await b.get('/c/ventas?periodo=7');
+    expect(semana.body).toMatch(/Invertiste \(Meta\)<\/span><strong>\$19\.000<\/strong>/);
+    expect(semana.body).toMatch(/Video<small class="campana">Invierno<\/small><\/td>\s*<td class="num">\$19\.000<\/td>/);
+    expect((await b.get('/c/ventas/meta-ads')).body).toMatch(/dólar a \$1\.000[\s\S]*Último cierre \([\d-]+, Banco Central\)/);
   });
 
   it('otra cuenta no ve ni cambia la conexión ajena', async () => {
@@ -190,8 +205,9 @@ describe('panel: Meta Ads', () => {
       expect((await b.get('/c/ventas')).body).toMatch(/Invertiste \(Meta\)<\/span><strong>\$10\.000<\/strong>/);
     });
 
-    it('con varias cuentas deja elegir una (y pide la tasa si no está en pesos)', async () => {
+    it('con varias cuentas deja elegir una (la que está en dólares se convierte sola)', async () => {
       const { b } = await setup();
+      env.fx.closes.USD = [{ day: '2026-01-02', clp: 950 }];
       env.metaAds.accounts = [
         { ...env.metaAds.info },
         { id: 'act_7654321', name: 'Tienda USD', currency: 'USD', timezone: 'America/Santiago', active: true },
@@ -204,17 +220,14 @@ describe('panel: Meta Ads', () => {
       const choose = await b.get('/c/ventas/meta-ads/elegir');
       expect(choose.body).toContain('Cuenta de prueba');
       expect(choose.body).toContain('Tienda USD');
-      expect(choose.body).toContain('name="tasa"');
+      expect(choose.body).toContain('se convierte solo, con el valor del último cierre');
       expect(choose.body).not.toContain(TOKEN);
 
       const foreign = await b.post('/c/ventas/meta-ads/elegir', { cuenta: 'act_9999999' });
       expect(foreign.statusCode).toBe(400);
       expect(foreign.body).toContain('Elige una de las cuentas publicitarias.');
-      const noRate = await b.post('/c/ventas/meta-ads/elegir', { cuenta: 'act_7654321' });
-      expect(noRate.statusCode).toBe(400);
-      expect(noRate.body).toContain('Tu cuenta publicitaria usa USD');
 
-      const ok = await b.post('/c/ventas/meta-ads/elegir', { cuenta: 'act_7654321', tasa: '950' });
+      const ok = await b.post('/c/ventas/meta-ads/elegir', { cuenta: 'act_7654321' });
       expect(ok.headers.location).toBe('/c/ventas?aviso=meta_ads_conectada');
       expect(JSON.parse(readFileSync(configFile(), 'utf8'))).toMatchObject({ cuenta: 'act_7654321', nombre: 'Tienda USD', pesosPorUnidad: 950, token: TOKEN });
       expect(existsSync(pendingFile())).toBe(false);

@@ -12,7 +12,7 @@ const MetaConfigSchema = z.object({
   nombre: z.string(),
   moneda: z.string(),
   zona: z.string(),
-  /** Pesos chilenos por unidad de la moneda de la cuenta publicitaria (1 si ya está en pesos). */
+  /** Pesos por unidad de la moneda al conectar (1 si está en pesos): solo se usa si no hay ningún valor guardado (`fx.ts`). */
   pesosPorUnidad: z.number().positive(),
   conectadaEl: z.string(),
 });

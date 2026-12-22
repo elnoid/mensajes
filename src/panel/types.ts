@@ -1,3 +1,4 @@
+import type { FxSource } from '../ads/fx.js';
 import type { MetaAdsClient, MetaLogin } from '../ads/types.js';
 import type { PairingCode } from '../connections/manager.js';
 import type { Clock } from '../core/clock.js';
@@ -68,6 +69,8 @@ export type PanelOptions = {
   aiTester?: AiTester;
   /** Meta Ads (gasto en anuncios para el Resumen). Sin cliente, el panel no ofrece conectarlo. */
   metaAds?: MetaAdsClient;
+  /** Valor del dólar (u otra moneda) para pasar a pesos el gasto de Meta Ads. */
+  fx?: FxSource;
   /** «Conectar con Facebook» (app de Meta configurada en .env). Sin esto, solo se puede pegar un token. */
   metaLogin?: MetaLogin;
   /** Notificaciones en el teléfono; sin esto, el panel no las ofrece. */

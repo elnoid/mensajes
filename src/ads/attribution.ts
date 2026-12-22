@@ -2,6 +2,7 @@ import type { DB } from '../db/database.js';
 import { nowIso } from '../db/database.js';
 import type { FlowOwner } from '../db/repos/flows.js';
 import type { MetaConfig } from './config.js';
+import { pesosPerUnit } from './fx.js';
 
 /**
  * Ventas por anuncio. Una clienta «llegó» de un anuncio si escribió desde él (Click to WhatsApp) en el
@@ -63,13 +64,24 @@ export type AdSpend = { adId: string; adName: string | null; campaignName: strin
 export function spendByAd(db: DB, cfg: MetaConfig, owner: FlowOwner, days: string[]): Map<string, AdSpend> {
   const rows = db
     .prepare(
-      `SELECT ad_id, MAX(ad_name) ad_name, MAX(campaign_name) campaign_name, SUM(spend) spend FROM ad_spend
-       WHERE owner_id IS ? AND ad_account = ? AND day IN (SELECT value FROM json_each(?)) GROUP BY ad_id`,
+      `SELECT ad_id, day, MAX(ad_name) ad_name, MAX(campaign_name) campaign_name, SUM(spend) spend FROM ad_spend
+       WHERE owner_id IS ? AND ad_account = ? AND day IN (SELECT value FROM json_each(?)) GROUP BY ad_id, day`,
     )
-    .all(owner, cfg.cuenta, JSON.stringify(days)) as { ad_id: string; ad_name: string | null; campaign_name: string | null; spend: number }[];
-  return new Map(
-    rows.map((r) => [r.ad_id, { adId: r.ad_id, adName: r.ad_name, campaignName: r.campaign_name, spend: r.spend * cfg.pesosPorUnidad }]),
-  );
+    .all(owner, cfg.cuenta, JSON.stringify(days)) as { ad_id: string; day: string; ad_name: string | null; campaign_name: string | null; spend: number }[];
+  // Cada día con el valor de la moneda de ese día.
+  const rate = pesosPerUnit(db, cfg);
+  const larger = (a: string | null, b: string | null) => (a === null || (b !== null && b > a) ? b : a);
+  const out = new Map<string, AdSpend>();
+  for (const r of rows) {
+    const prev = out.get(r.ad_id);
+    out.set(r.ad_id, {
+      adId: r.ad_id,
+      adName: larger(prev?.adName ?? null, r.ad_name),
+      campaignName: larger(prev?.campaignName ?? null, r.campaign_name),
+      spend: (prev?.spend ?? 0) + r.spend * rate(r.day),
+    });
+  }
+  return out;
 }
 
 /** Fila de la tabla «Ventas por anuncio»: ventas atribuidas y, si Meta Ads está conectado, gasto y ROAS. */

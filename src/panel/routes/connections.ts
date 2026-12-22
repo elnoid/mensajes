@@ -3,6 +3,8 @@ import QRCode from 'qrcode';
 import { formatPhone } from '../../pipeline/format.js';
 import { adRows, LOSING_DAYS, LOSING_MIN_TRACKED_DAYS, losingAds, salesByAd, spendByAd } from '../../ads/attribution.js';
 import { readMetaConfig } from '../../ads/config.js';
+import { ensureRates, type FxRate, rateOn } from '../../ads/fx.js';
+import { fxText } from './meta-ads.js';
 import { adSpendForDays, type SpendResult } from '../../ads/spend.js';
 import { localDayAt, localParts } from '../../core/time.js';
 import { firstAdReferralAt } from '../../db/repos/ad-referrals.js';
@@ -331,9 +333,15 @@ export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void 
     const lossReady = trackFrom !== null && now.getTime() - trackFrom.getTime() >= LOSING_MIN_TRACKED_DAYS * 86_400_000;
     const lossDays = lossReady ? parsePeriod({ periodo: '7' }, now, tz).buckets.filter((d) => d >= lossFrom).map((d) => dayKey(d, tz)) : [];
     let spend: SpendResult | null = null;
+    let fxNow: FxRate | null = null;
     if (metaCfg && ctx.opts.metaAds) {
       const all = [...new Set([...periodDays, todayKey, ...lossDays])];
       const yesterday = dayKey(parsePeriod({ periodo: 'ayer' }, now, tz).from, tz);
+      const since = all.reduce((a, b) => (a < b ? a : b));
+      for (const err of await ensureRates(db, ctx.opts.fx, metaCfg.moneda, since, now)) {
+        ctx.opts.log.warn({ err, connectionId: conn, moneda: metaCfg.moneda }, 'no se pudo buscar el valor de la moneda');
+      }
+      fxNow = metaCfg.moneda === 'CLP' ? null : rateOn(db, metaCfg.moneda, todayKey);
       spend = await adSpendForDays(db, ctx.opts.metaAds, metaCfg, c.owner_id, all, yesterday, now);
     }
     const periodSpend = spend ? periodDays.reduce((a, d) => a + (spend!.byDay.get(d) ?? 0), 0) : 0;
@@ -408,7 +416,7 @@ export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void 
           ? html`<span class="texto-alerta">No se pudo leer Meta: se muestra lo guardado.</span> <a href="/c/${conn}/meta-ads">Ajustes</a>`
           : spend.missing > 0
             ? html`Faltan ${spend.missing} ${spend.missing === 1 ? 'día' : 'días'} por leer · <a href="/c/${conn}/meta-ads">Ajustes</a>`
-            : html`en Meta Ads · <a href="/c/${conn}/meta-ads">Ajustes</a>`;
+            : html`en Meta Ads${fxNow && metaCfg ? ` · ${fxText(metaCfg.moneda, fxNow.clp)}` : ''} · <a href="/c/${conn}/meta-ads">Ajustes</a>`;
     const kept = accountSales - periodSpend;
 
     return ctx.render(req, reply, {

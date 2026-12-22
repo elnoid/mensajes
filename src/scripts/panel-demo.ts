@@ -25,6 +25,7 @@ import { addTag } from '../db/repos/tags.js';
 import { accountDir, loadConnectionSetup, parseFlowFile } from '../flows/loader.js';
 import { insertAdReferral } from '../db/repos/ad-referrals.js';
 import { saveMetaConfig } from '../ads/config.js';
+import { FakeFxSource } from '../ads/fx.js';
 import { FakeMetaAdsClient, FakeMetaLogin } from '../ads/fake-client.js';
 import { dayKey } from '../panel/html.js';
 import { setSalesGoal } from '../db/repos/sales-goals.js';
@@ -396,11 +397,13 @@ for (let i = 0; i < 40; i++) {
   );
 }
 // «Conectar con Facebook» simulado: vuelve al panel sin salir a Facebook y comparte dos cuentas
-// publicitarias (una en dólares, para ver la tasa de cambio). Se prueba con la cuenta de Vale.
+// publicitarias (una en dólares, para ver la conversión). Se prueba con la cuenta de Vale.
 metaAds.accounts = [
   metaAds.info,
   { id: 'act_400500600', name: 'Tienda (dólares)', currency: 'USD', timezone: 'America/Santiago', active: true },
 ];
+const fx = new FakeFxSource();
+fx.closes.USD = [{ day: dayKey(realNow, 'America/Santiago'), clp: 952.3 }];
 const metaLogin = new FakeMetaLogin(metaAds.validToken);
 saveMetaConfig(accountDir(dataDir, demo.id), {
   cuenta: 'act_100200300',
@@ -460,6 +463,7 @@ const app = await startPanel({
   push: new FakePushSender(),
   aiAvailable: true,
   metaAds,
+  fx,
   metaLogin,
   aiTester: { intents: new KeywordIntentClassifier(), when: new SimpleWhenParser(), replies: new DemoReplyWriter() },
   demo: true,

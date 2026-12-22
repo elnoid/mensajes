@@ -1,3 +1,4 @@
+import { HttpFxSource } from './ads/fx.js';
 import { GraphMetaAdsClient } from './ads/graph-client.js';
 import { GraphMetaLogin } from './ads/login.js';
 import { PushWatcher } from './push/watcher.js';
@@ -133,6 +134,7 @@ async function main(): Promise<void> {
           ...(claudeAi ? { aiTester: claudeAi } : {}),
           dataDir: config.dataDir,
           metaAds: new GraphMetaAdsClient(),
+          fx: new HttpFxSource(),
           ...(config.metaLogin ? { metaLogin: new GraphMetaLogin(config.metaLogin) } : {}),
           host: config.panel.host,
           port: config.panel.port,
