@@ -109,6 +109,12 @@ export interface WhatsAppAdapter {
    * al volver a iniciar se pide un QR nuevo.
    */
   logout(): Promise<void>;
+  /**
+   * Pide el código de 8 caracteres para vincular `phone` (con código de país, solo dígitos) escribiéndolo en
+   * el teléfono, sin escanear el QR. Solo mientras WhatsApp espera la vinculación (estado 'qr'); el código deja
+   * de servir cuando cambia el estado. La API oficial no lo tiene.
+   */
+  requestPairingCode?(phone: string): Promise<string>;
   /** Identidad del número conectado (null antes de conectar). */
   self(): ContactRef | null;
   /** Envía texto y devuelve el id del mensaje enviado. */

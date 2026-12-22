@@ -18,6 +18,8 @@ export function liveFromManager(
   return {
     status: (id) => manager.status(id),
     qr: (id) => manager.qr(id),
+    pairing: (id) => manager.pairing(id),
+    requestPairing: (id, phone) => manager.requestPairing(id, phone),
     setup: setups,
     reloadFlows: (id) => manager.engine(id)?.reloadFlows(),
     start: async (id) => {

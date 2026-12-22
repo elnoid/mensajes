@@ -276,11 +276,17 @@ test('agregar un número: QR, escaneo simulado, desvincular y eliminar', async (
   await page.getByRole('link', { name: /Agregar número/ }).click();
   await expect(page.getByText('Tienes 1 de 5 números')).toBeVisible();
   await page.getByLabel('Nombre del número').fill('Clases de tejido');
-  await page.getByRole('button', { name: /Agregar y mostrar el QR/ }).click();
+  await page.getByRole('button', { name: 'Agregar número' }).click();
   await expect(page).toHaveURL(/\/c\/clases-de-tejido\/numero/);
   await expect(page.getByRole('status')).toContainText('Número agregado');
   await expect(page.locator('#estado')).toContainText('Esperando QR');
   await expect(page.locator('#estado svg')).toBeVisible();
+
+  await page.getByRole('link', { name: 'Vincular con un código' }).click();
+  await page.getByLabel(/Teléfono de WhatsApp/).fill('9 1234 5678');
+  await page.getByRole('button', { name: 'Pedir código' }).click();
+  await expect(page.locator('#estado')).toContainText('DEMO-0001');
+  await expect(page.locator('#estado')).toContainText('+56 9 1234 5678');
 
   await page.getByRole('button', { name: 'Simular escaneo' }).click();
   await expect(page.locator('#estado')).toContainText('Conectada');

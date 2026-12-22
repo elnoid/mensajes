@@ -1,4 +1,5 @@
 import type { MetaAdsClient, MetaLogin } from '../ads/types.js';
+import type { PairingCode } from '../connections/manager.js';
 import type { Clock } from '../core/clock.js';
 import type { AiTester } from './ai-test.js';
 import type { Logger } from '../core/logger.js';
@@ -23,6 +24,10 @@ export interface PanelLive {
   status(connectionId: string): ConnectionStatus | null;
   /** Último QR pendiente de escanear (vive solo en memoria, nunca se guarda). */
   qr(connectionId: string): { qr: string; at: Date } | null;
+  /** Código vigente para vincular sin escanear (solo en memoria). */
+  pairing(connectionId: string): PairingCode | null;
+  /** Pide un código para vincular ese teléfono; false si WhatsApp no lo dio. */
+  requestPairing(connectionId: string, phone: string): Promise<boolean>;
   /** Configuración local validada (variables y carpeta de media) para revisar un flujo editado. */
   setup(connectionId: string): ConnectionSetup | undefined;
   /** El motor vuelve a leer la versión activa de sus flujos. */

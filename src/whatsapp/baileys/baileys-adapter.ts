@@ -14,6 +14,7 @@ import {
   normalizeMessageContent,
   useMultiFileAuthState,
   type WAMessage,
+  type AuthenticationCreds,
   type WASocket,
 } from 'baileys';
 import { readFile } from 'node:fs/promises';
@@ -53,6 +54,14 @@ const MAX_OWN_SENT = 2000;
 /** Mensajes con un archivo que se guardan para poder descargarlo. */
 const MAX_MEDIA = 300;
 
+/**
+ * Se pidió un código de vinculación y nadie lo usó: Baileys ya guardó el teléfono en las credenciales, y al
+ * reconectar intentaría entrar con una sesión que no existe (WhatsApp responde «sesión cerrada»).
+ */
+export function isUnusedPairing(creds: Pick<AuthenticationCreds, 'pairingCode' | 'account'>): boolean {
+  return Boolean(creds.pairingCode) && !creds.account;
+}
+
 export type BaileysAdapterOptions = {
   connectionId: string;
   authDir: string;
@@ -66,6 +75,8 @@ export class BaileysAdapter implements WhatsAppAdapter {
   private socket: WASocket | null = null;
   private stopping = false;
   private attempts = 0;
+  /** WhatsApp espera que se vincule un teléfono (ya mandó un QR en esta conexión). */
+  private awaitingLink = false;
   private reconnectTimer: NodeJS.Timeout | null = null;
   private readonly ownSent = new Set<string>();
   private readonly mediaById = new Map<string, WAMessage>();
@@ -117,6 +128,11 @@ export class BaileysAdapter implements WhatsAppAdapter {
     await rm(this.opts.authDir, { recursive: true, force: true });
     this.log.info('sesión de WhatsApp cerrada y credenciales borradas');
     await this.emitter.emit('status', 'stopped');
+  }
+
+  async requestPairingCode(phone: string): Promise<string> {
+    if (!this.socket || !this.awaitingLink) throw new Error('WhatsApp no está esperando una vinculación');
+    return this.socket.requestPairingCode(phone);
   }
 
   self(): ContactRef | null {
@@ -245,7 +261,14 @@ export class BaileysAdapter implements WhatsAppAdapter {
 
   private async connect(): Promise<void> {
     await this.emitter.emit('status', this.attempts === 0 ? 'connecting' : 'reconnecting');
-    const { state, saveCreds } = await useMultiFileAuthState(this.opts.authDir);
+    this.awaitingLink = false;
+    let auth = await useMultiFileAuthState(this.opts.authDir);
+    if (isUnusedPairing(auth.state.creds)) {
+      await rm(this.opts.authDir, { recursive: true, force: true });
+      await mkdir(this.opts.authDir, { recursive: true, mode: 0o700 });
+      auth = await useMultiFileAuthState(this.opts.authDir);
+    }
+    const { state, saveCreds } = auth;
     const baileysLog = this.log.child({ lib: 'baileys' }, { level: 'warn' });
 
     let version: [number, number, number] | undefined;
@@ -274,7 +297,14 @@ export class BaileysAdapter implements WhatsAppAdapter {
 
     socket.ev.on('connection.update', (update) => {
       const { connection, lastDisconnect, qr } = update;
-      if (qr) void this.emitter.emit('qr', qr);
+      if (qr) {
+        if (!this.awaitingLink) {
+          this.awaitingLink = true;
+          this.attempts = 0; // llegó a WhatsApp: al vencer los QR vuelve pronto con otros
+          void this.emitter.emit('status', 'qr');
+        }
+        void this.emitter.emit('qr', qr);
+      }
       if (connection === 'open') {
         this.attempts = 0;
         this.log.info('conectado');
@@ -282,6 +312,7 @@ export class BaileysAdapter implements WhatsAppAdapter {
       }
       if (connection === 'close') {
         if (this.socket === socket) this.socket = null;
+        this.awaitingLink = false;
         const code = (lastDisconnect?.error as { output?: { statusCode?: number } } | undefined)?.output
           ?.statusCode;
         if (code === DisconnectReason.loggedOut) {

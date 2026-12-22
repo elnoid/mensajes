@@ -141,6 +141,8 @@ a.tarjeta:hover { border-color: var(--acento); }
 .estado-ok { background: var(--ok-suave); color: var(--ok); }
 .estado-alerta { background: var(--alerta-suave); color: var(--alerta); }
 .estado-neutro { background: var(--gris-suave); color: var(--sutil); }
+.codigo-vincular { margin: 1rem 0; text-align: center; font: 700 clamp(1.7rem, 9vw, 2.4rem)/1.2 var(--mono); letter-spacing: .08em;
+  white-space: nowrap; user-select: all; }
 .qr { margin: 1rem 0; text-align: center; }
 .qr svg { width: min(280px, 100%); height: auto; background: #fff; border-radius: 8px; }
 .qr figcaption { font-size: .85rem; color: var(--sutil); }

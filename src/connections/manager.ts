@@ -54,7 +54,11 @@ type Running = {
   timer: NodeJS.Timeout;
   /** Último QR por escanear (solo en memoria, para mostrarlo en el panel). */
   qr: { qr: string; at: Date } | null;
+  /** Código para vincular sin QR (solo en memoria); vale mientras el estado siga en 'qr'. */
+  pairing: PairingCode | null;
 };
+
+export type PairingCode = { code: string; phone: string };
 
 export function defaultAi(): AiServices {
   return {
@@ -126,12 +130,13 @@ export class ConnectionManager {
 
     const timer = setInterval(() => this.heartbeat(connectionId), this.opts.heartbeatMs ?? 60_000);
     timer.unref();
-    const entry: Running = { rt, engine, status: 'stopped', timer, qr: null };
+    const entry: Running = { rt, engine, status: 'stopped', timer, qr: null, pairing: null };
     this.running.set(connectionId, entry);
 
     adapter.on('status', async (status) => {
       entry.status = status;
       if (status === 'open' || status === 'stopped') entry.qr = null;
+      if (status !== 'qr') entry.pairing = null;
       setConnectionStatus(this.opts.db, connectionId, status);
       rt.log.info({ status }, 'estado de conexión');
       if (status === 'open') {
@@ -191,6 +196,28 @@ export class ConnectionManager {
   /** QR pendiente de escanear, si lo hay. */
   qr(connectionId: string): { qr: string; at: Date } | null {
     return this.running.get(connectionId)?.qr ?? null;
+  }
+
+  /** Código de vinculación vigente, si se pidió uno. */
+  pairing(connectionId: string): PairingCode | null {
+    return this.running.get(connectionId)?.pairing ?? null;
+  }
+
+  /** Pide un código para vincular `phone` sin escanear. false: WhatsApp no espera una vinculación o no lo dio. */
+  async requestPairing(connectionId: string, phone: string): Promise<boolean> {
+    const entry = this.running.get(connectionId);
+    const adapter = entry?.rt.adapter;
+    if (!entry || !adapter?.requestPairingCode || entry.status !== 'qr') return false;
+    try {
+      const code = await adapter.requestPairingCode(phone);
+      // Mientras se pedía pudo cortarse la conexión: ese código ya no sirve.
+      if (this.status(connectionId) !== 'qr') return false;
+      entry.pairing = { code, phone };
+      return true;
+    } catch (err) {
+      entry.rt.log.warn({ err }, 'WhatsApp no dio el código de vinculación');
+      return false;
+    }
   }
 
   connectionIds(): string[] {

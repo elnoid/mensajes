@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import QRCode from 'qrcode';
+import { formatPhone } from '../../pipeline/format.js';
 import { adRows, LOSING_DAYS, LOSING_MIN_TRACKED_DAYS, losingAds, salesByAd, spendByAd } from '../../ads/attribution.js';
 import { readMetaConfig } from '../../ads/config.js';
 import { adSpendForDays, type SpendResult } from '../../ads/spend.js';
@@ -43,11 +44,14 @@ async function statusFragment(ctx: PanelContext, req: FastifyRequest, conn: stri
   const qr = ctx.opts.live.qr(conn);
   const fresh = qr && ctx.now().getTime() - qr.at.getTime() < QR_MAX_AGE_MS && status !== 'open';
   const svg = fresh ? await QRCode.toString(qr.qr, { type: 'svg', margin: 2, errorCorrectionLevel: 'L' }) : null;
+  const pairing = status === 'qr' ? ctx.opts.live.pairing(conn) : null;
   const help: Record<string, string> = {
     open: 'El bot está conectado y respondiendo.',
     connecting: 'Conectando con WhatsApp…',
     reconnecting: 'Se cortó la conexión; el bot reintenta solo.',
-    qr: 'Escanea el código con el teléfono: WhatsApp › Dispositivos vinculados › Vincular un dispositivo.',
+    qr: pairing
+      ? 'Escribe este código en el teléfono que vas a vincular.'
+      : 'Escanea el código con el teléfono: WhatsApp › Dispositivos vinculados › Vincular un dispositivo.',
     logged_out: 'La sesión se cerró desde el teléfono. Pulsa «Vincular de nuevo» para escanear un código nuevo.',
     stopped: row.self_phone
       ? 'El bot está apagado para este número. Pulsa «Conectar» para encenderlo.'
@@ -75,7 +79,19 @@ async function statusFragment(ctx: PanelContext, req: FastifyRequest, conn: stri
       hx-swap="outerHTML">
     <h2>Conexión ${statusBadge(status)}</h2>
     <p>${help[status] ?? ''}</p>
-    ${svg ? html`<figure class="qr">${raw(svg)}<figcaption>El código cambia cada ~20 segundos; esta página se actualiza sola.</figcaption></figure>` : ''}
+    ${pairing
+      ? html`<p class="codigo-vincular" aria-label="Código de vinculación">${pairing.code.slice(0, 4)}-${pairing.code.slice(4)}</p>
+          <ol class="pasos-solicitud">
+            <li><span>1</span><span>Abre el WhatsApp de <strong>${formatPhone(pairing.phone)}</strong>.</span></li>
+            <li><span>2</span><span>Dispositivos vinculados › Vincular un dispositivo › «Vincular con el número de teléfono».</span></li>
+            <li><span>3</span><span>Escribe el código. Dura un par de minutos; si vence, aquí vuelve a aparecer el QR y puedes pedir otro.</span></li>
+          </ol>
+          <p><a href="/c/${conn}/codigo">Pedir otro código o cambiar el teléfono</a></p>`
+      : status === 'qr'
+        ? html`<p><a class="boton primario" href="/c/${conn}/codigo">Vincular con un código</a>
+            <small>Sin escanear: sirve si estás en el mismo teléfono.</small></p>`
+        : ''}
+    ${svg && !pairing ? html`<figure class="qr">${raw(svg)}<figcaption>El código cambia cada ~20 segundos; esta página se actualiza sola.</figcaption></figure>` : ''}
     ${cloud.cloud && cloud.problem ? html`<p class="aviso aviso-error" role="alert">${icon('alerta')}${cloud.problem}</p>` : ''}
     ${cloud.cloud && webhook && !webhook.app.appSecret()
       ? html`<p class="aviso aviso-error" role="alert">${icon('alerta')}Falta el App Secret de Meta: los mensajes de las clientas no
