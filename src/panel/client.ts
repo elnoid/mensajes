@@ -129,6 +129,8 @@ export const LIENZO_JS = String.raw`(function () {
     var archivo = form.querySelector('input[type="file"][name="subir:' + id + '"]');
     ev.preventDefault();
     if (!archivo || !archivo.files || !archivo.files.length) { if (archivo) archivo.click(); return; }
+    if (enCurso) return;
+    enCurso = true;
     var datos = new FormData(form);
     datos.set('accion', b.value);
     form.querySelectorAll('input[type="file"]').forEach(function (f) { if (f !== archivo) datos.delete(f.name); });
@@ -168,14 +170,126 @@ export const LIENZO_JS = String.raw`(function () {
         b.innerHTML = antes;
         var li = document.getElementById('p-' + id);
         if (li) avisar(li, 'No se pudo subir el archivo (¿sin conexión?). Inténtalo de nuevo.');
-      });
+      })
+      .then(function () { enCurso = false; });
   });
 
-  function iniciar() {
+  // Agregar, borrar, duplicar… sin recargar: el servidor aplica la acción al borrador y se cambia solo el
+  // editor; la ventana del bloque sigue abierta (se busca por sus mensajes: su número puede cambiar).
+  var ACCION_SIN_RECARGAR = /^(agregar|borrar|duplicar|subir|bajar|recordatorio|texto_imagen|sin_texto_imagen|cuando_paga|quitar_secuencia):?/;
+  var enCurso = false;
+  function idsDeMensajes(raiz) {
+    return [].map.call(raiz.querySelectorAll('.hilo li[id^="p-"]:not(.insertar)'), function (li) { return li.id; });
+  }
+  function avisarAccion(form, nodo) {
+    document.querySelectorAll('main > .aviso-error, .aviso-accion').forEach(function (a) { a.remove(); });
+    if (!nodo) return;
+    nodo.classList.add('aviso-accion');
+    var cuerpo = form.querySelector('.lz-cajon.abierto .lz-cajon-cuerpo');
+    if (cuerpo) cuerpo.insertBefore(nodo, cuerpo.firstChild);
+    else form.parentNode.insertBefore(nodo, form);
+    nodo.scrollIntoView({ block: 'nearest' });
+  }
+  function errorDeAccion(form, texto) {
+    var d = document.createElement('div');
+    d.className = 'aviso aviso-error';
+    d.setAttribute('role', 'alert');
+    d.textContent = texto;
+    avisarAccion(form, d);
+  }
+  function cambiarEditor(form, nuevo) {
+    var antes = idsDeMensajes(form);
+    var abierta = form.querySelector('.lz-cajon.abierto');
+    var cuerpo = abierta && abierta.querySelector('.lz-cajon-cuerpo');
+    var bajado = cuerpo ? cuerpo.scrollTop : 0;
+    var suyos = abierta ? idsDeMensajes(abierta) : [];
+    var esBloque = !!(abierta && abierta.querySelector('input[name^="pos:"]'));
+    // Las imágenes ya cargadas se reutilizan, para que no parpadeen.
+    var fotos = [].slice.call(form.querySelectorAll('img'));
+    nuevo.querySelectorAll('img').forEach(function (img) {
+      for (var i = 0; i < fotos.length; i++) {
+        if (fotos[i].className === img.className && fotos[i].getAttribute('src') === img.getAttribute('src')) {
+          img.replaceWith(fotos.splice(i, 1)[0]);
+          return;
+        }
+      }
+    });
+    form.replaceWith(nuevo);
+    if (window.htmx) window.htmx.process(nuevo);
+    marcarTodos();
+
+    var cajon = null;
+    if (esBloque) {
+      suyos.some(function (id) {
+        var li = document.getElementById(id);
+        cajon = li && li.closest('.lz-cajon');
+        return !!cajon;
+      });
+    } else if (abierta) cajon = document.getElementById(abierta.id);
+    if (nuevo.classList.contains('lz-form')) {
+      // La dirección apunta a la ventana abierta (o a ninguna), sin pasar por «hashchange».
+      if (cajon || location.hash) {
+        try { history.replaceState(history.state, '', '#' + (cajon ? cajon.id : 'lienzo')); } catch (e) {}
+      }
+      abrir(cajon, null);
+      if (cajon) {
+        cajon.querySelector('.lz-cajon-cuerpo').scrollTop = bajado;
+        cajon.tabIndex = -1;
+        cajon.focus({ preventScroll: true });
+      }
+      alCambiarTamano = null;
+      montarLienzo();
+    }
+    var agregado = idsDeMensajes(cajon || nuevo).filter(function (id) { return antes.indexOf(id) < 0; })[0];
+    if (agregado && (cajon || !nuevo.classList.contains('lz-form'))) {
+      document.getElementById(agregado).scrollIntoView({ block: 'nearest' });
+    }
+  }
+  document.addEventListener('click', function (ev) {
+    var b = ev.target && ev.target.closest ? ev.target.closest('button[name="accion"]') : null;
+    if (!b || ev.defaultPrevented || !b.form || b.form.id !== 'editor-flujo' || !ACCION_SIN_RECARGAR.test(b.value)) return;
+    if (!window.fetch || !window.DOMParser) return;
+    ev.preventDefault();
+    if (enCurso) return;
+    enCurso = true;
+    var form = b.form;
+    var datos = new FormData(form);
+    datos.set('accion', b.value);
+    // Mientras responde (un momento) no se puede escribir: lo escrito se perdería al cambiar el editor.
+    form.inert = true;
+    fetch(form.action, { method: 'POST', body: datos, credentials: 'same-origin' })
+      .then(function (r) { return r.text(); })
+      .then(function (texto) {
+        if (!form.isConnected) return;
+        var doc = new DOMParser().parseFromString(texto, 'text/html');
+        var nuevo = doc.getElementById('editor-flujo');
+        if (!nuevo) {
+          form.inert = false;
+          return errorDeAccion(form, 'No se pudo hacer el cambio. Puede que tu sesión haya terminado: vuelve a entrar en otra pestaña e inténtalo de nuevo.');
+        }
+        var alerta = doc.querySelector('main > .aviso-error');
+        nuevo = document.importNode(nuevo, true);
+        cambiarEditor(form, nuevo);
+        avisarAccion(nuevo, alerta ? document.importNode(alerta, true) : null);
+      })
+      .catch(function () {
+        form.inert = false;
+        if (form.isConnected) errorDeAccion(form, 'No se pudo hacer el cambio (¿sin conexión?). Inténtalo de nuevo.');
+      })
+      .then(function () { enCurso = false; });
+  });
+
+  function marcarTodos() {
     document.querySelectorAll('.hilo').forEach(function (ol) { if (ol.querySelector(':scope > li > input[name^="pos:"]')) marcarBordes(ol); });
-    var lz = document.querySelector('[data-lienzo]');
+  }
+  function iniciar() {
+    marcarTodos();
     abrirDesdeAncla();
     abrirAlVolver();
+    montarLienzo();
+  }
+  function montarLienzo() {
+    var lz = document.querySelector('[data-lienzo]');
     if (!lz) return;
     var mundo = lz.querySelector('.lz-mundo');
     var svg = lz.querySelector('.lz-aristas');
