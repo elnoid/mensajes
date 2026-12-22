@@ -46,13 +46,20 @@ export class GraphMetaAdsClient implements MetaAdsClient {
   }
 
   async account(adAccountId: string, token: string): Promise<AdAccountInfo> {
-    const r = (await this.get(`${GRAPH_BASE}/${adAccountId}?fields=name,currency,timezone_name`, token)) as {
+    const r = (await this.get(`${GRAPH_BASE}/${adAccountId}?fields=name,currency,timezone_name,account_status`, token)) as {
       id?: string;
       name?: string;
       currency?: string;
       timezone_name?: string;
+      account_status?: number;
     };
-    return { id: adAccountId, name: r.name ?? adAccountId, currency: r.currency ?? 'CLP', timezone: r.timezone_name ?? '' };
+    return {
+      id: adAccountId,
+      name: r.name ?? adAccountId,
+      currency: r.currency ?? 'CLP',
+      timezone: r.timezone_name ?? '',
+      active: r.account_status === undefined || r.account_status === 1,
+    };
   }
 
   async adAccounts(token: string): Promise<AdAccountInfo[]> {

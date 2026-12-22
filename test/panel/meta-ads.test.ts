@@ -248,13 +248,28 @@ describe('panel: Meta Ads', () => {
       expect(existsSync(configFile())).toBe(false);
     });
 
+    it('con un token de usuario del sistema usa las cuentas que se aprobaron en Facebook', async () => {
+      const { b } = await setup();
+      env.metaAds.systemUser = true;
+      env.metaLogin.granted = { adsRead: true, ids: ['act_1234567', 'act_7654321'] };
+      expect((await b.get(await approve(b))).headers.location).toBe('/c/ventas/meta-ads/elegir');
+      expect((await b.get('/c/ventas/meta-ads/elegir')).body).toContain('act_7654321');
+      expect((await b.post('/c/ventas/meta-ads/elegir', { cuenta: 'act_9999999' })).statusCode).toBe(400);
+      expect((await b.post('/c/ventas/meta-ads/elegir', { cuenta: 'act_7654321' })).headers.location).toBe('/c/ventas?aviso=meta_ads_conectada');
+      // Con una sola, conecta directo
+      env.metaLogin.granted = { adsRead: true, ids: ['act_1234567'] };
+      expect((await b.get(await approve(b))).headers.location).toBe('/c/ventas?aviso=meta_ads_conectada');
+      env.metaLogin.granted = { adsRead: false, ids: [] };
+      expect((await b.get(await approve(b))).body).toContain('sin el permiso «ads_read»');
+    });
+
     it('si Meta no deja ver las cuentas, muestra lo que respondió Meta', async () => {
       const { b } = await setup();
       const back = await approve(b);
       env.metaAds.failNext = new MetaAdsError('permiso', 'x', 'Meta dice: «(#200) Requires ads_read permission» (código 200).');
       const res = await b.get(back);
       expect(res.statusCode).toBe(400);
-      expect(res.body).toContain('Facebook aprobó la conexión, pero Meta no dejó ver tus cuentas publicitarias. Meta dice: «(#200) Requires ads_read permission» (código 200).');
+      expect(res.body).toContain('Facebook no compartió ninguna cuenta publicitaria. Vuelve a conectar y elige tu cuenta publicitaria cuando Facebook lo pida. Meta dice: «(#200) Requires ads_read permission» (código 200).');
     });
 
     it('la vuelta de Facebook solo vale en la sesión que la pidió y para un número propio', async () => {

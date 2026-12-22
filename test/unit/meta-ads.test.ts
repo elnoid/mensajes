@@ -64,6 +64,7 @@ describe('cliente de la Graph API', () => {
       name: 'Mi cuenta',
       currency: 'USD',
       timezone: 'America/Santiago',
+      active: true,
     });
   });
 

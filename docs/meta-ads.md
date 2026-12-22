@@ -21,7 +21,9 @@ Hay dos formas:
    - Tipo de token: **token de acceso de usuario del sistema**, vencimiento **Nunca** (así nadie tiene que reconectar).
      Si Meta no ofrece esa opción para tu app, usa «token de acceso de usuario»: dura unos 60 días y después el Resumen
      avisa «Revisar la conexión» y basta pulsar el botón de nuevo.
-   - Activos: **Cuentas publicitarias**.
+   - Activos: **Cuentas publicitarias** (como requerido). Con este tipo de token Meta no deja listar las cuentas
+     (`me/adaccounts` responde «(#200) Missing Permissions»): el panel lee cuáles se aprobaron con `debug_token`
+     (`src/ads/shared-accounts.ts`).
    - Permisos: **ads_read** (nada más: el panel no crea ni cambia anuncios).
    - Copia el **id de la configuración**.
 5. En **Configuración de la app › Básica**, copia el **identificador de la app** y la **clave secreta de la app**.

@@ -10,6 +10,7 @@ import {
   tokenHint,
 } from '../../ads/config.js';
 import { META_LOGIN_RETURN_PATH } from '../../ads/login.js';
+import { sharedAdAccounts } from '../../ads/shared-accounts.js';
 import { type AdAccountInfo, MetaAdsError, normalizeAdAccountId } from '../../ads/types.js';
 import { ConnectionIdSchema } from '../../core/config.js';
 import { getConnection } from '../../db/repos/connections.js';
@@ -252,9 +253,9 @@ export function metaAdsRoutes(app: FastifyInstance, ctx: PanelContext): void {
       return fail(e instanceof MetaAdsError ? e.message : 'No se pudo conectar con Facebook.');
     }
     try {
-      accounts = await client.adAccounts(token);
+      accounts = await sharedAdAccounts(client, login, token);
     } catch (e) {
-      if (e instanceof MetaAdsError && (e.kind === 'permiso' || e.kind === 'cuenta')) {
+      if (e instanceof MetaAdsError && (e.kind === 'permiso' || e.kind === 'cuenta') && e.detail.startsWith('Meta dice')) {
         return fail(`Facebook aprobó la conexión, pero Meta no dejó ver tus cuentas publicitarias. ${e.detail}`.trim());
       }
       return fail(e instanceof MetaAdsError ? e.message : 'No se pudo consultar Meta.');
@@ -276,7 +277,7 @@ export function metaAdsRoutes(app: FastifyInstance, ctx: PanelContext): void {
     }
     let accounts: AdAccountInfo[];
     try {
-      accounts = await ctx.opts.metaAds.adAccounts(token);
+      accounts = await sharedAdAccounts(ctx.opts.metaAds, ctx.opts.metaLogin, token);
     } catch (e) {
       reply.code(400);
       return pageFor(req, reply, conn, { error: e instanceof MetaAdsError ? e.message : 'No se pudo consultar Meta.' });
@@ -340,7 +341,7 @@ export function metaAdsRoutes(app: FastifyInstance, ctx: PanelContext): void {
     // Solo una de las cuentas que la persona compartió en Facebook.
     let shared: AdAccountInfo[];
     try {
-      shared = await ctx.opts.metaAds.adAccounts(token);
+      shared = await sharedAdAccounts(ctx.opts.metaAds, ctx.opts.metaLogin, token);
     } catch (e) {
       return fail(e instanceof MetaAdsError ? e.message : 'No se pudo consultar Meta.');
     }

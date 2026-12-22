@@ -41,6 +41,8 @@ export interface MetaLogin {
   authorizeUrl(state: string): string;
   /** Cambia el código que devolvió Facebook por el token de acceso. */
   exchangeCode(code: string): Promise<string>;
+  /** Qué se aprobó con este token: si incluye `ads_read` y qué cuentas publicitarias (act_…). */
+  grantedAdAccounts(token: string): Promise<{ adsRead: boolean; ids: string[] }>;
 }
 
 /** Error de Meta explicado para mostrar en el panel (`kind` para decidir qué ofrecer). */
