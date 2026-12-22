@@ -20,7 +20,7 @@ describe('panel: login y sesión', () => {
     expect(ok.statusCode).toBe(303);
     expect(ok.headers.location).toBe('/c/ventas/chats');
     const cookie = String(ok.headers['set-cookie']);
-    expect(cookie).toMatch(/^sid=[A-Za-z0-9_-]{43}; Path=\/; HttpOnly; SameSite=Lax; Max-Age=604800$/);
+    expect(cookie).toMatch(/^sid=[A-Za-z0-9_-]{43}; Path=\/; HttpOnly; SameSite=Lax; Max-Age=2592000$/);
     expect((await b.get('/c/ventas/chats')).statusCode).toBe(200);
 
     await b.get('/');
@@ -29,7 +29,7 @@ describe('panel: login y sesión', () => {
     expect((await b.get('/c/ventas')).statusCode).toBe(303);
   });
 
-  it('la sesión solo guarda el hash del token y vence a los 7 días', async () => {
+  it('la sesión solo guarda el hash del token y vence a los 30 días sin uso', async () => {
     env = await panelWithBot();
     await addUser(env.db, 'anto');
     const b = new Browser(env.app);
@@ -38,8 +38,22 @@ describe('panel: login y sesión', () => {
     const rows = env.db.prepare('SELECT token_hash FROM panel_sessions').all() as { token_hash: string }[];
     expect(rows).toHaveLength(1);
     expect(rows[0]!.token_hash).not.toContain(token);
-    env.clock.advance(7 * 86_400_000 + 1000);
+    env.clock.advance(30 * 86_400_000 + 1000);
     expect((await b.get('/c/ventas')).statusCode).toBe(303);
+  });
+
+  it('usar el panel renueva la sesión, a lo más una vez al día', async () => {
+    env = await panelWithBot();
+    await addUser(env.db, 'anto');
+    const b = new Browser(env.app);
+    await b.login('anto');
+    expect((await b.get('/c/ventas/chats')).headers['set-cookie']).toBeUndefined();
+    env.clock.advance(20 * 86_400_000);
+    const cookie = b.cookie;
+    expect(String((await b.get('/c/ventas/chats')).headers['set-cookie'])).toBe(`${cookie}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000`);
+    expect((await b.get('/c/ventas/chats')).headers['set-cookie']).toBeUndefined();
+    env.clock.advance(20 * 86_400_000);
+    expect((await b.get('/c/ventas/chats')).statusCode).toBe(200);
   });
 
   it('clave incorrecta: mensaje genérico; 5 fallos bloquean 15 minutos (también con la clave correcta)', async () => {

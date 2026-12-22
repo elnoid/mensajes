@@ -790,9 +790,7 @@ button.agregar-boton:hover { background: var(--acento-suave); }
 .acceso-marca { display: flex; align-items: center; gap: .7rem; margin: 0 0 1.1rem .2rem; }
 .acceso-marca strong { display: block; font-size: 1.15rem; font-weight: 800; letter-spacing: -.02em; line-height: 1.2; }
 .acceso-marca small { font-size: .85rem; }
-.acceso-logo { width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; flex: none;
-  background: var(--acento); color: var(--acento-texto); }
-.acceso-logo .icono { width: 1.4rem; height: 1.4rem; }
+.acceso-logo { width: 42px; height: 42px; flex: none; }
 .acceso-tarjeta { padding: 1.5rem 1.5rem 1.2rem; margin: 0; }
 .acceso-tarjeta h1 { margin: 0 0 1.1rem; }
 .acceso-tarjeta .formulario small { font-weight: 400; }
@@ -1131,6 +1129,29 @@ body.lz-con-cajon { overflow: hidden; }
 @media (max-width: 760px) {
   .lz-agregar-barra { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   .lz-agregar-barra button { flex: none; }
+}
+/* ── Celular: app instalada y pantallas táctiles ── */
+.sin-red body::before { content: "Sin conexión: lo que ves puede estar desactualizado"; display: block; padding: .35rem 1rem; text-align: center;
+  background: var(--alerta-suave); color: var(--alerta); font-size: .85rem; font-weight: 600; }
+.sin-conexion { max-width: 420px; margin: 12vh auto 0; text-align: center; }
+@media (pointer: coarse) {
+  /* Con menos de 16 px, el iPhone hace zoom solo al tocar un campo (por eso el !important: gana a cada tamaño chico). */
+  input:not([type=checkbox], [type=radio], [type=file]), select, textarea { font-size: 16px !important; }
+  /* Alto cómodo para el dedo. El lienzo queda fuera: su tamaño depende del acercamiento. */
+  button:not(.enlace, .interruptor, .lz-lienzo *), .boton:not(.lz-lienzo *), .segmentos a, .vistas a, .rapida, .rango summary, .menu > summary,
+  .mas-filtros > summary, .menu-caja a, .selector-lista a, .volver a { min-height: 40px; }
+  .segmentos a, .vistas a, .rapida, .rango summary, .menu > summary, .mas-filtros > summary, .menu-caja a, .volver a { display: inline-flex; align-items: center; }
+  .menu-caja a { display: flex; }
+  .vistas a { gap: .3rem; }
+  .boton-icono, .usuario a { min-width: 40px; min-height: 40px; justify-content: center; }
+  .usuario { gap: .2rem; }
+  .chat-cabecera { gap: .5rem; }
+  .chat-cabecera .volver { margin: 0 -.5rem 0 -.7rem; }
+  .chat-acciones button, .chat-acciones .boton { padding-inline: .6rem; }
+  button.enlace, .ajuste-acciones a, .meta-ads-cambiar > summary, .meta-ads-manual > summary, .cuenta-cambiar > summary,
+  .aviso-bot-enlace a, .historial-acciones a { padding-block: .5rem; }
+  .interruptor { position: relative; }
+  .interruptor::after { content: ""; position: absolute; inset: -8px -4px; }
 }
 ${CHART_CSS}
 `;

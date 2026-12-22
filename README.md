@@ -1,4 +1,4 @@
-# mensajes
+# Aló
 
 Plataforma personal de WhatsApp (conexión por QR, flujos automáticos y chatbot). Ver `SPEC.md`.
 

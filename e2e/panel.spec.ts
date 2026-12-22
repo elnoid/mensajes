@@ -496,3 +496,15 @@ test('responder a una clienta desde el chat, sin recargar la página', async ({ 
   await expect(page.getByLabel('Mensaje para la clienta')).toHaveValue('');
   expect(await page.evaluate(() => (globalThis as unknown as { marca?: number }).marca)).toBe(1);
 });
+
+test('app instalable: sin internet muestra «Sin conexión» y al volver sigue donde estaba', async ({ page, context }) => {
+  await login(page);
+  await page.evaluate('navigator.serviceWorker.ready.then(() => true)');
+  await context.setOffline(true);
+  await page.goto('/c/costura/chats');
+  await expect(page.getByRole('heading', { name: 'Sin conexión' })).toBeVisible();
+  await context.setOffline(false);
+  await page.getByRole('link', { name: 'Reintentar' }).click();
+  await expect(page).toHaveURL(/\/c\/costura\/chats$/);
+  await expect(page.getByRole('heading', { name: 'Chats', exact: true })).toBeVisible();
+});
