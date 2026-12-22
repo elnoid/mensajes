@@ -128,11 +128,15 @@ test('resumen: la meta se guarda sin perder el período, el lugar ni lo escrito'
   await misma(page);
 });
 
+/** Con el flujo elegido: otro test crea uno vacío, que sería el que se abre, y su página es muy corta para bajar. */
+const EMBUDO = '/c/costura/embudo?flujo=costura';
+
 test('embudo: elegir una versión no salta, y «Atrás» vuelve a la misma altura', async ({ page }) => {
-  await page.goto('/c/costura/embudo');
+  await page.goto(EMBUDO);
   await marcar(page);
   await page.evaluate('window.scrollTo(0, 60)');
-  await page.getByLabel('Versión').selectOption({ index: 1 });
+  // La 1 es la que tiene clientas en la demo; las que crean otros tests están vacías
+  await page.getByLabel('Versión').selectOption('1');
   await expect(page).toHaveURL(/version=\d/);
   expect(await altura(page)).toBe(60);
   await misma(page);
@@ -147,9 +151,9 @@ test('embudo: elegir una versión no salta, y «Atrás» vuelve a la misma altur
 });
 
 test('«Atrás» antes de que la página nueva termine de asentarse también vuelve a la misma altura', async ({ page }) => {
-  await page.goto('/c/costura/embudo');
+  await page.goto(EMBUDO);
   await page.evaluate('window.scrollTo(0, 300)');
-  await expect.poll(() => page.evaluate("sessionStorage.getItem('altura:/c/costura/embudo')")).toBe('300');
+  await expect.poll(() => page.evaluate(`sessionStorage.getItem('altura:${EMBUDO}')`)).toBe('300');
   // Alarga el asentado de htmx (20 ms) para que siempre termine después de volver
   await page.evaluate(`htmx.config.defaultSettleDelay = 1000;
     document.addEventListener('htmx:afterSettle', (e) => { if (e.detail.pathInfo) window.asentada = true; });`);
@@ -157,7 +161,7 @@ test('«Atrás» antes de que la página nueva termine de asentarse también vue
   await expect(page).toHaveURL(/\/flujos$/);
   await expect.poll(() => altura(page)).toBe(0);
   await page.goBack();
-  await expect(page).toHaveURL(/\/embudo$/);
+  await expect(page).toHaveURL(EMBUDO);
   await expect.poll(() => page.evaluate('window.asentada')).toBe(true);
   await expect.poll(() => altura(page)).toBe(300);
 });
