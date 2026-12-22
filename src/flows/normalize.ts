@@ -51,3 +51,14 @@ export function mightBeNo(text: string | undefined): boolean {
   if (!text || isClearNo(text)) return false;
   return /^no\b/.test(bareText(text));
 }
+
+/**
+ * true si pide que se lo recuerden («recuérdame el viernes», «¿me lo recuerdas?»): solo entonces el flujo
+ * agenda un recordatorio cuando la IA responde el «más tarde». «¿Me recuerdas la cuenta?» no lo es.
+ */
+export function asksForReminder(text: string | undefined): boolean {
+  if (!text) return false;
+  const bare = bareText(text);
+  if (/\bno me (lo )?(recuerd|recorda|hagas acordar)/.test(bare)) return false;
+  return /\b(me (lo )?(recuerd\w+|hac\w+ acordar)|(me (lo )?)?(puedes|podrias|pueden|podrian) recordar\w*|recuerd[ae]n?me(lo)?|recordar(me|melo)|acuerdame|hazme acordar)\b(?! (la cuenta|los datos|tus datos|sus datos|tu |su |cual|el numero|el monto))/.test(bare);
+}

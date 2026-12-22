@@ -95,9 +95,9 @@ export const STEP_KIND: Record<string, string> = {
 export const INTENT_TEXT: Record<string, Record<string, string>> = {
   ya_pague: { reply: 'Si dice que ya pagó: respuesta' },
   pago_mas_tarde: {
-    reply: 'Si dice que pagará más tarde: respuesta',
-    reminder: 'Si dice que pagará más tarde: recordatorio a la hora que pidió',
-    confirm: 'Si dice que pagará más tarde: confirmación del recordatorio',
+    reply: 'Si pide que le recuerden pagar (o, sin IA, si pagará más tarde): respuesta',
+    reminder: 'Si pide que le recuerden pagar: recordatorio a la hora que pidió',
+    confirm: 'Si pide que le recuerden pagar: confirmación del recordatorio',
   },
   no_me_interesa: { reply: 'Si dice que no le interesa: respuesta' },
 };

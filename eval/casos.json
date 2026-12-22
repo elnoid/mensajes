@@ -451,6 +451,22 @@
       ],
       "responde": true,
       "persona": false
+    },
+    {
+      "nombre": "lo verá más tarde (sin preguntar cuándo ni ofrecer recordarlo)",
+      "situacion": "Ya recibió todo el material y los datos de transferencia; aún no hay un comprobante válido de su aporte.",
+      "conversacion": [
+        [
+          "auto",
+          "📩 Cuando realices el aporte envíame tu comprobante para confirmar 😁"
+        ],
+        [
+          "clienta",
+          "lo veo más tarde"
+        ]
+      ],
+      "responde": true,
+      "persona": false
     }
   ]
 }

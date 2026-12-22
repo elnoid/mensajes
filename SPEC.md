@@ -56,7 +56,7 @@ Coexistencia de la API oficial con la app del teléfono (requiere Tech Provider 
 | Intención | Acción |
 |---|---|
 | Ya pagué (sin imagen) | Detiene seguimientos, etiqueta "dice que pagó", pide el comprobante (texto configurable en el flujo) |
-| Pago más tarde | El bot pregunta cuándo; la IA interpreta la respuesta ("mañana", "el viernes") y agenda un recordatorio a esa hora |
+| Pago más tarde | Detiene seguimientos y responde la IA con el prompt del flujo, sin preguntar cuándo ni ofrecer recordarlo (pedido del 2026-12-22). Solo si la clienta pide un recordatorio (`asksForReminder`), o sin IA en ese momento, el bot pregunta cuándo; la IA interpreta la respuesta ("mañana", "el viernes") y agenda un recordatorio a esa hora |
 | No me interesa | Detiene todo y etiqueta como perdida |
 
 ### Comprobantes
@@ -91,7 +91,7 @@ Coexistencia de la API oficial con la app del teléfono (requiere Tech Provider 
 - Pausas: las de hasta 60 s se humanizan ±30 % y muestran "escribiendo…" ("grabando audio…" antes de la nota de voz); las largas son exactas. Respuestas, seguimientos y recordatorios muestran "escribiendo…" ~2 s antes.
 - Intenciones y comprobantes se evalúan desde el paso 15 (`waiting_payment`) y mientras se pregunta cuándo (`asking_when`); antes, los mensajes solo se guardan (salvo la respuesta a "¿Te lo mando?").
 - Comprobante dudoso: además de etiquetar y avisar, cancela el seguimiento de 30 min (ya envió algo parecido a un comprobante).
-- Pago más tarde: si no se entiende la fecha, el recordatorio queda para el día siguiente a las 10:00. Recordatorio con hora explícita → política `exact` (ignora el silencio); sin hora → `defer`.
+- Pago más tarde (con recordatorio): si no se entiende la fecha y la IA responde en ese momento, contesta ella y se sigue esperando la fecha; sin IA, el recordatorio queda para el día siguiente a las 10:00. Recordatorio con hora explícita → política `exact` (ignora el silencio); sin hora → `defer`.
 - Un job que vence durante una pausa se descarta; si era un paso de la secuencia, la ejecución termina con `end_reason = 'pausa'`. Si vence fuera de `late_grace_min`, se marca `expired` y la secuencia termina con `end_reason = 'atraso'`.
 - IA detrás de interfaces (`IntentClassifier`, `ReceiptReader`, `WhenParser`). Iteración 3: palabras clave, intérprete de fechas simple y lector que responde siempre "dudoso".
 - Modo solo para desarrollo: `DEV_ESCALA_TIEMPO=60` divide por 60 las esperas mayores de 60 s (seguimiento, recordatorios, duración de la pausa); `DEV_COMPROBANTE=valido` acepta cualquier imagen como comprobante.

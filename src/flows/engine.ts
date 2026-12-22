@@ -70,7 +70,7 @@ import { Scheduler } from '../scheduler/scheduler.js';
 import type { ChatPresence, IncomingMessage, OutgoingMedia } from '../whatsapp/adapter.js';
 import { chatJidFor, selfChatJid } from '../whatsapp/jid.js';
 import { type ConnectionSetup, flowVariables, parseFlowDefinition } from './loader.js';
-import { isClearNo, isExitWord, matchesTrigger, mightBeNo } from './normalize.js';
+import { asksForReminder, isClearNo, isExitWord, matchesTrigger, mightBeNo } from './normalize.js';
 import { describeWhen } from './when-text.js';
 import { type FlowDefinition, type IntentActionDef, isWaitStep, renderText, type SendStepDef } from './schema.js';
 
@@ -265,8 +265,11 @@ export class FlowEngine {
           recent: this.history(contact, 8, msg.id),
         });
         const decisive = intent === 'ya_pague' || intent === 'no_me_interesa';
-        if (run.status === 'asking_when' && !decisive) return this.handleWhen(run, contact, msg.text);
+        if (run.status === 'asking_when' && !decisive) return this.handleWhen(run, def, contact, msg.text);
         const action = intent === 'otro' ? undefined : def.intents[intent];
+        if (intent === 'pago_mas_tarde' && action?.reminder && !asksForReminder(msg.text) && this.aiAnswers(def, 'waiting_payment')) {
+          return this.leaveLaterToAi(run, contact, action);
+        }
         if (intent !== 'otro' && action) return this.applyIntent(run, def, contact, intent, action);
         return 'stored';
       }
@@ -367,6 +370,30 @@ export class FlowEngine {
     return intent === 'no_me_interesa';
   }
 
+  /** La IA responde a quien va en este flujo y momento (permiso y clave, prompt del flujo y momento marcado). */
+  private aiAnswers(def: FlowDefinition, stage: AiStage): boolean {
+    const { db, connectionId } = this.rt;
+    const status = aiStatusFor(db, connectionId);
+    return Boolean(
+      this.opts.ai && status.active && aiStageOn(db, status.owner, def.name, stage) && effectiveAiContext(db, status.owner, def.name),
+    );
+  }
+
+  /**
+   * Dijo que pagará más tarde sin pedir un recordatorio: no se le insiste con los seguimientos y contesta
+   * la IA con el prompt del flujo, en vez del texto fijo que pregunta cuándo recordárselo.
+   */
+  private leaveLaterToAi(run: FlowRunRow, contact: ContactRow, action: IntentActionDef): MessageOutcome {
+    const { db, connectionId } = this.rt;
+    const now = this.rt.now();
+    db.transaction(() => {
+      if (action.cancel_followups) cancelRunJobs(db, connectionId, run.id, now, ['followup']);
+      if (action.tag) addTag(db, connectionId, contact.id, action.tag, now);
+      this.event(run, null, 'intent:pago_mas_tarde', { responde: 'ia' });
+    })();
+    return 'stored';
+  }
+
   private async applyIntent(
     run: FlowRunRow,
     def: FlowDefinition,
@@ -395,7 +422,7 @@ export class FlowEngine {
     return `intent:${intent}`;
   }
 
-  private async handleWhen(run: FlowRunRow, contact: ContactRow, text: string): Promise<MessageOutcome> {
+  private async handleWhen(run: FlowRunRow, def: FlowDefinition, contact: ContactRow, text: string): Promise<MessageOutcome> {
     const { db, connectionId } = this.rt;
     const now = this.rt.now();
     const quiet = this.quietHours();
@@ -407,11 +434,12 @@ export class FlowEngine {
       now,
       timeZone,
     });
-    const def = this.definition(run.flow_id);
     const reminderText = def.intents.pago_mas_tarde?.reminder;
     if (!reminderText) return 'stored';
 
-    // Sin fecha entendible: se recuerda al día siguiente a las 10:00 (la IA lo mejora en la iteración 4).
+    // No dijo cuándo (p. ej. preguntó otra cosa): contesta la IA y se sigue esperando la fecha.
+    if (!parsed && this.aiAnswers(def, 'asking_when')) return 'stored';
+    // Sin IA y sin fecha entendible: se recuerda al día siguiente a las 10:00.
     const when = parsed ?? { at: localDayAt(now, 1, 10, 0, timeZone), explicitTime: false };
     const policy = when.explicitTime ? 'exact' : 'defer';
     const asked = when.at.getTime() > now.getTime() ? when.at : new Date(now.getTime() + 60_000);

@@ -45,7 +45,7 @@ Nombre del emprendimiento y qué ofrecemos en este flujo, en dos o tres frases.
 const STAGE_HELP: Record<(typeof AI_FLOW_STAGES)[number], string> = {
   waiting_reply: 'El flujo le hizo una pregunta y espera que conteste.',
   waiting_payment: 'Ya recibió todo y el flujo espera su aporte o pago.',
-  asking_when: 'Dijo que pagará después y el flujo le preguntó cuándo recordárselo.',
+  asking_when: 'Pidió que le recuerden pagar y el flujo le preguntó cuándo.',
   paid: 'Su comprobante fue validado.',
   lost: 'Dijo que no le interesa.',
   completed: 'El flujo terminó.',

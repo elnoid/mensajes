@@ -1,6 +1,6 @@
 import type { ChatLine, Intent, IntentClassifier, ReplyWriter, WhenParser } from '../ai/types.js';
 import { describeWhen } from '../flows/when-text.js';
-import { isExitWord, matchesTrigger, normalizeText } from '../flows/normalize.js';
+import { asksForReminder, isExitWord, matchesTrigger, normalizeText } from '../flows/normalize.js';
 import type { FlowDefinition } from '../flows/schema.js';
 import { describeSituation } from '../flows/situation.js';
 import type { ExportChat } from './whatsapp-export.js';
@@ -213,6 +213,7 @@ export async function evaluateTurn(turn: Turn, o: CompareOptions): Promise<Verdi
   const starts = o.startFlows.find((f) => f.def.enabled !== false && turn.client.some((l) => matchesTrigger(l.text, f.def.triggers)));
   if (starts) return { kind: 'inicia_flujo', flow: starts.name };
 
+  const aiAnswers = (s: Stage) => o.stageOn(turn.flow, s) && Boolean(o.contextFor(turn.flow));
   if (def && (turn.stage === 'waiting_payment' || turn.stage === 'asking_when')) {
     if (/^\[(imagen|documento|archivo)/.test(last.text)) return { kind: 'comprobante' };
     const recent = turn.history.slice(0, -1).slice(-8).map(toChat);
@@ -220,10 +221,13 @@ export async function evaluateTurn(turn: Turn, o: CompareOptions): Promise<Verdi
     const decisive = intent === 'ya_pague' || intent === 'no_me_interesa';
     if (turn.stage === 'asking_when' && !decisive) {
       const when = await o.services.when.parse({ connectionId: o.connectionId, contactId: null, text: last.text, now, timeZone: o.timeZone });
-      return { kind: 'fecha', cuando: when ? describeWhen(when.at, when.explicitTime, now, o.timeZone) : null };
+      if (when || !aiAnswers('asking_when')) {
+        return { kind: 'fecha', cuando: when ? describeWhen(when.at, when.explicitTime, now, o.timeZone) : null };
+      }
     }
-    const action = intent === 'otro' ? undefined : def.intents[intent];
-    if (intent !== 'otro' && action) {
+    const action = intent === 'otro' || (turn.stage === 'asking_when' && !decisive) ? undefined : def.intents[intent];
+    const laterToAi = intent === 'pago_mas_tarde' && action?.reminder && !asksForReminder(last.text) && aiAnswers('waiting_payment');
+    if (intent !== 'otro' && action && !laterToAi) {
       return { kind: 'intencion', intent, reply: action.reply ? o.render(def, action.reply) : null };
     }
   }

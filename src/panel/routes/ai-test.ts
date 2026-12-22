@@ -236,6 +236,7 @@ export function aiTestRoutes(app: FastifyInstance, ctx: PanelContext): void {
       startFlows,
       def: flow?.def ?? null,
       render: renderKey,
+      aiAnswers: (name, stage) => aiStageOn(db, owner, name, stage) && Boolean(effectiveAiContext(db, owner, name)),
       ai: tester,
       ids: { connectionId: conn, now, timeZone },
     });

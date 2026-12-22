@@ -9,7 +9,7 @@ En este punto la clienta ya recibió el material y los datos para transferir.
 
 Intenciones posibles:
 - ya_pague: dice que ya transfirió, aportó o pagó, o que lo acaba de hacer, aunque no mande el comprobante. Ej.: "listo, ya te transferí", "hecho!", "ya hice el aporte de 5 lucas", "te deposité recién".
-- pago_mas_tarde: quiere aportar pero más adelante, pide plazo o dice cuándo. Ej.: "a fin de mes", "cuando me paguen", "mañana te transfiero", "ahora no puedo pero después sí", "el viernes".
+- pago_mas_tarde: quiere aportar pero más adelante, pide plazo, dice cuándo o pide que se lo recuerden. Ej.: "a fin de mes", "cuando me paguen", "mañana te transfiero", "ahora no puedo pero después sí", "el viernes", "recuérdame mañana".
 - no_me_interesa: no va a aportar, no le interesa o pide que no le escriban más. Ej.: "no gracias", "no voy a aportar", "no me escriban más".
 - otro: cualquier otra cosa: preguntas, agradecimientos, comentarios, saludos, dudas sobre el material o sobre cómo transferir. Ej.: "gracias!! qué lindo", "¿el material viene en PDF?", "¿a qué cuenta era?".
 

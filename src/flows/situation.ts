@@ -15,7 +15,7 @@ export type SituationInput = {
 const STATUS_TEXT: Record<string, string> = {
   running: 'Está recibiendo los mensajes y el material automático.',
   waiting_payment: 'Ya recibió todo el material y los datos de transferencia; aún no hay un comprobante válido de su aporte.',
-  asking_when: 'Dijo que pagará o aportará más adelante; se le preguntó cuándo recordárselo.',
+  asking_when: 'Pidió que le recuerden pagar o aportar; se le preguntó cuándo. Cuando diga la fecha, el recordatorio se agenda solo.',
   paid: 'Ya pagó o aportó (comprobante validado) y recibió lo que se entrega por eso.',
   lost: 'Dijo que no le interesa pagar ni aportar.',
   completed: 'Terminó el flujo.',

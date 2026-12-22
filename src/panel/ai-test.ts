@@ -1,6 +1,6 @@
 import type { ChatLine, Intent, IntentClassifier, ReplyWriter, WhenParser } from '../ai/types.js';
 import type { AiStage } from '../db/repos/ai-settings.js';
-import { isClearNo, isExitWord, matchesTrigger, mightBeNo } from '../flows/normalize.js';
+import { asksForReminder, isClearNo, isExitWord, matchesTrigger, mightBeNo } from '../flows/normalize.js';
 import { type FlowDefinition, isWaitStep } from '../flows/schema.js';
 import { describeSituation } from '../flows/situation.js';
 import { describeWhen } from '../flows/when-text.js';
@@ -90,7 +90,7 @@ export function initialState(flow: { name: string; def: FlowDefinition } | null,
     const tag = def.intents[intent]?.tag;
     if (tag) tags.push(tag);
   };
-  if (stage === 'asking_when') intentReply('pago_mas_tarde', 'Ahora no puedo, más adelante');
+  if (stage === 'asking_when') intentReply('pago_mas_tarde', 'Ahora no puedo, ¿me lo recuerdas más adelante?');
   if (stage === 'lost') intentReply('no_me_interesa', 'No me interesa, gracias');
   if (stage === 'paid' && def.receipt) {
     lines.push({ kind: 'c', text: '[imagen]' });
@@ -117,6 +117,8 @@ export async function clientMessage(input: {
   startFlows: { name: string; def: FlowDefinition }[];
   def: FlowDefinition | null;
   render: Render;
+  /** La IA respondería en ese momento del flujo (tiene prompt y el momento está marcado). */
+  aiAnswers: (flow: string, stage: AiStage) => boolean;
   ai: Pick<AiTester, 'intents' | 'when'>;
   ids: { connectionId: string; now: Date; timeZone: string };
 }): Promise<TestTurn> {
@@ -171,6 +173,10 @@ export async function clientMessage(input: {
     const decisive = intent === 'ya_pague' || intent === 'no_me_interesa';
     if (state.stage === 'asking_when' && !decisive) {
       const when = await ai.when.parse({ connectionId: ids.connectionId, contactId: null, text, now: ids.now, timeZone: ids.timeZone });
+      if (!when && input.aiAnswers(state.flow, 'asking_when')) {
+        note('No dijo una fecha: contesta la IA y el flujo sigue esperando cuándo recordárselo.');
+        return { state, askAi: true };
+      }
       const confirm = def.intents.pago_mas_tarde?.confirm;
       const cuando = when ? describeWhen(when.at, when.explicitTime, ids.now, ids.timeZone) : 'mañana';
       if (confirm) state.lines.push({ kind: 'a', text: render(def, confirm, { cuando }) });
@@ -179,6 +185,11 @@ export async function clientMessage(input: {
       return { state, askAi: false };
     }
     const action = intent === 'otro' ? undefined : def.intents[intent];
+    if (intent === 'pago_mas_tarde' && action?.reminder && !asksForReminder(text) && input.aiAnswers(state.flow, 'waiting_payment')) {
+      if (action.tag && !state.tags.includes(action.tag)) state.tags.push(action.tag);
+      note('El bot entendió que pagará más adelante: ya no le envía los seguimientos y responde la IA con tu prompt.');
+      return { state, askAi: true };
+    }
     if (intent !== 'otro' && action) {
       if (action.tag && !state.tags.includes(action.tag)) state.tags.push(action.tag);
       if (action.end) state.stage = action.end;

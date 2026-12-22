@@ -300,7 +300,7 @@ await at(6, 19, 20, async () => {
   await advance(MIN);
   await dani.dice('sí');
   await advance(10 * MIN);
-  await dani.dice('pago más tarde');
+  await dani.dice('pago más tarde, ¿me lo recuerdas?');
   await advance(MIN);
   await dani.dice('el viernes');
 });

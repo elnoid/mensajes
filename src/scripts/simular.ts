@@ -278,9 +278,11 @@ await caso('d', 'pregunta antes de "¿Te lo mando?"', async (c) => {
   await advance(2 * MIN);
 });
 
-await caso('e', 'pago más tarde y fecha del recordatorio', async (c) => {
+await caso('e', 'pago más tarde, después pide un recordatorio y dice la fecha', async (c) => {
   await c.pideTodo();
-  await c.dice('lo hago a fin de mes');
+  await c.dice('lo veo más tarde');
+  await advance(30 * S);
+  await c.dice('te transfiero después, ¿me lo recuerdas?');
   await advance(20 * S);
   await c.dice('el viernes en la tarde');
   await advance(20 * S);
