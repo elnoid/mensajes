@@ -55,7 +55,7 @@ export function numberRoutes(app: FastifyInstance, ctx: PanelContext): void {
             <p class="sutil uso-texto">Tienes ${usageText(owned, user.max_connections)}.</p>
             ${full
               ? html`<p class="aviso aviso-info" role="status">Llegaste a tu tope de números. Para agregar otro, elimina uno que ya no uses
-                  o pídele a la administradora que suba tu tope.</p>`
+                  o pídele al administrador que suba tu tope.</p>`
               : html`<ol class="pasos-solicitud">
                     <li><span>1</span>Le pones un nombre para reconocerlo (por ejemplo, «Ventas tejido»).</li>
                     <li><span>2</span>Aparece un código QR en la página del número. Si estás en el mismo teléfono, pide ahí un código para escribir.</li>

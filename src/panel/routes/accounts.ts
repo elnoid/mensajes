@@ -32,8 +32,8 @@ export function usageText(owned: number, max: number): string {
 }
 
 /**
- * Cuentas (solo la administradora): solicitudes pendientes (aprobar o rechazar), números de cada
- * cuenta con su tope, rol de administradora, acceso al panel y números sin dueña por asignar.
+ * Cuentas (solo el administrador): solicitudes pendientes (aprobar o rechazar), números de cada
+ * cuenta con su tope, rol de administrador, acceso al panel y números sin dueña por asignar.
  */
 export function accountRoutes(app: FastifyInstance, ctx: PanelContext): void {
   const { db } = ctx;
@@ -71,7 +71,7 @@ export function accountRoutes(app: FastifyInstance, ctx: PanelContext): void {
           <header class="persona">
             ${avatar(u.name, `u${u.id}`)}
             <span><strong>${u.name}${self ? html` <span class="etiqueta">tú</span>` : ''}${u.is_admin
-              ? html` <span class="etiqueta etiqueta-admin">Administradora</span>`
+              ? html` <span class="etiqueta etiqueta-admin">Administrador</span>`
               : ''}${off ? html` <span class="etiqueta etiqueta-gris">sin acceso</span>` : ''}</strong>
               <small>@${u.username} · ${u.last_login_at ? `último ingreso ${fmtShort(u.last_login_at, now)}` : 'nunca ha entrado'}</small></span>
           </header>
@@ -132,9 +132,9 @@ export function accountRoutes(app: FastifyInstance, ctx: PanelContext): void {
                   <h3>Rol y acceso</h3>
                   <form method="post" class="en-linea">${csrfField(csrf)}
                     <button formaction="/cuentas/${u.id}/${u.is_admin ? 'quitar-admin' : 'hacer-admin'}"
-                      ${u.is_admin ? '' : html`data-confirmar="¿Hacer administradora a ${u.name}? Verá todas las cuentas y números."`}>${u.is_admin
-                      ? 'Quitar rol de administradora'
-                      : 'Hacer administradora'}</button>
+                      ${u.is_admin ? '' : html`data-confirmar="¿Hacer administrador a ${u.name}? Verá todas las cuentas y números."`}>${u.is_admin
+                      ? 'Quitar rol de administrador'
+                      : 'Hacer administrador'}</button>
                     <button class="${off ? '' : 'peligro'}" formaction="/cuentas/${u.id}/${off ? 'activar' : 'desactivar'}"
                       ${off ? '' : html`data-confirmar="¿Quitarle a ${u.name} el acceso al panel?"`}>
                       ${off ? 'Devolver acceso' : 'Quitar acceso al panel'}</button>
@@ -209,9 +209,9 @@ export function accountRoutes(app: FastifyInstance, ctx: PanelContext): void {
               <ol class="pasos-solicitud">
                 <li><span>1</span><span>La persona pide una cuenta en <code>/registro</code> (el enlace «Pide una» de la página de entrar).</span></li>
                 <li><span>2</span>Su solicitud aparece aquí y la apruebas.</li>
-                <li><span>3</span>Le asignas sus números (en «Cambiar»), hasta su tope.</li>
+                <li><span>3</span>Entra y agrega sus propios números, hasta su tope. En «Cambiar» puedes subirlo o asignarle uno sin dueña.</li>
               </ol>
-              <p class="ayuda">Cada cuenta ve y maneja solo sus números. La <strong>administradora</strong> ve todas las cuentas y
+              <p class="ayuda">Cada cuenta ve y maneja solo sus números. El <strong>administrador</strong> ve todas las cuentas y
                 todos los números, aprueba solicitudes y cambia topes: dale ese rol solo a quien administre el panel contigo.
                 Quitar el acceso cierra sus sesiones de inmediato.</p>
             </section>

@@ -10,7 +10,7 @@ import { errorPage } from '../server.js';
 import { META_WEBHOOK_PATH } from './meta-webhook.js';
 
 /**
- * «Conexión con Meta» (solo administradora): lo que se configura una vez en la app de Meta para que lleguen
+ * «Conexión con Meta» (solo administrador): lo que se configura una vez en la app de Meta para que lleguen
  * los mensajes de los números por la API oficial (URL del webhook, token de verificación y App Secret), y
  * si el webhook está funcionando. Existe solo en el bot real (con webhook).
  */

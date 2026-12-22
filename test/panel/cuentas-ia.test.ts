@@ -77,7 +77,7 @@ describe('«Cuentas»: permiso y gasto de IA', () => {
     expect(getPanelUser(env.db, lia.id)).toMatchObject({ status: 'active', ai_allowed: 0 });
   });
 
-  it('solo la administradora cambia el permiso y pide _csrf', async () => {
+  it('solo el administrador cambia el permiso y pide _csrf', async () => {
     const { b, vale } = await setup();
     const noCsrf = await b.post(`/cuentas/${vale.id}/ia`, {}, { csrf: false });
     expect(noCsrf.statusCode).toBe(403);

@@ -61,7 +61,7 @@ flujo, la IA usa el contexto de ese flujo; si no va en ninguno, usa el contexto 
   el flujo funcione.
 - **Límite**: «Respuestas máximas por clienta cada 24 h», uno por cuenta (1 a 500, por defecto 20),
   con el mismo funcionamiento de hoy (cuenta por número y clienta).
-- **Administradora**: en «Cuentas» decide si cada cuenta *puede* usar la IA (es su clave y su dinero) y
+- **Administrador**: en «Cuentas» decide si cada cuenta *puede* usar la IA (es su clave y su dinero) y
   ve el gasto de cada una. Al aprobar una cuenta, la casilla «Puede usar IA» viene marcada.
 - Los cambios de contexto se usan desde la siguiente respuesta, también en conversaciones en curso
   (a diferencia de los flujos, donde cada ejecución sigue con su versión).
@@ -114,7 +114,7 @@ flujo, la IA usa el contexto de ese flujo; si no va en ninguno, usa el contexto 
 - Nueva entrada «IA» en el menú: `/c/:conn/ia` (revisa acceso; es de la dueña del número, como los flujos).
 - Arriba: interruptor «IA encendida», casillas «Dónde funciona» con los números de la cuenta, campo
   «Respuestas máximas por clienta cada 24 h», y gasto de los últimos 30 días (total y por número).
-  Avisos: falta la clave, la administradora no le dio permiso, falta el contexto general.
+  Avisos: falta la clave, el administrador no le dio permiso, falta el contexto general.
 - «Contexto general»: cuadro de texto con ayuda («quiénes son, qué ofrecen, precios, cómo pagar, tono…»),
   botón para insertar `{{banco}}`, contador de caracteres (máximo 20.000) y costo aproximado por respuesta.
   «Revisar» muestra la diferencia con la versión activa y avisos (p. ej. dejó de usar `{{banco}}`, o
@@ -147,7 +147,7 @@ flujo, la IA usa el contexto de ese flujo; si no va en ninguno, usa el contexto 
   `adoptGeneralAiContext` (`src/db/repos/ai-contexts.ts`). Tests en `test/panel/ia-flujo.test.ts`,
   `test/unit/flujos-cuenta.test.ts` y e2e «IA de un flujo».
 
-### Paso 5 — Administradora ✅ (2026-12-05)
+### Paso 5 — Administrador ✅ (2026-12-05)
 - «Cuentas»: casilla «Puede usar IA» por cuenta y gasto de IA de los últimos 30 días.
 - `panel:usuario` acepta `--sin-ia`. `panel:demo` muestra una cuenta con IA y contexto por flujo, y otra
   sin contexto, con la IA simulada (`FakeReplyWriter`).

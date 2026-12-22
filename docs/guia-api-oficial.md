@@ -26,7 +26,7 @@ computador. Lo marcado «(verificar)» puede haber cambiado en Meta; si algo no 
 
 ## 2. En el panel: «Conexión con Meta» (una sola vez)
 
-Entra como administradora → **Cuentas** → **Conexión con Meta**. La página muestra los datos y los pasos:
+Entra como administrador → **Cuentas** → **Conexión con Meta**. La página muestra los datos y los pasos:
 
 1. En developers.facebook.com → tu app → WhatsApp → **Configuración** → Webhook → Editar: pega la
    **URL de devolución de llamada** y el **token de verificación** que muestra el panel. Al guardar, Meta

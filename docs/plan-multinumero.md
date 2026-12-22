@@ -19,10 +19,10 @@ cuenta funciona.** Reemplaza el modelo actual en que la dueña asigna conexiones
 
 ## Modelo nuevo
 
-- **Administradora** (hoy `all_connections = 1`): ve todas las cuentas y números, aprueba solicitudes,
-  cambia el tope de números de cada cuenta. En la interfaz se llama "Administradora", no "Todas las conexiones".
+- **Administrador** (hoy `all_connections = 1`): ve todas las cuentas y números, aprueba solicitudes,
+  cambia el tope de números de cada cuenta. En la interfaz se llama "Administrador", no "Todas las conexiones".
 - **Cuenta normal**: ve y maneja solo sus números y sus flujos. Al aprobarla ya no se eligen conexiones.
-- **Número** (`connections`): tiene dueña (`owner_id`). Sin dueña = solo la administradora lo ve
+- **Número** (`connections`): tiene dueña (`owner_id`). Sin dueña = solo el administrador lo ve
   (así quedan los números creados por terminal hasta asignarlos).
 - **Flujo**: es de la cuenta. Tiene una lista de números donde funciona ("Dónde funciona"). Un mismo
   número puede tener varios flujos, pero dos flujos **encendidos** en el mismo número no pueden
@@ -32,17 +32,17 @@ cuenta funciona.** Reemplaza el modelo actual en que la dueña asigna conexiones
 
 ## Pasos (cada uno con tests, `npm run check`, `npm run e2e` y revisión en `panel:demo`)
 
-### Paso 1 — Cuentas dueñas de sus números + rol administradora ✅ (2026-12-03)
+### Paso 1 — Cuentas dueñas de sus números + rol administrador ✅ (2026-12-03)
 - Migración nueva al final de `src/db/migrations.ts` (nunca editar las publicadas):
   `connections.owner_id INTEGER REFERENCES panel_users(id)` y `panel_users.max_connections INTEGER NOT NULL DEFAULT 5`.
   Pasar lo de `user_connections` a `owner_id` cuando haya una sola cuenta normal por número; el resto queda sin dueña.
-- Acceso: administradora → todo; cuenta normal → números con `owner_id` = su id. Toda ruta `/c/:conn`
+- Acceso: administrador → todo; cuenta normal → números con `owner_id` = su id. Toda ruta `/c/:conn`
   sigue revisando acceso (reemplazar `userConnectionIds`/`canAccess` por la regla nueva).
 - `/cuentas`: aprobar sin elegir conexiones; por cuenta mostrar sus números ("2 de 5"), cambiar tope,
-  hacer/quitar administradora, asignar un número sin dueña a una cuenta, quitar acceso.
-- Inicio (`/`): la cuenta ve sus números; la administradora los ve agrupados por cuenta.
+  hacer/quitar administrador, asignar un número sin dueña a una cuenta, quitar acceso.
+- Inicio (`/`): la cuenta ve sus números; el administrador los ve agrupados por cuenta.
 - `panel:usuario`: `--admin` reemplaza `--todas`; `--numeros a,b` asigna dueña. Actualizar `CLAUDE.md` y `SPEC.md`.
-- `panel:demo`: dueña demo administradora + una cuenta normal con su número, para ver ambos lados.
+- `panel:demo`: dueña demo administrador + una cuenta normal con su número, para ver ambos lados.
 
 ### Paso 2 — "Agregar número" desde el panel ✅ (2026-12-03)
 - Botón en el inicio: nombre del número → crea la conexión (id a partir del nombre), con dueña = la cuenta,

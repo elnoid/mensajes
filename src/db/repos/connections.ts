@@ -16,7 +16,7 @@ export type ConnectionRow = {
   quiet_start: string | null;
   quiet_end: string | null;
   timezone: string;
-  /** Cuenta del panel dueña del número; null = sin dueña (solo la ve la administradora). */
+  /** Cuenta del panel dueña del número; null = sin dueña (solo la ve el administrador). */
   owner_id: number | null;
   /** Eliminado desde el panel (null = vigente). Sus datos quedan para el historial. */
   archived_at: string | null;

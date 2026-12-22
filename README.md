@@ -37,10 +37,10 @@ Sin teléfono: `npm run simular` recorre los casos a–i con la IA real sobre un
 5. `npm run db:resumen`: se ven el costo de la IA y los comprobantes.
 
 ## Panel web (iteración 5)
-Sin teléfono: `npm run panel:demo` abre el panel en http://127.0.0.1:3000 con datos inventados (`demo` = administradora, `vale` = cuenta normal; clave `demo-panel-2026`).
+Sin teléfono: `npm run panel:demo` abre el panel en http://127.0.0.1:3000 con datos inventados (`demo` = administrador, `vale` = cuenta normal; clave `demo-panel-2026`).
 
 Con el bot real:
-1. Crear tu cuenta (una vez): `npm run panel:usuario -- --usuario anto --nombre "Anto" --admin` (administradora: ve todas las cuentas y números).
+1. Crear tu cuenta (una vez): `npm run panel:usuario -- --usuario anto --nombre "Anto" --admin` (administrador: ve todas las cuentas y números).
 2. `npm run dev` y abrir http://127.0.0.1:3000.
 3. En el inicio, «Agregar número» crea un número y muestra su código QR para escanearlo con el teléfono, o un código para escribirlo si estás en el mismo teléfono (hasta 5 por cuenta).
 4. Otras personas piden su cuenta en http://127.0.0.1:3000/registro; tú la apruebas en «Cuentas» y cada una agrega sus propios números.

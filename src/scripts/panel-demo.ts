@@ -38,7 +38,7 @@ import { FakeAdapter } from '../whatsapp/fake/fake-adapter.js';
  * Panel con datos de demostración: corre el bot real (flujo de costura, IA simulada que nunca llama a la API) sobre un WhatsApp
  * simulado, con clientas inventadas de los últimos 10 días. Base en memoria y carpeta temporal:
  * no toca data/app.db, no conecta teléfonos y nada se envía a WhatsApp.
- *   npm run panel:demo                  → http://127.0.0.1:3000 (usuario demo = administradora; vale = cuenta normal)
+ *   npm run panel:demo                  → http://127.0.0.1:3000 (usuario demo = administrador; vale = cuenta normal)
  *   npm run panel:demo -- --puerto 3001
  */
 const out = (line = ''): void => void process.stdout.write(`${line}\n`);
@@ -181,7 +181,7 @@ createConnection(db, 'respaldo', 'Respaldo (demo)');
 createConnection(db, 'prueba', 'Prueba (demo)');
 const realNow = new Date();
 
-// Cuentas: la tuya de demostración (administradora, dueña de Costura y Respaldo), una cuenta normal
+// Cuentas: la tuya de demostración (administrador, dueño de Costura y Respaldo), una cuenta normal
 // con su número (para ver el panel como lo ve ella) y un número sin dueña por asignar
 const demoHash = await hashPassword(DEMO_PASSWORD);
 const demo = createPanelUser(db, { username: DEMO_USER, name: 'Demo', passwordHash: demoHash, status: 'active', admin: true, at: realNow });
@@ -469,7 +469,7 @@ const app = await startPanel({
 
 out('');
 out(`✅ Panel de demostración en http://${config.panel.host}:${port}`);
-out(`   Administradora: usuario ${DEMO_USER}   clave ${DEMO_PASSWORD}`);
+out(`   Administrador: usuario ${DEMO_USER}   clave ${DEMO_PASSWORD}`);
 out(`   Cuenta normal:  usuario ${NORMAL_USER}   clave ${DEMO_PASSWORD} (ve solo su número)`);
 out('   Datos inventados (nada llega a WhatsApp). Ctrl+C para cerrar; al cerrar se borra todo.');
 

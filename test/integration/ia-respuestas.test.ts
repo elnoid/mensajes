@@ -278,7 +278,7 @@ describe('respuestas de la IA', () => {
     expect(listContactTags(t.db, 'ventas', t.contacto().id)).toContain('dice que pagó');
   });
 
-  it('sin permiso de la administradora usa el respaldo sin IA (comprobantes dudosos)', async () => {
+  it('sin permiso del administrador usa el respaldo sin IA (comprobantes dudosos)', async () => {
     const t = await iniciar();
     const duena = usuaria(t.db);
     setConnectionOwner(t.db, 'ventas', duena);

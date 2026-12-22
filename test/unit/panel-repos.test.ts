@@ -46,7 +46,7 @@ describe('usuarios del panel', () => {
     expect(approvePanelUser(db, u.id, null, AT)).toBe(false);
   });
 
-  it('la administradora ve todos los números (también los nuevos y los sin dueña); rechazar borra la solicitud', () => {
+  it('el administrador ve todos los números (también los nuevos y los sin dueña); rechazar borra la solicitud', () => {
     const db = db3();
     const admin = createPanelUser(db, { username: 'anto', name: 'Anto', passwordHash: 'h', status: 'active', admin: true, at: AT });
     expect(isAdmin(admin)).toBe(true);
@@ -99,8 +99,8 @@ describe('usuarios del panel', () => {
     grant.run(leo, 'a'); // solo Leo → de Leo
     grant.run(leo, 'b'); // Leo y Vale → sin dueña
     grant.run(vale, 'b');
-    grant.run(anto, 'c'); // la administradora no se cuenta → c sigue sin dueña
-    grant.run(anto, 'd'); // administradora + Vale → de Vale
+    grant.run(anto, 'c'); // el administrador no se cuenta → c sigue sin dueña
+    grant.run(anto, 'd'); // administrador + Vale → de Vale
     grant.run(vale, 'd');
     migrate(db);
     const owners = Object.fromEntries(

@@ -38,7 +38,12 @@ export const LIENZO_JS = String.raw`(function () {
   // Con JavaScript las ventanas se abren por clase; el #ancla solo las abre sin él.
   document.documentElement.classList.add('con-js');
   function abrir(cajon, el) {
-    document.querySelectorAll('.lz-cajon.abierto').forEach(function (c) { if (c !== cajon) c.classList.remove('abierto'); });
+    document.querySelectorAll('.lz-cajon.abierto').forEach(function (c) {
+      if (c === cajon) return;
+      c.classList.remove('abierto');
+      // Lo que sonaba en la ventana se detiene al cerrarla.
+      c.querySelectorAll('audio, video').forEach(function (m) { m.pause(); });
+    });
     document.querySelectorAll('.lz-nodo.elegido').forEach(function (n) { n.classList.remove('elegido'); });
     document.body.classList.toggle('lz-con-cajon', !!cajon);
     if (!cajon) return;

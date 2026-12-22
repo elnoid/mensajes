@@ -23,7 +23,7 @@ export const CLOUD_HELP = html`<ol class="pasos-solicitud">
     «Identificador del número de teléfono» y, si quieres, el «Identificador de la cuenta de WhatsApp Business».</span></li>
   <li><span>2</span><span>En <strong>business.facebook.com</strong> › Configuración › Usuarios del sistema: genera un token
     <strong>permanente</strong> con los permisos <code>whatsapp_business_messaging</code> y <code>whatsapp_business_management</code>.</span></li>
-  <li><span>3</span><span>Una sola vez para todos los números: la administradora configura la «Conexión con Meta» (en
+  <li><span>3</span><span>Una sola vez para todos los números: el administrador configura la «Conexión con Meta» (en
     «Cuentas»), para que lleguen los mensajes de las clientas.</span></li>
   <li><span>4</span><span>El panel revisa con Meta que funcionen antes de guardarlos. El token queda solo en el servidor
     (<code>data/</code>), nunca en la base ni a la vista.</span></li>

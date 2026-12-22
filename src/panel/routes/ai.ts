@@ -73,7 +73,7 @@ export function aiRoutes(app: FastifyInstance, ctx: PanelContext): void {
   const authorName = (row: AiContextRow): string =>
     row.source === 'panel' ? (row.created_by ? (getPanelUser(db, row.created_by)?.username ?? 'panel') : 'panel') : 'archivo del servidor';
 
-  /** La administradora permite que la cuenta use la IA (los números sin dueña no lo necesitan). */
+  /** El administrador permite que la cuenta use la IA (los números sin dueña no lo necesitan). */
   const allowed = (owner: FlowOwner): boolean => owner === null || getPanelUser(db, owner)?.ai_allowed === 1;
 
   /** Variables con las que corre el flujo en este número (con los datos bancarios propios del flujo). */
@@ -160,7 +160,7 @@ export function aiRoutes(app: FastifyInstance, ctx: PanelContext): void {
       warnings.push(html`Falta la clave de la IA en el servidor (<code>ANTHROPIC_API_KEY</code> en <code>.env</code>): por ahora
         la IA no responde.`);
     }
-    if (!allowed(owner)) warnings.push(html`La administradora no le dio permiso a esta cuenta para usar la IA.`);
+    if (!allowed(owner)) warnings.push(html`El administrador no le dio permiso a esta cuenta para usar la IA.`);
     if (!own) warnings.push(html`Este flujo todavía no tiene prompt: la IA no responde preguntas en él hasta que lo guardes.`);
 
     return ctx.render(req, reply, {

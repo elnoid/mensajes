@@ -311,3 +311,25 @@ test('lienzo: «Atrás» solo cierra la ventana; tocar fuera no abre otro bloque
   await expect(page).toHaveURL(/\/flujos\/costura$/);
   await misma(page);
 });
+
+test('lienzo: al cerrar la ventana del bloque se detiene el audio', async ({ page }) => {
+  await page.goto('/c/costura/flujos/costura');
+  const cajon = page.locator('.lz-cajon.abierto');
+  type Audio = { paused: boolean; play(): Promise<void> };
+  const cierres: (() => Promise<unknown>)[] = [
+    () => cajon.getByRole('link', { name: 'Listo' }).click(),
+    () => page.keyboard.press('Escape'),
+    () => page.mouse.click(5, 400),
+    () => page.goBack(),
+  ];
+  for (const cerrar of cierres) {
+    await page.locator('.lz-nodo', { hasText: 'Somos Anto y Leo' }).first().locator('.lz-abrir').click();
+    const audio = page.locator('.lz-cajon audio').first();
+    await expect(audio).toBeVisible();
+    await audio.evaluate((a) => void (a as unknown as Audio).play().catch(() => undefined));
+    expect(await audio.evaluate((a) => (a as unknown as Audio).paused)).toBe(false);
+    await cerrar();
+    await expect(cajon).toHaveCount(0);
+    expect(await audio.evaluate((a) => (a as unknown as Audio).paused)).toBe(true);
+  }
+});
