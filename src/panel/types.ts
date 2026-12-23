@@ -12,6 +12,7 @@ import type { ApproveResult } from '../flows/engine.js';
 import type { ConnectionSetup } from '../flows/loader.js';
 import type { ManualMessage, ManualResult } from '../pipeline/manual.js';
 import type { PushSender } from '../push/types.js';
+import type { Updater } from '../updates/types.js';
 import type { ReplyWindow } from '../pipeline/window.js';
 import type { ConnectionStatus } from '../whatsapp/adapter.js';
 import type { CloudCheck, CloudSubscribe } from '../whatsapp/cloud/cloud-adapter.js';
@@ -78,6 +79,8 @@ export type PanelOptions = {
   metaLogin?: MetaLogin;
   /** Notificaciones en el teléfono; sin esto, el panel no las ofrece. */
   push?: PushSender;
+  /** Actualizar el programa desde el MCP de administradores; sin esto, no se ofrece. */
+  updater?: Updater;
   /** Muestra un aviso de "datos de demostración" en todas las páginas. */
   demo?: boolean;
   /** Webhook de la API oficial de WhatsApp (`/meta/webhook`); sin esto la ruta no existe. */

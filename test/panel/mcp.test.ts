@@ -11,6 +11,7 @@ import { listPanelAudit } from '../../src/db/repos/panel-auth.js';
 import { findPanelUser, setPanelUserAdmin, setPanelUserStatus } from '../../src/db/repos/panel-users.js';
 import { ACCESS_MS } from '../../src/mcp/oauth.js';
 import { CLIENTA, CLIENTA2 } from '../helpers.js';
+import { UpdateProblem, type Updater } from '../../src/updates/types.js';
 import { addUser, Browser, panelWithBot } from './helpers.js';
 
 const CALLBACK = 'https://claude.ai/api/mcp/auth_callback';
@@ -24,8 +25,8 @@ afterEach(async () => {
 });
 
 /** anto es administradora y dueña de «otra»; vale, cuenta normal dueña de «ventas», donde escribió Ana. */
-async function conCuentas() {
-  env = await panelWithBot();
+async function conCuentas(updater?: Updater) {
+  env = await panelWithBot(undefined, updater ? { updater } : {});
   await addUser(env.db, 'anto', { admin: true, conns: ['otra'] });
   const vale = await addUser(env.db, 'vale', { admin: false });
   transferNumber(env.db, env.dataDir, 'ventas', vale.id);
@@ -103,6 +104,52 @@ async function connect(username: string, path = '/mcp', opts: { write?: boolean;
   const names = async () => (await client.listTools()).tools.map((t) => t.name);
   return { client, provider, page, call, names };
 }
+
+/** Rama principal con un cambio por instalar. */
+class FakeUpdater implements Updater {
+  requests: string[] = [];
+  check = async () => ({
+    current: { sha: 'a'.repeat(40), at: '2026-12-22T15:00:00Z' },
+    latest: { sha: 'b'.repeat(40), at: '2026-12-23T15:00:00Z' },
+    changes: ['Panel: botón nuevo'],
+    canUpdate: true,
+    installerChanged: false,
+  });
+  lastRun = () => null;
+  request = async (sha: string, by: string) => {
+    if (sha !== 'b'.repeat(40)) throw new UpdateProblem('Esa no es la última versión.');
+    this.requests.push(`${sha} ${by}`);
+    return { from: 'a'.repeat(40), to: sha };
+  };
+}
+
+describe('actualizar Aló desde el MCP', () => {
+  it('solo un administrador con permiso para hacer cambios puede pedirlo, y queda registrado', async () => {
+    const updater = new FakeUpdater();
+    await conCuentas(updater);
+    const vale = await connect('vale');
+    const mirar = await connect('anto', '/mcp/admin', { write: false });
+    const anto = await connect('anto', '/mcp/admin');
+    expect(await vale.names()).not.toContain('ver_version');
+    expect(await vale.names()).not.toContain('actualizar_panel');
+    expect(await mirar.names()).toContain('ver_version');
+    expect(await mirar.names()).not.toContain('actualizar_panel');
+
+    const v = (await anto.call('ver_version')).data as { por_instalar: { version: string; cambios: string[] } };
+    expect(v.por_instalar.cambios).toEqual(['Panel: botón nuevo']);
+    expect(await anto.call('actualizar_panel', { version: 'c'.repeat(40) })).toMatchObject({ error: true, text: 'Esa no es la última versión.' });
+    expect((await anto.call('actualizar_panel', { version: 'main; reboot' })).error).toBe(true);
+    expect(updater.requests).toEqual([]);
+    expect((await anto.call('actualizar_panel', { version: v.por_instalar.version })).error).toBe(false);
+    expect(updater.requests).toEqual([`${'b'.repeat(40)} anto`]);
+    expect((await anto.call('ver_registro', { limite: 1 })).data).toMatchObject([{ usuario: 'anto', accion: 'actualizar_panel', detalle: { via: 'mcp' } }]);
+  });
+
+  it('sin el servicio que actualiza, no se ofrece', async () => {
+    await conCuentas();
+    expect(await (await connect('anto', '/mcp/admin')).names()).not.toContain('actualizar_panel');
+  });
+});
 
 const form = (path: string, body: Record<string, string>) => fetch(base + path, { method: 'POST', body: new URLSearchParams(body) });
 const rawCall = (path: string, token: string) =>

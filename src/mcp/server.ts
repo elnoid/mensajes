@@ -2,6 +2,7 @@ import { McpServer } from '@modelcontextprotocol/server';
 import type { PanelOptions } from '../panel/types.js';
 import { McpToolkit } from './context.js';
 import type { McpSession } from './oauth.js';
+import { updateTools } from './tools-actualizar.js';
 import { adminTools } from './tools-admin.js';
 import { numberTools } from './tools-numeros.js';
 
@@ -22,6 +23,9 @@ export function buildMcpServer(opts: PanelOptions, { user, grant }: McpSession):
   );
   const kit = new McpToolkit(server, opts, user, grant.kind, canWrite);
   numberTools(kit);
-  if (admin) adminTools(kit);
+  if (admin) {
+    adminTools(kit);
+    if (opts.updater) updateTools(kit, opts.updater);
+  }
   return server;
 }

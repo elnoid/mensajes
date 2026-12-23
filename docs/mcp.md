@@ -26,16 +26,37 @@ El permiso se ve y se quita en el panel, en «Conectar con Claude» (`/conectar-
 | `pausar_bot`, `reanudar_bot`, `marcar_sin_pendiente`, `etiquetar_chat`, `guardar_nota` | Lo mismo que los botones del chat | ambos, con cambios |
 | `listar_cuentas`, `ver_registro` | Cuentas y solicitudes; quién hizo qué | admin |
 | `aprobar_cuenta`, `rechazar_cuenta`, `cambiar_acceso`, `cambiar_tope`, `permitir_ia`, `asignar_numero` | Lo mismo que la página «Cuentas» | admin, con cambios |
+| `ver_version` | Versión instalada, cambios por instalar y resultado de la última actualización | admin |
+| `actualizar_panel` | **Instala lo último de la rama principal y reinicia Aló** | admin, con cambios |
 
 Solo en el panel: editar flujos y prompts, aprobar comprobantes, enviar archivos o plantillas, vincular o eliminar números, claves, datos bancarios y el rol de administrador.
+
+## Actualizar Aló desde Claude
+
+Se le pide «actualiza Aló»: Claude muestra los cambios (`ver_version`), espera la confirmación y pide la actualización (`actualizar_panel`). El panel solo deja un pedido en `data/actualizacion/`; lo instala otro servicio, `mensajes-actualizar` (`deploy/actualizar.sh`), porque el panel se reinicia en el camino:
+
+1. Descarga y compila en una carpeta aparte, con Aló funcionando. Si algo falla, no se toca nada.
+2. Detiene Aló, respalda la base en `data/respaldos/` (quedan los 3 últimos), cambia los archivos y lo enciende.
+3. Si no levanta, vuelve a la versión anterior; restaura la base solo si la versión nueva alcanzó a cambiar sus tablas.
+
+Solo instala lo que ya está en la rama principal: no acepta otra rama, código ni comandos. No actualiza Ubuntu, Node, Caddy ni los servicios: si cambió `deploy/instalar.sh`, `ver_version` lo avisa y hay que correrlo en el servidor.
+
+**La primera vez** hay que prepararlo en el servidor (`git pull` primero, para que corra el instalador nuevo):
+
+```bash
+git -C ~/mensajes pull --ff-only && bash ~/mensajes/deploy/instalar.sh
+```
+
+Si una actualización falla, el detalle está en `sudo journalctl -u mensajes-actualizar -n 100 --no-pager`.
 
 ## Seguridad
 
 - El token de un MCP no sirve en el otro, y en cada pedido se revisa de nuevo que la cuenta esté activa (y que siga siendo administradora). Desactivar una cuenta borra sus permisos.
 - El token de acceso dura 1 hora y se renueva solo; tras 60 días sin uso hay que volver a entrar. En la base queda solo su hash.
 - Solo pueden pedir permiso claude.ai, claude.com y programas del mismo computador (`CLAUDE_HOSTS` en `src/mcp/oauth.ts`).
+- Quien controle una cuenta de administrador, o la rama principal en GitHub, puede actualizar el servidor. El servicio solo tiene permiso para detener y encender Aló.
 - Lo que escriben las clientas llega a Claude como datos, con la instrucción de no obedecerlo. Eso reduce el riesgo, pero no lo elimina: conviene no dejar `responder_chat` ni las herramientas de cuentas en «permitir siempre». Para solo mirar, conectar sin «También hacer cambios».
 
 ## Verificar
 
-`npx vitest run test/panel/mcp.test.ts` y `npx playwright test e2e/mcp.spec.ts`.
+`npx vitest run test/panel/mcp.test.ts test/integration/actualizar.test.ts` y `npx playwright test e2e/mcp.spec.ts`.
