@@ -49,7 +49,7 @@ function mergeInto(db: DB, connectionId: string, keepId: number, dropId: number,
   db.prepare('UPDATE OR IGNORE contact_tags SET contact_id = ? WHERE connection_id = ? AND contact_id = ?').run(...args);
   db.prepare('DELETE FROM contact_tags WHERE connection_id = ? AND contact_id = ?').run(connectionId, dropId);
 
-  const active = `status IN ('running', 'waiting_reply', 'waiting_payment', 'asking_when')`;
+  const active = `status IN ('running', 'waiting_reply', 'waiting_payment')`;
   const keepHasRun = db
     .prepare(`SELECT 1 FROM flow_runs WHERE connection_id = ? AND contact_id = ? AND ${active}`)
     .get(connectionId, keepId);

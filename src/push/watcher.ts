@@ -2,6 +2,7 @@ import type { Clock } from '../core/clock.js';
 import type { Logger } from '../core/logger.js';
 import type { DB } from '../db/database.js';
 import { type ConnectionRow, listEnabledConnections } from '../db/repos/connections.js';
+import { salesToLabel } from '../db/repos/events.js';
 import { getPanelUser, isAdmin } from '../db/repos/panel-users.js';
 import {
   deletePushSubscription, getPushPrefs, listPushSubscriptions, markPushed, prunePushed, type PushKind, type PushSubscriptionRow, wasPushed,
@@ -23,7 +24,7 @@ const EVERY_MS = 30_000;
 const KEEP_SENT_MS = 60 * 86_400_000;
 
 /** Algo que notificar. `at`: cuándo pasó (un teléfono no recibe lo anterior a su activación). */
-type Event = { kind: PushKind; conn: ConnectionRow; key: string; at: string; chat: InboxChat | null };
+type Event = { kind: PushKind; conn: ConnectionRow; key: string; at: string; chat: Pick<InboxChat, 'id' | 'name' | 'phone'> | null };
 
 /**
  * Revisa cada 30 s qué hay que notificar y lo envía a los teléfonos de la cuenta dueña del número (los números
@@ -78,7 +79,8 @@ export class PushWatcher {
       const { off, hideNames } = getPushPrefs(db, userId);
       const first = subs.map((s) => s.created_at).sort()[0]!;
       const fresh = events.filter((e) => mine(userId, e.conn) && !off.includes(e.kind) && e.at >= first && !wasPushed(db, userId, e.key));
-      const chats = fresh.filter((e) => e.chat);
+      // Las ventas van siempre una por una: hay que etiquetar cada chat.
+      const chats = fresh.filter((e) => e.chat && e.kind !== 'venta');
       const grouped = chats.length > MAX_AT_ONCE;
       if (grouped) {
         const conns = new Set(chats.map((e) => e.conn.id));
@@ -90,7 +92,7 @@ export class PushWatcher {
           tag: 'varios',
         }, now);
       }
-      for (const e of grouped ? fresh.filter((x) => !x.chat) : fresh) await this.deliver(userId, subs, [e], describe(e, hideNames), now);
+      for (const e of grouped ? fresh.filter((x) => !chats.includes(x)) : fresh) await this.deliver(userId, subs, [e], describe(e, hideNames), now);
     }
   }
 
@@ -113,6 +115,11 @@ export class PushWatcher {
         const at = new Date(new Date(c.window.closesAt).getTime() - VENCE_PRONTO_MS).toISOString();
         out.push({ kind: 'vencer', conn, chat: c, at, key: `vencer:${conn.id}:${c.id}:${c.window.closesAt}` });
       }
+    }
+
+    for (const s of salesToLabel(db, [...byId.keys()], new Date(now.getTime() - LOOKBACK_MS))) {
+      const conn = byId.get(s.connection_id)!;
+      out.push({ kind: 'venta', conn, chat: { id: s.contact_id, name: s.name, phone: s.phone }, at: s.created_at, key: `venta:${conn.id}:${s.id}` });
     }
 
     // Recién encendido el servidor, los números todavía se están conectando.
@@ -152,15 +159,20 @@ function describe(e: Event, hideNames: boolean): PushMessage {
   if (!e.chat) {
     return { title: `${where} está desconectado`, body: 'El bot no responde a nadie en ese número.', url: `/c/${e.conn.id}/numero`, tag: `numero:${e.conn.id}` };
   }
+  const url = `/c/${e.conn.id}/chats/${e.chat.id}`;
+  const who = e.chat.name?.trim() || formatPhone(e.chat.phone);
+  if (e.kind === 'venta') {
+    return { title: 'Venta nueva: ponle «Pagado»', body: hideNames ? `En ${where}` : `${who} en ${where}`, url, tag: `venta:${e.conn.id}:${e.chat.id}` };
+  }
   const body = {
     espera: `Espera tu respuesta en ${where}`,
     comprobante: `Comprobante por revisar en ${where}`,
     vencer: `Te quedan menos de 4 h para escribirle en ${where}`,
-  }[e.kind as Exclude<PushKind, 'desconectado'>];
+  }[e.kind as Exclude<PushKind, 'desconectado' | 'venta'>];
   return {
-    title: hideNames ? 'Un chat te necesita' : e.chat.name?.trim() || formatPhone(e.chat.phone),
+    title: hideNames ? 'Un chat te necesita' : who,
     body,
-    url: `/c/${e.conn.id}/chats/${e.chat.id}`,
+    url,
     tag: `chat:${e.conn.id}:${e.chat.id}`,
   };
 }

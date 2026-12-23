@@ -46,6 +46,13 @@ export function accountRoutes(app: FastifyInstance, ctx: PanelContext): void {
 
   const numberChip = (c: Pick<ConnectionRow, 'id' | 'name'>) => html`<span class="chip-leer">${connectionMark(c)}${c.name}</span>`;
 
+  /** Quién paga hoy la IA de la cuenta. */
+  const keyText = (id: number): string => {
+    if (!ctx.opts.aiKeys) return '';
+    const source = ctx.opts.aiKeys.source(id);
+    return source === 'propia' ? ' · con su clave' : source === 'servidor' ? ' · clave del servidor' : ' · falta su clave';
+  };
+
   app.get('/cuentas', (req, reply) => {
     if (!adminOnly(req, reply)) return reply;
     const csrf = req.session!.csrf_token;
@@ -79,7 +86,7 @@ export function accountRoutes(app: FastifyInstance, ctx: PanelContext): void {
             <span class="uso${full ? ' uso-lleno' : ''}">${usageText(mine.length, u.max_connections)}</span>
             ${mine.length === 0 ? html`<span class="sutil">Sin números</span>` : mine.map(numberChip)}
             <span class="cuenta-ia${aiOk ? '' : ' cuenta-ia-no'}">${icon('ia')} ${aiOk
-              ? `IA: ${fmtUsd(spend.costUsd, 2)} en 30 días`
+              ? `IA: ${fmtUsd(spend.costUsd, 2)} en 30 días${keyText(u.id)}`
               : spend.calls > 0
                 ? `Sin IA (gastó ${fmtUsd(spend.costUsd, 2)} en 30 días)`
                 : 'Sin IA'}</span>
@@ -123,7 +130,8 @@ export function accountRoutes(app: FastifyInstance, ctx: PanelContext): void {
                 <p class="ayuda">${spend.calls === 0
                   ? 'Sin gasto de IA en los últimos 30 días.'
                   : `${spend.calls} ${spend.calls === 1 ? 'uso' : 'usos'} de IA en los últimos 30 días: ${fmtUsd(spend.costUsd)}.`}
-                  Sin permiso, la IA no funciona en sus números.</p>
+                  Sin permiso, la IA no funciona en sus números. Los administradores usan la clave del servidor si no
+                  conectan una propia; las demás cuentas necesitan conectar la suya en «Clave de la IA».</p>
                 <button>Guardar</button></form>
             </section>
             ${self
@@ -147,6 +155,7 @@ export function accountRoutes(app: FastifyInstance, ctx: PanelContext): void {
 
     return ctx.render(req, reply, {
       title: 'Cuentas',
+      back: true,
       body: html`<div class="encabezado">
           <h1>Cuentas</h1>
           <span class="sutil">${activeCount} ${activeCount === 1 ? 'cuenta activa' : 'cuentas activas'}${pending.length

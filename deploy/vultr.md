@@ -111,6 +111,8 @@ systemctl status mensajes --no-pager | grep Memory
 
 ## Actualizar más adelante
 
+Desde Claude, con el MCP de administradores: «actualiza Aló» (`docs/mcp.md`). O en el servidor:
+
 ```bash
 bash ~/mensajes/deploy/instalar.sh
 ```

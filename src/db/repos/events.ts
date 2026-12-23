@@ -11,6 +11,22 @@ export type FlowEventRow = {
   created_at: string;
 };
 
+/** Pagó: falta ponerle «Pagado» a mano en WhatsApp Business. */
+export const SALE_TO_LABEL = 'sale_to_label';
+
+export type SaleToLabel = { id: number; connection_id: string; contact_id: number; name: string | null; phone: string | null; created_at: string };
+
+/** Ventas por etiquetar en esos números desde `since`. */
+export function salesToLabel(db: DB, ids: string[], since: Date): SaleToLabel[] {
+  return db
+    .prepare(
+      `SELECT e.id, e.connection_id, e.contact_id, c.name, c.phone, e.created_at
+       FROM flow_events e JOIN contacts c ON c.id = e.contact_id AND c.connection_id = e.connection_id
+       WHERE e.event = ? AND e.created_at >= ? AND e.connection_id IN (SELECT value FROM json_each(?)) ORDER BY e.id`,
+    )
+    .all(SALE_TO_LABEL, nowIso(since), JSON.stringify(ids)) as SaleToLabel[];
+}
+
 export function logFlowEvent(
   db: DB,
   e: { connectionId: string; contactId?: number | null; runId?: number | null; stepId?: string | null; event: string; detail?: unknown; at: Date },

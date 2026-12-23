@@ -2,6 +2,7 @@ import type { DB } from '../db/database.js';
 import { nowIso } from '../db/database.js';
 import type { FlowOwner } from '../db/repos/flows.js';
 import type { MetaConfig } from './config.js';
+import { pesosPerUnit } from './fx.js';
 import { type AdSpendRow, type MetaAdsClient, MetaAdsError } from './types.js';
 
 /**
@@ -103,13 +104,14 @@ export async function adSpendForDays(
     }
   }
   const byDay = new Map<string, number>();
+  const rate = pesosPerUnit(db, cfg);
   for (const r of db
     .prepare(
       `SELECT day, SUM(spend) spend FROM ad_spend WHERE owner_id IS ? AND ad_account = ? AND day IN (SELECT value FROM json_each(?))
        GROUP BY day`,
     )
     .all(owner, account, JSON.stringify(days)) as { day: string; spend: number }[]) {
-    byDay.set(r.day, r.spend * cfg.pesosPorUnidad);
+    byDay.set(r.day, r.spend * rate(r.day));
   }
   const known = fetchedAt(db, owner, account, days);
   return {

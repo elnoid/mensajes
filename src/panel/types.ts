@@ -1,3 +1,5 @@
+import type { AiKeys, AiKeyVerifier } from '../ai/keys.js';
+import type { FxSource } from '../ads/fx.js';
 import type { MetaAdsClient, MetaLogin } from '../ads/types.js';
 import type { PairingCode } from '../connections/manager.js';
 import type { Clock } from '../core/clock.js';
@@ -6,10 +8,11 @@ import type { Logger } from '../core/logger.js';
 import type { DB } from '../db/database.js';
 import type { PanelSessionRow } from '../db/repos/panel-auth.js';
 import type { PanelUserRow } from '../db/repos/panel-users.js';
-import type { ApproveResult } from '../flows/engine.js';
+import type { ApproveResult, StartFlowResult } from '../flows/engine.js';
 import type { ConnectionSetup } from '../flows/loader.js';
 import type { ManualMessage, ManualResult } from '../pipeline/manual.js';
 import type { PushSender } from '../push/types.js';
+import type { Updater } from '../updates/types.js';
 import type { ReplyWindow } from '../pipeline/window.js';
 import type { ConnectionStatus } from '../whatsapp/adapter.js';
 import type { CloudCheck, CloudSubscribe } from '../whatsapp/cloud/cloud-adapter.js';
@@ -47,6 +50,10 @@ export interface PanelLive {
   official(connectionId: string): boolean;
   /** Aprueba a mano un comprobante (mensaje `waMessageId`) y sigue con la secuencia de «pagó». */
   approveReceipt(connectionId: string, contactId: number, waMessageId: string, amount: number | null, by: string): Promise<ApproveResult>;
+  /** Flujos encendidos en el número, para iniciar uno a mano (vacío si no está conectado). */
+  startableFlows(connectionId: string): string[];
+  /** Inicia un flujo a mano en un chat que no va en ninguno. */
+  startFlow(connectionId: string, contactId: number, flowName: string, by: string): Promise<StartFlowResult>;
   /** Solo en panel:demo: simula que se escaneó el QR. */
   simulateScan?: (connectionId: string) => Promise<void>;
   /** Solo desarrollo: acelera la duración de las pausas, igual que #pausa. */
@@ -62,16 +69,22 @@ export type PanelOptions = {
   https?: boolean;
   /** Carpeta de datos (para mostrar rutas de config.json y variables en los avisos del editor). */
   dataDir?: string;
-  /** Hay clave de la API de la IA (false: la página «IA» avisa que no responde en ningún número). */
-  aiAvailable?: boolean;
-  /** IA para «Probar la IA» (en el bot, Claude; sin clave, no se puede probar). */
+  /** Claves de Anthropic: la de cada cuenta y si hay una del servidor. */
+  aiKeys?: AiKeys;
+  /** Revisa una clave con Anthropic antes de guardarla; sin esto no se ofrece «Clave de la IA». */
+  aiKeyVerifier?: AiKeyVerifier;
+  /** IA para «Probar la IA» (en el bot, Claude con la clave de la cuenta). */
   aiTester?: AiTester;
   /** Meta Ads (gasto en anuncios para el Resumen). Sin cliente, el panel no ofrece conectarlo. */
   metaAds?: MetaAdsClient;
+  /** Valor del dólar (u otra moneda) para pasar a pesos el gasto de Meta Ads. */
+  fx?: FxSource;
   /** «Conectar con Facebook» (app de Meta configurada en .env). Sin esto, solo se puede pegar un token. */
   metaLogin?: MetaLogin;
   /** Notificaciones en el teléfono; sin esto, el panel no las ofrece. */
   push?: PushSender;
+  /** Actualizar el programa desde el MCP de administradores; sin esto, no se ofrece. */
+  updater?: Updater;
   /** Muestra un aviso de "datos de demostración" en todas las páginas. */
   demo?: boolean;
   /** Webhook de la API oficial de WhatsApp (`/meta/webhook`); sin esto la ruta no existe. */

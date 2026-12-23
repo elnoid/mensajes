@@ -1,4 +1,4 @@
-import { FixedReceiptReader, KeywordIntentClassifier, NoReplyWriter, SimpleWhenParser } from '../ai/simple.js';
+import { FixedReceiptReader, KeywordIntentClassifier, NoReplyWriter } from '../ai/simple.js';
 import type { AiServices } from '../ai/types.js';
 import { type Clock, systemClock } from '../core/clock.js';
 import type { Logger } from '../core/logger.js';
@@ -30,9 +30,11 @@ export type ManagerOptions = {
   setup?: (connectionId: string) => ConnectionSetup;
   /**
    * Servicios con IA (Claude; falsos en tests). Se usan en los números donde la IA está encendida
-   * (ver aiStatusFor). Sin esto (no hay clave de la API) la IA queda apagada en todos.
+   * (ver aiStatusFor) y hay clave (`aiReady`). Sin esto la IA queda apagada en todos.
    */
   ai?: AiServices;
+  /** ¿Tiene clave de la API la dueña de este número? Se consulta en cada mensaje. Sin esto, siempre sí. */
+  aiReady?: (connectionId: string) => boolean;
   /** Servicios sin IA (por defecto, defaultAi()). */
   basicAi?: AiServices;
   clock?: Clock;
@@ -64,7 +66,6 @@ export function defaultAi(): AiServices {
   return {
     intents: new KeywordIntentClassifier(),
     receipts: new FixedReceiptReader('doubtful'),
-    when: new SimpleWhenParser(),
     replies: new NoReplyWriter(),
   };
 }
@@ -119,6 +120,7 @@ export class ConnectionManager {
       rt,
       setup,
       ai: this.opts.ai ?? null,
+      ...(this.opts.aiReady ? { aiReady: () => this.opts.aiReady!(connectionId) } : {}),
       basicAi: this.basicAi,
       timeScale,
       ...(this.opts.random ? { random: this.opts.random } : {}),
@@ -157,6 +159,7 @@ export class ConnectionManager {
             const outcome = await engine.onMessage(contact, m);
             rt.log.debug({ outcome, contactId: contact.id }, 'flujo');
           },
+          paused: (contact, m) => engine.exitIfAsked(contact, m),
           command: (_rt, text) => handleSelfCommand(rt, text, { timeScale }),
         });
         rt.log.debug({ result, type: msg.type, offline: msg.offline }, 'mensaje procesado');

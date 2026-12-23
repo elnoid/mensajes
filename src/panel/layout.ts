@@ -20,6 +20,8 @@ export type PageOptions = {
   pendingRequests?: number;
   notice?: { kind: 'ok' | 'error' | 'info'; text: string } | null;
   demo?: boolean;
+  /** Página de la cuenta (Notificaciones, Cuentas): en el celular, «Atrás» ocupa el lugar del botón de cuentas. */
+  back?: boolean;
   /** Clave pública de las notificaciones (null: no se ofrecen). */
   pushKey?: string | null;
   /** Se están viendo todos los números de la cuenta: se conserva al cambiar de sección. */
@@ -83,14 +85,15 @@ export function page(o: PageOptions): string {
             </details>
             <nav class="secciones" aria-label="Secciones">
               ${SECTIONS.map(
-                (s) => html`<a href="/c/${current.id}${s.path}${o.allNumbers && SCOPED.has(s.id) ? '?numeros=todos' : ''}" class="${s.id === o.current!.section ? 'activa' : ''}"
+                (s) => html`<a href="/c/${current.id}${s.path}${o.allNumbers && SCOPED.has(s.id) ? '?numeros=todos' : ''}" class="seccion-${s.id}${s.id === o.current!.section ? ' activa' : ''}"
                   ${s.id === o.current!.section ? html`aria-current="page"` : ''}>${icon(s.icon)}<span>${s.label}</span></a>`,
               )}
             </nav>`
           : ''}
         <div class="usuario">
+          ${o.back ? html`<a href="/" class="atras" data-atras>${icon('volver')}Atrás</a>` : ''}
           ${o.user.is_admin
-            ? html`<a href="/cuentas" class="cuentas" title="Cuentas">${icon('cuentas')}<span class="ocultar-movil">Cuentas</span>${o.pendingRequests
+            ? html`<a href="/cuentas" class="cuentas${o.back ? ' ocultar-movil' : ''}" title="Cuentas">${icon('cuentas')}<span class="ocultar-movil">Cuentas</span>${o.pendingRequests
                 ? html`<span class="contador">${o.pendingRequests}</span>`
                 : ''}</a>`
             : ''}

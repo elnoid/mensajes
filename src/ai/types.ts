@@ -67,15 +67,6 @@ export interface ReceiptReader {
   read(input: ReceiptInput): Promise<ReceiptVerdict>;
 }
 
-/** Fecha pedida por la clienta. `explicitTime`: dijo una hora concreta ("a las 18", "en 2 horas"). */
-export type WhenResult = { at: Date; explicitTime: boolean };
-
-export type WhenInput = { connectionId?: string; contactId?: number | null; text: string; now: Date; timeZone: string };
-
-export interface WhenParser {
-  parse(input: WhenInput): Promise<WhenResult | null>;
-}
-
 export type ReplyInput = {
   connectionId: string;
   /** null = prueba del panel («Probar la IA»), sin clienta real. */
@@ -107,6 +98,5 @@ export interface ReplyWriter {
 export type AiServices = {
   intents: IntentClassifier;
   receipts: ReceiptReader;
-  when: WhenParser;
   replies: ReplyWriter;
 };

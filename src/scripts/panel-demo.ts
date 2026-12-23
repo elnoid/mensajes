@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { FakeReceiptReader, FakeReplyWriter } from '../ai/fakes.js';
-import { KeywordIntentClassifier, SimpleWhenParser } from '../ai/simple.js';
+import { AiKeys } from '../ai/keys.js';
+import { KeywordIntentClassifier } from '../ai/simple.js';
 import type { ReplyInput, ReplyResult, ReplyWriter } from '../ai/types.js';
 import type { Clock } from '../core/clock.js';
 import { loadConfig } from '../core/config.js';
@@ -25,6 +26,7 @@ import { addTag } from '../db/repos/tags.js';
 import { accountDir, loadConnectionSetup, parseFlowFile } from '../flows/loader.js';
 import { insertAdReferral } from '../db/repos/ad-referrals.js';
 import { saveMetaConfig } from '../ads/config.js';
+import { FakeFxSource } from '../ads/fx.js';
 import { FakeMetaAdsClient, FakeMetaLogin } from '../ads/fake-client.js';
 import { dayKey } from '../panel/html.js';
 import { setSalesGoal } from '../db/repos/sales-goals.js';
@@ -208,7 +210,7 @@ const manager = new ConnectionManager({
   log,
   clock,
   // IA simulada: nunca llama a la API (la que responde preguntas libres decide no responder).
-  ai: { intents: new KeywordIntentClassifier(), when: new SimpleWhenParser(), receipts, replies: new FakeReplyWriter() },
+  ai: { intents: new KeywordIntentClassifier(), receipts, replies: new FakeReplyWriter() },
   random: Math.random,
   schedulerIntervalMs: 0,
   setup: setupFor,
@@ -300,8 +302,6 @@ await at(6, 19, 20, async () => {
   await dani.dice('sí');
   await advance(10 * MIN);
   await dani.dice('pago más tarde');
-  await advance(MIN);
-  await dani.dice('el viernes');
 });
 await at(5, 12, 0, async () => {
   await eli.dice('Quiero coser');
@@ -396,11 +396,13 @@ for (let i = 0; i < 40; i++) {
   );
 }
 // «Conectar con Facebook» simulado: vuelve al panel sin salir a Facebook y comparte dos cuentas
-// publicitarias (una en dólares, para ver la tasa de cambio). Se prueba con la cuenta de Vale.
+// publicitarias (una en dólares, para ver la conversión). Se prueba con la cuenta de Vale.
 metaAds.accounts = [
   metaAds.info,
   { id: 'act_400500600', name: 'Tienda (dólares)', currency: 'USD', timezone: 'America/Santiago', active: true },
 ];
+const fx = new FakeFxSource();
+fx.closes.USD = [{ day: dayKey(realNow, 'America/Santiago'), clp: 952.3 }];
 const metaLogin = new FakeMetaLogin(metaAds.validToken);
 saveMetaConfig(accountDir(dataDir, demo.id), {
   cuenta: 'act_100200300',
@@ -409,7 +411,7 @@ saveMetaConfig(accountDir(dataDir, demo.id), {
   moneda: 'CLP',
   zona: 'America/Santiago',
   pesosPorUnidad: 1,
-  conectadaEl: realNow.toISOString(),
+  conectadaEl: new Date(realNow.getTime() - 40 * 24 * H).toISOString(),
 });
 for (let i = 0; i < 36; i++) {
   insertAiCall(db, {
@@ -458,10 +460,13 @@ const app = await startPanel({
   },
   dataDir,
   push: new FakePushSender(),
-  aiAvailable: true,
+  aiKeys: new AiKeys({ db, dataDir, serverKey: true }),
+  // Clave simulada: acepta cualquiera que no termine en «mala».
+  aiKeyVerifier: async (key) => (key.endsWith('mala') ? 'invalida' : 'ok'),
   metaAds,
+  fx,
   metaLogin,
-  aiTester: { intents: new KeywordIntentClassifier(), when: new SimpleWhenParser(), replies: new DemoReplyWriter() },
+  aiTester: { intents: new KeywordIntentClassifier(), replies: new DemoReplyWriter() },
   demo: true,
   host: config.panel.host,
   port,

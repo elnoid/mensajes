@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { readPendingToken, savePendingToken } from '../../src/ads/config.js';
 import { GraphMetaAdsClient } from '../../src/ads/graph-client.js';
 import { GraphMetaLogin } from '../../src/ads/login.js';
+import { sharedAdAccounts } from '../../src/ads/shared-accounts.js';
 import { MetaAdsError } from '../../src/ads/types.js';
 import { loadConfig } from '../../src/core/config.js';
 
@@ -72,6 +73,34 @@ describe('Conectar con Facebook', () => {
     await expect(new GraphMetaAdsClient(fn).adAccounts('EAAB-token')).rejects.toSatisfy(
       (e) => e instanceof MetaAdsError && e.kind === 'permiso' && e.detail === 'Meta dice: «(#200) Requires ads_read permission» (código 200/1815694).',
     );
+  });
+
+  it('con un token de usuario del sistema lee las cuentas que se aprobaron (debug_token)', async () => {
+    const { fn, calls } = fakeFetch([
+      { status: 403, body: { error: { code: 200, message: '(#200) Missing Permissions' } } },
+      { body: { data: { scopes: ['ads_read'], granular_scopes: [{ scope: 'business_management', target_ids: ['999999'] }, { scope: 'ads_read', target_ids: ['1234567', '7654321'] }] } } },
+      { body: { name: 'Costura', currency: 'CLP', timezone_name: 'America/Santiago', account_status: 1 } },
+      { status: 403, body: { error: { code: 200, message: 'no' } } },
+    ]);
+    const accounts = await sharedAdAccounts(new GraphMetaAdsClient(fn), new GraphMetaLogin(SETTINGS, fn), 'SYS-token');
+    expect(accounts).toEqual([{ id: 'act_1234567', name: 'Costura', currency: 'CLP', timezone: 'America/Santiago', active: true }]);
+    const debug = new URL(calls[1]!.url);
+    expect(debug.pathname).toBe('/v23.0/debug_token');
+    expect(debug.searchParams.get('input_token')).toBe('SYS-token');
+    expect(calls[1]!.auth).toBe('Bearer 111|secreto-app');
+    expect(calls.map((c) => c.url).join()).not.toContain('secreto-app');
+    expect(calls[2]!.url).toContain('/act_1234567?');
+    expect(calls[2]!.auth).toBe('Bearer SYS-token');
+  });
+
+  it('si no se aprobó ads_read o ninguna cuenta, dice qué hacer', async () => {
+    const denied = { status: 403, body: { error: { code: 200, message: '(#200) Missing Permissions' } } };
+    const run = (granular_scopes: unknown[]) => {
+      const { fn } = fakeFetch([denied, { body: { data: { granular_scopes } } }]);
+      return sharedAdAccounts(new GraphMetaAdsClient(fn), new GraphMetaLogin(SETTINGS, fn), 't');
+    };
+    await expect(run([{ scope: 'public_profile' }])).rejects.toThrow('sin el permiso «ads_read»');
+    await expect(run([{ scope: 'ads_read' }])).rejects.toThrow('no compartió ninguna cuenta publicitaria');
   });
 
   it('un error de red no se confunde con un código vencido', async () => {

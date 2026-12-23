@@ -17,9 +17,11 @@ import { metaAppRoutes } from './routes/meta-app.js';
 import { connectionRoutes } from './routes/connections.js';
 import { metaAdsRoutes } from './routes/meta-ads.js';
 import { aiRoutes } from './routes/ai.js';
+import { aiKeyRoutes } from './routes/ai-key.js';
 import { aiTestRoutes } from './routes/ai-test.js';
 import { flowRoutes } from './routes/flows.js';
 import { funnelRoutes } from './routes/funnel.js';
+import { MCP_API_PATHS, mcpRoutes } from './routes/mcp.js';
 import { META_WEBHOOK_PATH, metaWebhookRoutes } from './routes/meta-webhook.js';
 import { PWA_PATHS, pwaRoutes } from './pwa.js';
 import { loadSession, renewSession } from './session.js';
@@ -52,10 +54,12 @@ const PUBLIC = new Set([
 
 const CHAT_FILE = /^\/c\/[^/]+\/chats\/\d+\/archivo\/\d+$/;
 
+export const PANEL_CSP =
+  "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; media-src 'self' blob:; " +
+  "form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'";
+
 const SECURITY_HEADERS: Record<string, string> = {
-  'content-security-policy':
-    "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; media-src 'self' blob:; " +
-    "form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
+  'content-security-policy': PANEL_CSP,
   'x-frame-options': 'DENY',
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'same-origin',
@@ -128,7 +132,7 @@ export async function buildPanel(opts: PanelOptions): Promise<FastifyInstance> {
   app.decorateRequest('session', null);
 
   app.addHook('onSend', async (req, reply, payload) => {
-    for (const [k, v] of Object.entries(SECURITY_HEADERS)) reply.header(k, v);
+    for (const [k, v] of Object.entries(SECURITY_HEADERS)) if (!reply.hasHeader(k)) reply.header(k, v);
     if (req.method === 'POST' && req.headers['hx-request']) {
       const to = reply.getHeader('location');
       if (reply.statusCode === 303 && typeof to === 'string') reply.header('location', keepView(req, to));
@@ -145,6 +149,8 @@ export async function buildPanel(opts: PanelOptions): Promise<FastifyInstance> {
     const url = req.url.split('?')[0]!;
     // El webhook de Meta no tiene sesión ni CSRF: lo protege su firma (routes/meta-webhook.ts).
     if (opts.metaWebhook && url === META_WEBHOOK_PATH) return;
+    // Lo que llama Claude (MCP y tokens) tampoco: lo protege su token (routes/mcp.ts).
+    if (MCP_API_PATHS.has(url.replace(/\/$/, ''))) return;
     loadSession(opts.db, req, https, ctx.now());
     if (req.method === 'POST') {
       if (!sameOrigin(req)) return errorPage(ctx, req, reply, 403, 'Solicitud rechazada (origen distinto).');
@@ -219,12 +225,15 @@ export async function buildPanel(opts: PanelOptions): Promise<FastifyInstance> {
   flowRoutes(app, ctx);
   aiRoutes(app, ctx);
   aiTestRoutes(app, ctx);
+  aiKeyRoutes(app, ctx);
+  mcpRoutes(app, ctx);
   if (opts.metaWebhook) await metaWebhookRoutes(app, opts.log, opts.metaWebhook);
 
   app.setNotFoundHandler((req, reply) => errorPage(ctx, req, reply, 404, 'Esta página no existe o no tienes acceso.'));
   app.setErrorHandler((err, req, reply) => {
     opts.log.error({ err, url: req.url }, 'error en el panel');
     const status = (err as { statusCode?: number }).statusCode;
+    if (MCP_API_PATHS.has(req.url.split('?')[0]!)) return reply.code(status && status < 500 ? status : 500).send({ error: status && status < 500 ? 'invalid_request' : 'server_error' });
     if (status && status >= 400 && status < 500) return errorPage(ctx, req, reply, status, 'Solicitud inválida.');
     return errorPage(ctx, req, reply, 500, 'Ocurrió un error inesperado. Quedó registrado en el log.');
   });

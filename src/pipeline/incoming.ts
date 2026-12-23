@@ -13,6 +13,8 @@ export type Responder = (rt: ConnectionRuntime, contact: ContactRow, msg: Incomi
 
 export type IncomingHooks = {
   respond: Responder;
+  /** Mensaje con el bot pausado: no se responde, pero la palabra de salida igual termina el flujo. */
+  paused?: (contact: ContactRow, msg: IncomingMessage) => unknown;
   /** Mensajes del chat "Yo" (comandos y respuestas a sus listas). */
   command?: (rt: ConnectionRuntime, text: string) => Promise<unknown>;
 };
@@ -72,7 +74,10 @@ export async function handleIncoming(
     }
   }
 
-  if (isPaused(rt.db, rt.connectionId, contact.id, rt.now())) return 'paused';
+  if (isPaused(rt.db, rt.connectionId, contact.id, rt.now())) {
+    hooks.paused?.(contact, msg);
+    return 'paused';
+  }
 
   await hooks.respond(rt, contact, msg);
   return 'responded';

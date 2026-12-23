@@ -100,10 +100,7 @@ export class BoardDescriber {
       }
       case 'waiting_reply':
         return [next ? `Esperando su respuesta · próximo envío ${next}` : 'Esperando su respuesta', 'gris'];
-      case 'asking_when':
-        return ['Le preguntamos cuándo puede hacer el aporte', 'gris'];
       case 'waiting_payment':
-        if (next && r.next_job_kind === 'reminder') return [`Pidió que le recordemos ${next}`, 'gris'];
         if (next) return [`Esperando aporte · ${JOB_KIND[r.next_job_kind ?? ''] ?? 'envío'} ${next}`, 'gris'];
         return ['Esperando aporte', 'gris'];
       case 'paid':

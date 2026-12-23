@@ -13,7 +13,6 @@ const STAGE: Record<Stage, string> = {
   sin_flujo: 'Sin flujo',
   waiting_reply: 'Esperando su respuesta',
   waiting_payment: 'Esperando aporte',
-  asking_when: 'Preguntando cuándo paga',
   paid: 'Pagado',
   lost: 'No le interesa',
   completed: 'Terminado',
@@ -25,12 +24,12 @@ const INTENT: Record<string, string> = { ya_pague: 'dice que ya pagó', pago_mas
 export function verdictText(v: Verdict | null): string {
   if (!v) return '(no se evaluó: se alcanzó el límite)';
   switch (v.kind) {
+    case 'salida':
+      return 'Termina el flujo (palabra de salida)';
     case 'inicia_flujo':
       return `Inicia el flujo «${v.flow}» (la IA no responde este mensaje).`;
     case 'intencion':
       return `Entiende que ${INTENT[v.intent]} y sigue el flujo${v.reply ? `: «${v.reply}»` : ''}.`;
-    case 'fecha':
-      return v.cuando ? `Agenda el recordatorio para ${v.cuando}.` : 'No entiende una fecha: se lo recuerda mañana.';
     case 'comprobante':
       return 'Lee el comprobante (no se puede probar sin la imagen).';
     case 'momento_apagado':
@@ -56,7 +55,7 @@ export function summarize(results: Result[]) {
     aiResponds: ai.filter((v) => v.respond).length,
     aiSilent: ai.filter((v) => !v.respond).length,
     aiHuman: ai.filter((v) => v.needsHuman).length,
-    flowHandled: results.filter((r) => r.verdict && ['inicia_flujo', 'intencion', 'fecha', 'comprobante'].includes(r.verdict.kind)).length,
+    flowHandled: results.filter((r) => r.verdict && ['inicia_flujo', 'salida', 'intencion', 'comprobante'].includes(r.verdict.kind)).length,
     /** El negocio respondió a mano y la IA no habría respondido. */
     missed: results.filter((r) => r.verdict?.kind === 'ia' && !r.verdict.respond && personal(r.turn.actual).length > 0).length,
     /** Nadie respondió y la IA sí lo habría hecho. */

@@ -1,3 +1,4 @@
+import { FakeFxSource } from '../../src/ads/fx.js';
 import { FakeMetaAdsClient, FakeMetaLogin } from '../../src/ads/fake-client.js';
 import type { FastifyInstance } from 'fastify';
 import { createConnection } from '../../src/db/repos/connections.js';
@@ -11,7 +12,8 @@ import { liveFromManager } from '../../src/panel/start.js';
 import { flowOwnerOf } from '../../src/db/repos/flows.js';
 import { loadConnectionSetup } from '../../src/flows/loader.js';
 import { FLOWS_DIR } from '../fixtures.js';
-import { FakeIntentClassifier, FakeReplyWriter, FakeWhenParser } from '../../src/ai/fakes.js';
+import { AiKeys, type KeyCheck } from '../../src/ai/keys.js';
+import { FakeIntentClassifier, FakeReplyWriter } from '../../src/ai/fakes.js';
 import { setup as setupBot, silentLog } from '../helpers.js';
 import { makeDataDir } from '../fixtures.js';
 
@@ -136,9 +138,11 @@ export async function panelWithBot(
   ids: string[] = ['ventas', 'otra'],
   opts: {
     demo?: boolean;
-    aiAvailable?: boolean;
+    /** ¿Hay clave de la IA en el servidor? (por defecto, sí) */
+    serverKey?: boolean;
     cloudVerifier?: PanelOptions['cloudVerifier'];
     cloudSubscriber?: PanelOptions['cloudSubscriber'];
+    updater?: PanelOptions['updater'];
   } = {},
 ) {
   const { dataDir, cleanup } = makeDataDir(ids);
@@ -161,9 +165,14 @@ export async function panelWithBot(
     simulateScan: (id: string) => bot.adapter(id).simulateStatus('open'),
   };
   // IA de «Probar la IA» (simulada, aparte de la del bot para programarla en cada test).
-  const tester = { intents: new FakeIntentClassifier(), when: new FakeWhenParser(), replies: new FakeReplyWriter() };
+  const tester = { intents: new FakeIntentClassifier(), replies: new FakeReplyWriter() };
+  const aiKeys = new AiKeys({ db: bot.db, dataDir, serverKey: opts.serverKey ?? true });
+  /** Respuestas de Anthropic al revisar una clave, en orden (por defecto, 'ok'), y claves aceptadas. */
+  const keyCheck: { next: KeyCheck[] } = { next: [] };
+  const checkedKeys: string[] = [];
   const metaAds = new FakeMetaAdsClient();
   const metaLogin = new FakeMetaLogin(metaAds.validToken);
+  const fx = new FakeFxSource();
   const push = new FakePushSender();
   const app = await buildPanel({
     push,
@@ -175,10 +184,13 @@ export async function panelWithBot(
     aiTester: tester,
     demo: opts.demo ?? false,
     metaAds,
+    fx,
     metaLogin,
-    ...(opts.aiAvailable !== undefined ? { aiAvailable: opts.aiAvailable } : {}),
+    aiKeys,
+    aiKeyVerifier: async (key) => keyCheck.next.shift() ?? (checkedKeys.push(key), 'ok'),
     ...(opts.cloudVerifier ? { cloudVerifier: opts.cloudVerifier } : {}),
     ...(opts.cloudSubscriber ? { cloudSubscriber: opts.cloudSubscriber } : {}),
+    ...(opts.updater ? { updater: opts.updater } : {}),
   });
   return {
     ...bot,
@@ -186,7 +198,11 @@ export async function panelWithBot(
     live,
     dataDir,
     tester,
+    aiKeys,
+    keyCheck,
+    checkedKeys,
     metaAds,
+    fx,
     metaLogin,
     push,
     async close() {

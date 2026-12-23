@@ -32,6 +32,17 @@ export interface MetaAdsClient {
   dailyAdSpend(adAccountId: string, token: string, since: string, until: string): Promise<AdSpendRow[]>;
 }
 
+/** Lo que la persona aprobó en Facebook, según Meta. */
+export type GrantedAds = {
+  adsRead: boolean;
+  /** Cuentas publicitarias compartidas (act_…). */
+  ids: string[];
+  /** Todos los permisos aprobados (para explicar qué falta). */
+  scopes: string[];
+  /** Problema que Meta informa del token, si hay. */
+  problem?: string;
+};
+
 /**
  * «Conectar con Facebook» (Inicio de sesión con Facebook para empresas): la persona aprueba en
  * Facebook y vuelve al panel con un código, que se cambia por un token de solo lectura.
@@ -41,6 +52,8 @@ export interface MetaLogin {
   authorizeUrl(state: string): string;
   /** Cambia el código que devolvió Facebook por el token de acceso. */
   exchangeCode(code: string): Promise<string>;
+  /** Qué se aprobó con este token. */
+  grantedAdAccounts(token: string): Promise<GrantedAds>;
 }
 
 /** Error de Meta explicado para mostrar en el panel (`kind` para decidir qué ofrecer). */

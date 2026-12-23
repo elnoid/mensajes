@@ -18,13 +18,14 @@ afterEach(() => cleanups.splice(0).forEach((c) => c()));
 
 /**
  * Flujo de costura en un número que se comporta como la API oficial (ventana de 24 h, sin chat «Yo»).
- * `plantillas` se agregan al flujo antes de arrancar (como si se hubieran puesto en el editor).
+ * `plantillas` y `seguimientoMin` (demora del seguimiento) cambian el flujo antes de arrancar (como si se hubieran puesto en el editor).
  */
-async function iniciar(opts: { oficial?: boolean; plantillas?: Record<string, { name: string; language: string; params: string[] }> } = {}) {
+async function iniciar(opts: { oficial?: boolean; seguimientoMin?: number; plantillas?: Record<string, { name: string; language: string; params: string[] }> } = {}) {
   const d = makeDataDir(['ventas'], { silencio: null });
   cleanups.push(d.cleanup);
   const s = setup({ dataDir: d.dataDir });
   createConnection(s.db, 'ventas', 'ventas');
+  if (opts.seguimientoMin) s.setupFor('ventas').flows[0]!.definition.sequences.inicio!.followups[0]!.delay_min = opts.seguimientoMin;
   if (opts.plantillas) s.setupFor('ventas').flows[0]!.definition.templates = opts.plantillas;
   await s.manager.start('ventas');
   const a = s.adapter('ventas');
@@ -36,19 +37,12 @@ async function iniciar(opts: { oficial?: boolean; plantillas?: Record<string, { 
   const run = () => listRuns(s.db, 'ventas', contacto().id).at(-1)!;
   const eventos = () => listFlowEvents(s.db, 'ventas', run().id).map((e) => e.event);
 
-  // Secuencia completa hasta los datos de transferencia; luego dice que paga más tarde, en 3 días.
-  s.ai.intents.rules['lo hago más tarde'] = 'pago_mas_tarde';
+  // Secuencia completa hasta los datos de transferencia; queda pendiente el seguimiento.
   await clienta('Hola! Quiero coser 😊');
   await s.advance(8 * S);
   await clienta('sí');
   await s.advance(20 * S);
-  const pagoEnTresDias = async () => {
-    await clienta('lo hago más tarde');
-    s.ai.when.next.push({ at: new Date(s.clock.now().getTime() + 72 * HORA), explicitTime: true });
-    await clienta('el viernes a las 18');
-    await s.advance(80 * HORA);
-  };
-  return { ...s, a, clienta, aClienta, alYo, contacto, run, eventos, pagoEnTresDias };
+  return { ...s, a, clienta, aClienta, alYo, contacto, run, eventos };
 }
 
 describe('API oficial: ventana de 24 horas', () => {
@@ -62,14 +56,13 @@ describe('API oficial: ventana de 24 horas', () => {
     expect(t.aClienta().some((m) => m.kind === 'template')).toBe(false);
   });
 
-  it('un recordatorio a 3 días sin plantilla no se envía: queda anotado y avisa en el panel, no en «Yo»', async () => {
-    const t = await iniciar();
+  it('un seguimiento a 3 días sin plantilla no se envía: queda anotado y avisa en el panel, no en «Yo»', async () => {
+    const t = await iniciar({ seguimientoMin: 72 * 60 });
     const antes = t.aClienta().length;
-    await t.pagoEnTresDias();
-    // Solo salen la pregunta y la confirmación (dentro de la ventana); el recordatorio no.
-    expect(t.aClienta().length).toBe(antes + 2);
+    await t.advance(80 * HORA);
+    expect(t.aClienta().length).toBe(antes);
     expect(t.eventos()).toContain('fuera_de_ventana');
-    expect(t.eventos()).not.toContain('reminder_sent');
+    expect(t.eventos()).not.toContain('followup_sent');
     expect(t.alYo()).toEqual([]);
     const avisos = listUnreadNotices(t.db, ['ventas']);
     expect(avisos).toHaveLength(1);
@@ -79,22 +72,19 @@ describe('API oficial: ventana de 24 horas', () => {
   });
 
   it('con plantilla para ese texto, fuera de la ventana se envía la plantilla y queda en el chat', async () => {
-    const t = await iniciar({ plantillas: { recordatorio: { name: 'recordatorio_aporte', language: 'es_CL', params: [] } } });
-    await t.pagoEnTresDias();
+    const t = await iniciar({ seguimientoMin: 72 * 60, plantillas: { seguimiento_30: { name: 'recordatorio_aporte', language: 'es_CL', params: [] } } });
+    await t.advance(80 * HORA);
     const ultimo = t.aClienta().at(-1)!;
     expect(ultimo.kind).toBe('template');
     expect(ultimo.template).toEqual({ name: 'recordatorio_aporte', language: 'es_CL', params: [] });
-    expect(t.eventos()).toEqual(expect.arrayContaining(['template_sent', 'reminder_sent']));
+    expect(t.eventos()).toEqual(expect.arrayContaining(['template_sent', 'followup_sent']));
     expect(countUnreadNotices(t.db, ['ventas'])).toBe(0);
     const guardado = listMessages(t.db, 'ventas', t.contacto().id).at(-1)!;
     expect(guardado).toMatchObject({ direction: 'out', sent_by: 'flow', body: '📋 Plantilla «recordatorio_aporte»' });
   });
 
-  it('si la clienta vuelve a escribir, la ventana se abre otra vez y el recordatorio va como texto', async () => {
-    const t = await iniciar({ plantillas: { recordatorio: { name: 'recordatorio_aporte', language: 'es', params: [] } } });
-    await t.clienta('lo hago más tarde');
-    t.ai.when.next.push({ at: new Date(t.clock.now().getTime() + 48 * HORA), explicitTime: true });
-    await t.clienta('pasado mañana');
+  it('si la clienta vuelve a escribir, la ventana se abre otra vez y el seguimiento va como texto', async () => {
+    const t = await iniciar({ seguimientoMin: 48 * 60, plantillas: { seguimiento_30: { name: 'recordatorio_aporte', language: 'es', params: [] } } });
     await t.advance(47 * HORA);
     await t.clienta('ok, me acuerdo 😊');
     await t.advance(2 * HORA);

@@ -110,8 +110,7 @@ export function computeFunnel(
     .all(params) as { reason: string; count: number }[];
   const events = db
     .prepare(
-      `SELECT event, COUNT(DISTINCT flow_run_id) count FROM flow_events WHERE flow_run_id IN (${runFilter}) AND (event LIKE 'intent:%' OR event LIKE 'receipt_%' OR event = 'reminder_scheduled'
-       OR event = 'reminder_default') GROUP BY event ORDER BY count DESC`,
+      `SELECT event, COUNT(DISTINCT flow_run_id) count FROM flow_events WHERE flow_run_id IN (${runFilter}) AND (event LIKE 'intent:%' OR event LIKE 'receipt_%') GROUP BY event ORDER BY count DESC`,
     )
     .all(params) as { event: string; count: number }[];
   const tags = db

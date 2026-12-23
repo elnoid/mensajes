@@ -25,7 +25,7 @@ const GENERIC_FAIL = 'Usuario o clave incorrectos.';
 
 /** Solo se vuelve a rutas internas del panel (evita redirigir a otro sitio). */
 function safeNext(next: string): string {
-  return /^\/(?!\/)[\w\-/?=&%.]*$/.test(next) && !next.startsWith('/login') ? next : '/';
+  return /^\/(?!\/)[\w\-/?=&%.~+:]*$/.test(next) && !next.startsWith('/login') ? next : '/';
 }
 
 /** Marca del panel arriba de las tarjetas de entrar y pedir cuenta. */

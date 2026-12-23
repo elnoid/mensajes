@@ -1,10 +1,12 @@
-import { type AdAccountInfo, type AdSpendRow, type MetaAdsClient, MetaAdsError, type MetaLogin } from './types.js';
+import { type AdAccountInfo, type AdSpendRow, type GrantedAds, type MetaAdsClient, MetaAdsError, type MetaLogin } from './types.js';
 
 /** Meta Ads falso para tests y panel:demo: gasto fijado a mano y errores programables. */
 export class FakeMetaAdsClient implements MetaAdsClient {
   info: AdAccountInfo = { id: 'act_1234567', name: 'Cuenta de prueba', currency: 'CLP', timezone: 'America/Santiago' };
   /** Cuentas que lista `adAccounts` (null: solo `info`). */
   accounts: AdAccountInfo[] | null = null;
+  /** Como un token de usuario del sistema: Meta no deja listar las cuentas, solo leer cada una. */
+  systemUser = false;
   rows: AdSpendRow[] = [];
   /** Token que acepta (otro → error de token). */
   validToken = 'token-de-prueba';
@@ -31,6 +33,7 @@ export class FakeMetaAdsClient implements MetaAdsClient {
   async adAccounts(token: string): Promise<AdAccountInfo[]> {
     this.calls.push({ kind: 'accounts' });
     this.check(token);
+    if (this.systemUser) throw new MetaAdsError('permiso', 'Sin permiso.', 'Meta dice: «(#200) Missing Permissions» (código 200).');
     return this.accounts ?? [this.info];
   }
 
@@ -47,6 +50,8 @@ export class FakeMetaAdsClient implements MetaAdsClient {
  */
 export class FakeMetaLogin implements MetaLogin {
   validCode = 'codigo-de-prueba';
+  /** Lo aprobado en Facebook, según Meta. */
+  granted: GrantedAds = { adsRead: true, ids: [], scopes: ['ads_read'] };
   constructor(public token = 'token-de-prueba') {}
 
   authorizeUrl(state: string): string {
@@ -58,5 +63,9 @@ export class FakeMetaLogin implements MetaLogin {
       throw new MetaAdsError('token', 'Facebook no aceptó la aprobación (venció o ya se usó). Vuelve a pulsar «Conectar con Facebook».');
     }
     return this.token;
+  }
+
+  async grantedAdAccounts(): Promise<GrantedAds> {
+    return this.granted;
   }
 }

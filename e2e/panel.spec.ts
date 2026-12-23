@@ -137,6 +137,28 @@ test('flujos: un error no se guarda; un cambio válido crea una versión nueva y
   await expect(page.locator('textarea[name="texto:bienvenida"]')).toHaveValue(original);
 });
 
+test('flujos: la salida es un bloque fijo que no se mueve con el lienzo', async ({ page }) => {
+  await login(page);
+  await page.goto('/c/costura/flujos/costura');
+  await expect(page.locator('.lz-lienzo.listo')).toBeVisible();
+  const salida = page.locator('#lz-salir');
+  await expect(salida).toContainText('Sin palabra de salida');
+  const antes = await salida.boundingBox();
+  const lienzo = (await page.locator('.lz-lienzo').boundingBox())!;
+  await page.mouse.move(lienzo.x + 400, lienzo.y + lienzo.height - 30);
+  await page.mouse.down();
+  await page.mouse.move(lienzo.x + 250, lienzo.y + lienzo.height - 90, { steps: 4 });
+  await page.mouse.up();
+  expect(await salida.boundingBox()).toEqual(antes);
+  await salida.locator('.lz-abrir').click();
+  const cajon = page.locator('#cajon-salida');
+  await expect(cajon.getByRole('button', { name: /Quitar|Borrar/ })).toHaveCount(0);
+  await cajon.locator('textarea[name="salida"]').fill('salir');
+  await cajon.getByRole('button', { name: 'Guardar cambios' }).click();
+  await expect(page.getByRole('status')).toContainText('Flujo guardado');
+  await expect(page.locator('#lz-salir')).toContainText('«salir»');
+});
+
 test('flujos: agregar un mensaje y crear un flujo nuevo', async ({ page }) => {
   await login(page);
   await page.goto('/c/costura/flujos/costura');
@@ -315,7 +337,7 @@ test('IA dentro de cada flujo: prompt, versiones, momentos y límite', async ({ 
   await page.getByRole('link', { name: 'IA del flujo' }).click();
   const card = page.locator('#ia');
   await expect(card).toContainText('Prompt guardado (versión 2).');
-  await expect(card).toContainText('Responde en 6 de 7 momentos.');
+  await expect(card).toContainText('Responde en 5 de 6 momentos.');
   await card.getByRole('link', { name: /Abrir la IA de este flujo/ }).click();
   await expect(page.getByRole('heading', { name: 'IA de este flujo' })).toBeVisible();
 
@@ -349,7 +371,7 @@ test('IA dentro de cada flujo: prompt, versiones, momentos y límite', async ({ 
 
   await page.goto('/c/costura/flujos/costura');
   await expect(page.locator('#ia')).toContainText('Prompt guardado (versión 1).');
-  await expect(page.locator('#ia')).toContainText('Responde en 5 de 7 momentos.');
+  await expect(page.locator('#ia')).toContainText('Responde en 4 de 6 momentos.');
 });
 
 test('Cuentas: gasto de IA y permiso para usarla', async ({ page }) => {
@@ -499,6 +521,51 @@ test('flujos: agregar y borrar bloques no recarga ni cierra la ventana', async (
   await paga.first().getByRole('button', { name: /^Borrar/ }).first().click();
   await expect(page.locator('.aviso-accion')).toContainText('al menos un mensaje');
   await mismaPagina();
+});
+
+test('en el celular, «Atrás» reemplaza al botón de cuentas y vuelve a la página anterior', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(page);
+  await page.goto('/c/costura/chats?vista=todos');
+  const atras = page.getByRole('link', { name: 'Atrás', exact: true });
+  const cuentas = page.locator('.usuario a.cuentas');
+  await expect(atras).toHaveCount(0);
+  await cuentas.click();
+  await expect(page).toHaveURL(/\/cuentas$/);
+  await expect(cuentas).toBeHidden();
+  // De una a otra y guardando algo entremedio, sigue volviendo a donde se estaba
+  await page.getByRole('link', { name: 'Notificaciones' }).click();
+  await expect(page).toHaveURL(/\/notificaciones$/);
+  await expect(cuentas).toBeHidden();
+  await page.getByRole('button', { name: 'Guardar' }).click();
+  await expect(page.getByText('Guardado.')).toBeVisible();
+  await atras.click();
+  await expect(page).toHaveURL(/\/c\/costura\/chats\?vista=todos$/);
+  await expect(page.getByRole('heading', { name: 'Chats' })).toBeVisible();
+  await expect(cuentas).toBeVisible();
+
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await page.goto('/cuentas');
+  await expect(cuentas).toBeVisible();
+  await expect(atras).toBeHidden();
+});
+
+test('en el celular, «Resumen» va al medio, más grande y sin texto', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(page);
+  await page.goto('/c/costura/chats');
+  const secciones = page.getByRole('navigation', { name: 'Secciones' });
+  const caja = async (name: string) => (await secciones.getByRole('link', { name }).locator('.icono').boundingBox())!;
+  const orden = ['Embudo', 'Flujos', 'Resumen', 'Chats', 'Número'];
+  const cajas = [];
+  for (const n of orden) cajas.push(await caja(n));
+  const centros = cajas.map((c) => c.x + c.width / 2);
+  expect(centros).toEqual([...centros].sort((a, b) => a - b));
+  expect(Math.abs(centros[2]! - 195)).toBeLessThan(1);
+  expect(cajas[2]!.width).toBeGreaterThan(cajas[0]!.width * 1.5);
+  expect((await secciones.getByText('Resumen').boundingBox())!.width).toBeLessThanOrEqual(1);
+  await secciones.getByRole('link', { name: 'Resumen' }).click();
+  await expect(page).toHaveURL(/\/c\/costura$/);
 });
 
 test('cambiar de sección no recarga la página', async ({ page }) => {

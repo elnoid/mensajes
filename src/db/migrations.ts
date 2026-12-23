@@ -528,4 +528,73 @@ export const migrations: string[] = [
     PRIMARY KEY (user_id, key)
   ) WITHOUT ROWID;
   `,
+  // 17: valor en pesos de otras monedas por día (gasto de Meta Ads en dólares, pedido del 2026-12-22). Es un dato
+  // público, igual para todas las cuentas: sin dueña ni connection_id. fx_checks: cuándo se buscó cada año.
+  `
+  CREATE TABLE IF NOT EXISTS fx_rates (
+    currency TEXT NOT NULL,
+    day      TEXT NOT NULL,
+    clp      REAL NOT NULL,
+    source   TEXT NOT NULL CHECK (source IN ('banco', 'respaldo')),
+    PRIMARY KEY (currency, day)
+  ) WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS fx_checks (
+    currency   TEXT NOT NULL,
+    year       INTEGER NOT NULL,
+    checked_at TEXT NOT NULL,
+    ok         INTEGER NOT NULL,
+    PRIMARY KEY (currency, year)
+  ) WITHOUT ROWID;
+  `,
+  // 18: se quita el recordatorio de pago («¿Cuándo te acomoda que te lo recuerde?», pedido del 2026-12-22): los flujos
+  // guardados pierden esos textos (sin_recordatorio y sha256: src/db/functions.ts), las clientas a las que se les
+  // preguntó cuándo vuelven a «esperando aporte» y los recordatorios agendados se cancelan.
+  `
+  UPDATE flows SET definition_json = sin_recordatorio(definition_json), hash = sha256(sin_recordatorio(definition_json))
+    WHERE sin_recordatorio(definition_json) <> definition_json;
+  UPDATE flow_runs SET status = 'waiting_payment' WHERE status = 'asking_when';
+  UPDATE scheduled_jobs SET status = 'cancelled', updated_at = ${NOW} WHERE kind = 'reminder' AND status IN ('pending', 'running');
+  DELETE FROM ai_stages_off WHERE stage = 'asking_when';
+  `,
+  // 19: MCP (Claude usa Aló en nombre de una cuenta, pedido del 2026-12-23): programas registrados, permisos que dio
+  // cada cuenta (en qué MCP y si puede hacer cambios), códigos de un uso y tokens. De códigos y tokens, solo el hash.
+  // Son de la cuenta, no de un número: sin connection_id.
+  `
+  CREATE TABLE IF NOT EXISTS mcp_clients (
+    id            TEXT PRIMARY KEY,
+    name          TEXT NOT NULL,
+    redirect_json TEXT NOT NULL,
+    used          INTEGER NOT NULL DEFAULT 0,
+    created_at    TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS mcp_grants (
+    id           INTEGER PRIMARY KEY,
+    user_id      INTEGER NOT NULL REFERENCES panel_users(id) ON DELETE CASCADE,
+    client_id    TEXT NOT NULL REFERENCES mcp_clients(id) ON DELETE CASCADE,
+    kind         TEXT NOT NULL CHECK (kind IN ('cliente', 'admin')),
+    can_write    INTEGER NOT NULL,
+    created_at   TEXT NOT NULL,
+    last_used_at TEXT,
+    UNIQUE (user_id, client_id, kind)
+  );
+  CREATE TABLE IF NOT EXISTS mcp_codes (
+    code_hash    TEXT PRIMARY KEY,
+    user_id      INTEGER NOT NULL REFERENCES panel_users(id) ON DELETE CASCADE,
+    client_id    TEXT NOT NULL REFERENCES mcp_clients(id) ON DELETE CASCADE,
+    kind         TEXT NOT NULL CHECK (kind IN ('cliente', 'admin')),
+    can_write    INTEGER NOT NULL,
+    redirect_uri TEXT NOT NULL,
+    challenge    TEXT NOT NULL,
+    grant_id     INTEGER REFERENCES mcp_grants(id) ON DELETE CASCADE,
+    expires_at   TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS mcp_tokens (
+    token_hash TEXT PRIMARY KEY,
+    grant_id   INTEGER NOT NULL REFERENCES mcp_grants(id) ON DELETE CASCADE,
+    type       TEXT NOT NULL CHECK (type IN ('access', 'refresh')),
+    used_at    TEXT,
+    expires_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS mcp_tokens_grant ON mcp_tokens(grant_id);
+  `,
 ];

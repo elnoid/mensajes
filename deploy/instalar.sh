@@ -31,6 +31,9 @@ falla() { printf '\n\033[1;31m%s\033[0m\n' "$*"; exit 1; }
 
 [ "$(id -u)" -ne 0 ] || falla "Córrelo con tu usuario normal (ubuntu), no como root: bash instalar.sh"
 sudo -v || falla "Este usuario necesita poder usar sudo."
+# Para no cruzarse con una actualización pedida desde Claude (actualizar.sh).
+exec 9> "$HOME/.mensajes.lock"
+flock -n 9 || falla "Hay otra instalación en marcha. Espera a que termine y vuelve a correr esto."
 
 paso "1/9 Actualizando el sistema (puede tardar unos minutos)"
 sudo apt-get update -q
@@ -98,6 +101,10 @@ if [ -d "$DIR/.git" ]; then
 else
   git clone -q -b "$RAMA" "$REPO" "$DIR"
 fi
+if ! cmp -s "$0" "$DIR/deploy/instalar.sh"; then
+  echo "El instalador también cambió: sigo con el nuevo."
+  MENSAJES_COPIA='' RAMA="$RAMA" exec bash "$DIR/deploy/instalar.sh"
+fi
 cd "$DIR"
 npm ci --no-audit --no-fund
 npm run build
@@ -117,7 +124,7 @@ chmod -R go-rwx "$DIR/data"
 
 if [ ! -f "$DIR/.env" ]; then
   echo
-  read -r -s -p "Pega tu clave de Anthropic (no se verá al pegarla) y presiona Enter. Vacía = sin IA: " CLAVE
+  read -r -s -p "Pega tu clave de Anthropic, solo para administradores (no se verá al pegarla) y presiona Enter. Vacía = sin IA: " CLAVE
   echo
   (
     umask 077
@@ -146,6 +153,7 @@ Wants=network-online.target
 [Service]
 User=$USUARIO
 WorkingDirectory=$DIR
+Environment=ACTUALIZADOR_RAMA=$RAMA
 ExecStart=$(command -v node) dist/index.js
 Restart=always
 RestartSec=5
@@ -153,8 +161,40 @@ RestartSec=5
 [Install]
 WantedBy=multi-user.target
 EOF
+# Actualizar desde Claude: el panel solo deja un pedido en data/ y este servicio aparte lo instala.
+sudo tee /etc/systemd/system/mensajes-actualizar.service >/dev/null <<EOF
+[Unit]
+Description=Actualiza mensajes a lo pedido desde Claude
+
+[Service]
+Type=oneshot
+User=$USUARIO
+WorkingDirectory=$HOME
+Environment=RAMA=$RAMA DIR=$DIR
+ExecStart=/bin/bash $DIR/deploy/actualizar.sh
+Nice=10
+TimeoutStartSec=40min
+TimeoutStopSec=5min
+EOF
+sudo tee /etc/systemd/system/mensajes-actualizar.path >/dev/null <<EOF
+[Unit]
+Description=Espera pedidos de actualización de mensajes
+
+[Path]
+PathExists=$DIR/data/actualizacion/pedido
+
+[Install]
+WantedBy=multi-user.target
+EOF
+SYSTEMCTL="$(command -v systemctl)"
+permiso="$(mktemp)"
+echo "$USUARIO ALL=(root) NOPASSWD: $SYSTEMCTL stop mensajes, $SYSTEMCTL start mensajes" > "$permiso"
+sudo visudo -cqf "$permiso" || falla "No se pudo preparar el permiso para reiniciar el bot."
+sudo install -m 440 -o root -g root "$permiso" /etc/sudoers.d/mensajes-actualizar
+rm -f "$permiso"
 sudo systemctl daemon-reload
 sudo systemctl enable -q mensajes
+sudo systemctl enable -q --now mensajes-actualizar.path
 sudo systemctl restart mensajes
 for _ in $(seq 1 30); do
   curl -fsS -o /dev/null http://127.0.0.1:3000/login 2>/dev/null && break
@@ -186,4 +226,4 @@ echo "   en esa lista, cierra la sesión vieja del computador."
 echo "4. Números por la API oficial: Cuentas → «Conexión con Meta» (una sola vez; ahí está la dirección"
 echo "   del webhook: https://$DOMINIO/meta/webhook) y luego Números → «API oficial de WhatsApp»."
 echo "   Guía completa: docs/guia-api-oficial.md"
-echo "Para actualizar más adelante: bash ~/mensajes/deploy/instalar.sh"
+echo "Para actualizar más adelante: pídeselo a Claude (docs/mcp.md) o corre bash ~/mensajes/deploy/instalar.sh"

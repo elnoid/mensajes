@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ClaudeService } from '../../src/ai/claude.js';
-import { ClaudeIntentClassifier, ClaudeWhenParser, describeLocalNow } from '../../src/ai/claude-intents.js';
+import { ClaudeIntentClassifier, describeLocalNow } from '../../src/ai/claude-intents.js';
 import { FakeClaudeClient } from '../../src/ai/fakes.js';
 import { FakeClock } from '../../src/core/clock.js';
 import { openDatabase } from '../../src/db/database.js';
@@ -18,7 +18,7 @@ function setup() {
   const contact = upsertContact(db, 'c1', { lid: '1' });
   const client = new FakeClaudeClient();
   const service = new ClaudeService({ db, client, clock: new FakeClock(NOW), log: silentLog });
-  return { db, client, contact, intents: new ClaudeIntentClassifier(service), when: new ClaudeWhenParser(service) };
+  return { db, client, contact, intents: new ClaudeIntentClassifier(service) };
 }
 
 describe('intención con Claude', () => {
@@ -44,29 +44,7 @@ describe('intención con Claude', () => {
   });
 });
 
-describe('fecha con Claude', () => {
-  const input = (text: string) => ({ connectionId: 'c1', contactId: 1, text, now: NOW, timeZone: TZ });
-
-  it('le da la fecha actual en Chile y convierte su respuesta a UTC', async () => {
-    const { client, when } = setup();
-    client.handlers.when = () => ({ understood: true, date: '2026-12-04', time: '16:00', explicit_time: false });
-    expect(await when.parse(input('el viernes después de almuerzo'))).toEqual({
-      at: new Date('2026-12-04T19:00:00Z'),
-      explicitTime: false,
-    });
-    expect(client.requests[0]!.content).toContain('Ahora en Chile: martes 2026-12-01 12:00');
-  });
-
-  it('hora explícita, no entendido y respaldo', async () => {
-    const { client, when } = setup();
-    client.handlers.when = () => ({ understood: true, date: '2026-12-01', time: '18:30', explicit_time: true });
-    expect(await when.parse(input('hoy a las 18:30'))).toEqual({ at: new Date('2026-12-01T21:30:00Z'), explicitTime: true });
-    client.handlers.when = () => ({ understood: false, date: null, time: null, explicit_time: false });
-    expect(await when.parse(input('no sé'))).toBeNull();
-    client.handlers.when = () => new Error('caído');
-    expect(await when.parse(input('mañana'))).toEqual({ at: new Date('2026-12-02T13:00:00Z'), explicitTime: false });
-  });
-
+describe('hora local para la IA', () => {
   it('describe la hora local con el día de la semana', () => {
     expect(describeLocalNow(new Date('2026-12-06T02:30:00Z'), TZ)).toBe('sábado 2026-12-05 23:30');
   });

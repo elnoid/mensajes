@@ -128,14 +128,11 @@ test('resumen: la meta se guarda sin perder el período, el lugar ni lo escrito'
   await misma(page);
 });
 
-/** Con el flujo elegido: otro test crea uno vacío, que sería el que se abre, y su página es muy corta para bajar. */
-const EMBUDO = '/c/costura/embudo?flujo=costura';
-
+// Con el flujo de costura a la vista: otras pruebas crean flujos sin datos y esa página es muy corta para bajar.
 test('embudo: elegir una versión no salta, y «Atrás» vuelve a la misma altura', async ({ page }) => {
-  await page.goto(EMBUDO);
+  await page.goto('/c/costura/embudo?flujo=costura');
   await marcar(page);
   await page.evaluate('window.scrollTo(0, 60)');
-  // La 1 es la que tiene clientas en la demo; las que crean otros tests están vacías
   await page.getByLabel('Versión').selectOption('1');
   await expect(page).toHaveURL(/version=\d/);
   expect(await altura(page)).toBe(60);
@@ -151,9 +148,9 @@ test('embudo: elegir una versión no salta, y «Atrás» vuelve a la misma altur
 });
 
 test('«Atrás» antes de que la página nueva termine de asentarse también vuelve a la misma altura', async ({ page }) => {
-  await page.goto(EMBUDO);
+  await page.goto('/c/costura/embudo?flujo=costura');
   await page.evaluate('window.scrollTo(0, 300)');
-  await expect.poll(() => page.evaluate(`sessionStorage.getItem('altura:${EMBUDO}')`)).toBe('300');
+  await expect.poll(() => page.evaluate("sessionStorage.getItem('altura:/c/costura/embudo?flujo=costura')")).toBe('300');
   // Alarga el asentado de htmx (20 ms) para que siempre termine después de volver
   await page.evaluate(`htmx.config.defaultSettleDelay = 1000;
     document.addEventListener('htmx:afterSettle', (e) => { if (e.detail.pathInfo) window.asentada = true; });`);
@@ -161,7 +158,7 @@ test('«Atrás» antes de que la página nueva termine de asentarse también vue
   await expect(page).toHaveURL(/\/flujos$/);
   await expect.poll(() => altura(page)).toBe(0);
   await page.goBack();
-  await expect(page).toHaveURL(EMBUDO);
+  await expect(page).toHaveURL(/\/embudo\?flujo=costura$/);
   await expect.poll(() => page.evaluate('window.asentada')).toBe(true);
   await expect.poll(() => altura(page)).toBe(300);
 });
@@ -352,4 +349,20 @@ test('lienzo: al cerrar la ventana del bloque se detiene el audio', async ({ pag
     await expect(cajon).toHaveCount(0);
     expect(await audio.evaluate((a) => (a as unknown as Audio).paused)).toBe(true);
   }
+});
+
+test('chat: iniciar un flujo a mano con quien escribió sin la frase de inicio', async ({ page }) => {
+  await page.goto('/c/costura/chats?q=Gabi');
+  await page.locator('a.ficha').first().click();
+  const caja = page.locator('#chat-flujo');
+  await expect(caja).toContainText('No va en ningún flujo');
+  await page.locator('.escribir textarea').fill('a medias');
+  await marcar(page);
+  page.once('dialog', (d) => void d.accept());
+  await caja.getByRole('button', { name: 'Iniciar «Costura»' }).click();
+  await expect(page.getByRole('status')).toContainText('Flujo iniciado');
+  await expect(caja.getByRole('button')).toHaveCount(0);
+  await expect(page.locator('#lado-flujo')).not.toContainText('No ha iniciado');
+  await expect(page.locator('.escribir textarea')).toHaveValue('a medias');
+  await misma(page);
 });

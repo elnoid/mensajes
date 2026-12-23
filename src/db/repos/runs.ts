@@ -1,6 +1,6 @@
 import { type DB, nowIso } from '../database.js';
 
-export const ACTIVE_RUN_STATUSES = ['running', 'waiting_reply', 'waiting_payment', 'asking_when'] as const;
+export const ACTIVE_RUN_STATUSES = ['running', 'waiting_reply', 'waiting_payment'] as const;
 export type ActiveRunStatus = (typeof ACTIVE_RUN_STATUSES)[number];
 export type FinalRunStatus = 'paid' | 'lost' | 'completed' | 'cancelled';
 export type RunStatus = ActiveRunStatus | FinalRunStatus;

@@ -1,5 +1,5 @@
 import { GRAPH_BASE, GRAPH_VERSION, graphGet } from './graph-client.js';
-import { type MetaLogin, MetaAdsError } from './types.js';
+import { type GrantedAds, type MetaLogin, MetaAdsError, normalizeAdAccountId } from './types.js';
 
 /** Datos de la app de Meta para «Conectar con Facebook» (salen del .env; la clave secreta nunca se muestra). */
 export type MetaLoginSettings = {
@@ -49,5 +49,20 @@ export class GraphMetaLogin implements MetaLogin {
     })) as { access_token?: string };
     if (!r.access_token) throw new MetaAdsError('otro', 'Facebook no entregó el acceso. Vuelve a pulsar «Conectar con Facebook».');
     return r.access_token;
+  }
+
+  async grantedAdAccounts(token: string): Promise<GrantedAds> {
+    // Meta exige el token a revisar en la dirección; la de la app va en la cabecera. Nada de esto se registra.
+    const r = (await graphGet(
+      this.fetchFn,
+      `${GRAPH_BASE}/debug_token?${new URLSearchParams({ input_token: token })}`,
+      `${this.s.appId}|${this.s.appSecret}`,
+    )) as { data?: { error?: { message?: string }; scopes?: string[]; granular_scopes?: { scope?: string; target_ids?: string[] }[] } };
+    const isAds = (s: string | undefined) => s === 'ads_read' || s === 'ads_management';
+    const granular = (r.data?.granular_scopes ?? []).filter((g) => isAds(g.scope));
+    const ids = granular.flatMap((g) => g.target_ids ?? []).flatMap((id) => normalizeAdAccountId(String(id)) ?? []);
+    const scopes = [...new Set([...(r.data?.scopes ?? []), ...(r.data?.granular_scopes ?? []).flatMap((g) => g.scope ?? [])])];
+    const problem = r.data?.error?.message;
+    return { adsRead: scopes.some(isAds), ids: [...new Set(ids)], scopes, ...(problem ? { problem } : {}) };
   }
 }

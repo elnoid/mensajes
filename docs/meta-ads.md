@@ -21,7 +21,9 @@ Hay dos formas:
    - Tipo de token: **token de acceso de usuario del sistema**, vencimiento **Nunca** (así nadie tiene que reconectar).
      Si Meta no ofrece esa opción para tu app, usa «token de acceso de usuario»: dura unos 60 días y después el Resumen
      avisa «Revisar la conexión» y basta pulsar el botón de nuevo.
-   - Activos: **Cuentas publicitarias**.
+   - Activos: **Cuentas publicitarias** (como requerido). Con este tipo de token Meta no deja listar las cuentas
+     (`me/adaccounts` responde «(#200) Missing Permissions»): el panel lee cuáles se aprobaron con `debug_token`
+     (`src/ads/shared-accounts.ts`).
    - Permisos: **ads_read** (nada más: el panel no crea ni cambia anuncios).
    - Copia el **id de la configuración**.
 5. En **Configuración de la app › Básica**, copia el **identificador de la app** y la **clave secreta de la app**.
@@ -48,6 +50,25 @@ falta la revisión de Meta ni verificar el negocio.
 
 Para abrirla a cualquier persona habría que pasar la app a modo «En vivo», con política de privacidad, verificación del
 negocio y revisión de `ads_read` por Meta. Con un grupo de confianza no hace falta.
+
+## Cuentas en dólares u otra moneda
+
+El gasto se pasa a pesos solo, sin escribir ningún valor (`src/ads/fx.ts`). El de cada día usa el último cierre
+disponible ese día, así que los días pasados no cambian cuando se mueve el dólar; sábados, domingos y feriados usan el
+del último día hábil.
+
+- Dólar y euro: el **observado del Banco Central de Chile**, leído de `mindicador.cl`. El valor de un día es el promedio de
+  las operaciones del día hábil anterior.
+- Respaldo y demás monedas: [Exchange Rate API](https://www.exchangerate-api.com) (`open.er-api.com`), una vez al día.
+- Los valores quedan en la base (`fx_rates`, migración 17). Si ninguna fuente responde, se usa el último guardado y se
+  reintenta a los 10 minutos. Si solo falla el Banco Central, se usa el respaldo y se reintenta a las 3 horas; los días
+  anteriores al primer valor guardado usan ese primer valor.
+
+## Aviso de anuncios que pierden
+
+El Resumen avisa si un anuncio gastó más de lo que vendió en los últimos 7 días. Solo cuenta días completos después de
+conectar la cuenta de Meta, así que los primeros avisos pueden salir recién a los 3 días. Renovar el token de la misma cuenta
+no reinicia esa fecha; cambiar de cuenta publicitaria o desconectarla, sí.
 
 ## Qué guarda el panel
 

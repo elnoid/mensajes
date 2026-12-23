@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import path from 'node:path';
 import { isOggOpus, toVoiceNote } from './audio.js';
 import { type FlowDefinition, isWaitStep, type Step } from '../flows/schema.js';
+import { hasWords, matchesTrigger } from '../flows/normalize.js';
 import { humanize } from './board.js';
 import { field } from './context.js';
 import { firstLine } from './funnel.js';
@@ -76,6 +77,7 @@ export function parseDraft(json: string): FlowDefinition | null {
     }
   }
   if (!(d.start in d.sequences)) return null;
+  if (d.exit_words !== undefined && !(Array.isArray(d.exit_words) && d.exit_words.every((w) => typeof w === 'string'))) return null;
   d.intents = isObj(d.intents) ? d.intents : {};
   return d as FlowDefinition;
 }
@@ -90,14 +92,10 @@ export const STEP_KIND: Record<string, string> = {
   wait: 'Esperar respuesta',
 };
 
-export const INTENT_TEXT: Record<string, Record<string, string>> = {
-  ya_pague: { reply: 'Si dice que ya pagó: respuesta' },
-  pago_mas_tarde: {
-    reply: 'Si dice que pagará más tarde: respuesta',
-    reminder: 'Si dice que pagará más tarde: recordatorio a la hora que pidió',
-    confirm: 'Si dice que pagará más tarde: confirmación del recordatorio',
-  },
-  no_me_interesa: { reply: 'Si dice que no le interesa: respuesta' },
+export const INTENT_TEXT: Record<string, string> = {
+  ya_pague: 'Si dice que ya pagó: respuesta',
+  pago_mas_tarde: 'Si dice que pagará más tarde: respuesta',
+  no_me_interesa: 'Si dice que no le interesa: respuesta',
 };
 
 /** Secuencias en orden: primero la de inicio, luego las demás. */
@@ -146,11 +144,8 @@ export function places(def: FlowDefinition): Map<string, string> {
     });
   }
   for (const [intent, action] of Object.entries(def.intents)) {
-    if (!action) continue;
-    for (const k of ['reply', 'reminder', 'confirm'] as const) {
-      const key = action[k];
-      if (key && !out.has(`texto:${key}`)) out.set(`texto:${key}`, INTENT_TEXT[intent]?.[k] ?? `${humanize(intent)} (${k})`);
-    }
+    const key = action?.reply;
+    if (key && !out.has(`texto:${key}`)) out.set(`texto:${key}`, INTENT_TEXT[intent] ?? humanize(intent));
   }
   for (const key of Object.keys(def.texts)) if (!out.has(`texto:${key}`)) out.set(`texto:${key}`, `Texto sin usar «${firstLine(def.texts[key], 40)}»`);
   return out;
@@ -172,6 +167,14 @@ export function applyFields(def: FlowDefinition, body: unknown): string[] {
       .split('\n')
       .map((t) => t.trim())
       .filter(Boolean);
+  }
+  if (has(body, 'salida')) {
+    const words = cleanText(field(body, 'salida'))
+      .split('\n')
+      .map((t) => t.trim())
+      .filter(Boolean);
+    if (words.length > 0) def.exit_words = words;
+    else delete def.exit_words;
   }
   if (has(body, 'estado')) {
     if (field(body, 'estado') === 'apagado') def.enabled = false;
@@ -251,6 +254,10 @@ export function friendlyProblems(def: FlowDefinition): string[] {
   const out: string[] = [];
   const where = places(def);
   if (def.triggers.length === 0) out.push('Escribe al menos una frase que inicie el flujo.');
+  for (const w of def.exit_words ?? []) {
+    if (!hasWords(w)) out.push(`Salida del flujo: «${w}» necesita letras o números.`);
+    else if (matchesTrigger(w, def.triggers)) out.push(`Salida del flujo: «${w}» también inicia el flujo. Usa otra palabra.`);
+  }
   for (const [key, text] of Object.entries(def.texts)) {
     if (!text.trim()) out.push(`${where.get(`texto:${key}`) ?? 'Un mensaje'}: el mensaje está vacío.`);
   }
@@ -337,7 +344,7 @@ function referencedTexts(def: FlowDefinition): Set<string> {
     for (const step of s.steps) for (const k of textKeysOf(step)) keys.add(k);
     for (const f of s.followups) keys.add(f.text);
   }
-  for (const a of Object.values(def.intents)) for (const k of [a?.reply, a?.reminder, a?.confirm]) if (k) keys.add(k);
+  for (const a of Object.values(def.intents)) if (a?.reply) keys.add(a.reply);
   return keys;
 }
 
@@ -639,6 +646,7 @@ export function newFlow(slug: string, title: string, trigger: string): FlowDefin
     description: title,
     enabled: false,
     triggers: [trigger],
+    exit_words: ['salir'],
     start: 'inicio',
     texts: { bienvenida: '¡Hola! 👋 Gracias por escribirnos.' },
     sequences: { inicio: { steps: [{ id: 'bienvenida', send: 'text', text: 'bienvenida', pause_s: 0 }], end: 'completed', followups: [] } },
@@ -681,6 +689,7 @@ function describe(def: FlowDefinition): Map<string, { label: string; value: stri
   const out = new Map<string, { label: string; value: string }>();
   const where = places(def);
   out.set('disparadores', { label: 'Frases que inician el flujo', value: def.triggers.join('\n') });
+  if (def.exit_words?.length) out.set('salida', { label: 'Palabras de salida', value: def.exit_words.join('\n') });
   out.set('estado', { label: 'Estado', value: def.enabled === false ? 'Apagado' : 'Encendido' });
   for (const seq of orderedSequences(def)) {
     const s = def.sequences[seq]!;
@@ -735,7 +744,7 @@ export function diffFlows(before: FlowDefinition, after: FlowDefinition): DiffRo
   const fb = new Map<string, string>();
   flatten(before, '', fa);
   flatten(after, '', fb);
-  const covered = /^(texts|sequences|triggers|enabled)(\.|$)/;
+  const covered = /^(texts|sequences|triggers|exit_words|enabled)(\.|$)/;
   for (const key of new Set([...fa.keys(), ...fb.keys()])) {
     if (covered.test(key)) continue;
     const x = fa.get(key) ?? null;

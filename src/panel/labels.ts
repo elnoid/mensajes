@@ -4,7 +4,6 @@ export const RUN_STATUS: Record<string, string> = {
   running: 'Recibiendo la secuencia',
   waiting_reply: 'Esperando su respuesta',
   waiting_payment: 'Esperando aporte',
-  asking_when: 'Preguntando cuándo paga',
   paid: 'Pagado',
   lost: 'No le interesa',
   completed: 'Terminado',
@@ -21,6 +20,7 @@ export const END_REASON: Record<string, string> = {
   secuencia_terminada: 'terminó la secuencia',
   no_me_interesa: 'dijo que no le interesa',
   dijo_que_no: 'dijo que no',
+  salida: 'escribió una palabra de salida',
 };
 
 /** "Cerrado · no respondió": estado de la ejecución con el motivo cuando aporta. */
@@ -41,7 +41,6 @@ export const JOB_KIND: Record<string, string> = {
   step: 'paso',
   wait_timeout: 'fin de la espera',
   followup: 'seguimiento',
-  reminder: 'recordatorio pedido',
   ai_reply: 'respuesta de la IA',
 };
 

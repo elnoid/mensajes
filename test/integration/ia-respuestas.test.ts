@@ -114,6 +114,31 @@ describe('respuestas de la IA', () => {
     expect(t.aClienta()).toHaveLength(antes + 1);
   });
 
+  it('«más tarde»: responde la IA con el prompt, sin preguntar cuándo ni seguimientos', async () => {
+    const t = await iniciar();
+    for (const texto of ['lo veo más tarde', '¿me lo recuerdas el viernes?']) t.ai.intents.rules[texto] = 'pago_mas_tarde';
+    const antes = await esperandoAporte(t);
+    for (const texto of ['lo veo más tarde', '¿me lo recuerdas el viernes?']) {
+      t.ai.replies.next.push({ ...RESPUESTA, reply: '¡Dale, tranquila! 🤍' });
+      await t.clienta(texto);
+      await t.advance(MIN);
+    }
+    await t.advance(120 * MIN);
+    expect(t.aClienta().slice(antes).map((m) => m.text)).toEqual(['¡Dale, tranquila! 🤍', '¡Dale, tranquila! 🤍']);
+    expect(listRuns(t.db, 'ventas')[0]).toMatchObject({ status: 'waiting_payment' });
+    expect(listFlowEvents(t.db, 'ventas').map((e) => e.event)).toContain('intent:pago_mas_tarde');
+  });
+
+  it('con el momento apagado, «más tarde» solo corta los seguimientos', async () => {
+    const t = await iniciar();
+    t.ai.intents.rules['más tarde'] = 'pago_mas_tarde';
+    const antes = await esperandoAporte(t);
+    setAiStage(t.db, null, 'costura', 'waiting_payment', false);
+    await t.clienta('más tarde');
+    await t.advance(120 * MIN);
+    expect(t.aClienta()).toHaveLength(antes);
+  });
+
   it('durante la secuencia no interrumpe: responde después del paso 15', async () => {
     const t = await iniciar();
     await t.clienta('Quiero coser');
@@ -373,5 +398,25 @@ describe('con el cliente de Claude simulado', () => {
     expect(t.aClienta().at(-1)!.text).toMatch(/^¡Gracias por contarnos!/);
     expect(listRuns(t.db, 'ventas')[0]!.status).toBe('lost');
     expect(listAiCalls(t.db, 'ventas').map((c) => [c.kind, c.outcome])).toEqual([['reply', 'error'], ['intent', 'error']]);
+  });
+});
+
+describe('clave de la API de la dueña', () => {
+  it('sin clave no se llama a la IA y el flujo sigue; al conectarla responde sin reiniciar', async () => {
+    let conClave = false;
+    const claude = new FakeClaudeClient();
+    claude.handlers.intent = () => ({ intent: 'otro' });
+    claude.handlers.reply = () => RESPUESTA;
+    const s = await iniciar({ claude, aiReady: () => conClave });
+    await s.clienta('quiero coser');
+    await s.advance(2 * MIN);
+    await s.clienta('¿hacen envíos?');
+    await s.advance(5 * MIN);
+    expect(s.aClienta().length).toBeGreaterThan(0);
+    expect(claude.requests).toHaveLength(0);
+    conClave = true;
+    await s.clienta('¿es impreso?');
+    await s.advance(5 * MIN);
+    expect(claude.requests.length).toBeGreaterThan(0);
   });
 });

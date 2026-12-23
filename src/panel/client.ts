@@ -468,7 +468,7 @@ export const LIENZO_JS = String.raw`(function () {
       if (mapa) {
         mapa.textContent = '';
         fMapa = Math.min(mapa.clientWidth / mundo.offsetWidth, mapa.clientHeight / mundo.offsetHeight);
-        lz.querySelectorAll('.lz-nodo, .lz-fin').forEach(function (n) {
+        mundo.querySelectorAll('.lz-nodo, .lz-fin').forEach(function (n) {
           var c = caja(n), i = document.createElement('i');
           i.style.left = c.x * fMapa + 'px'; i.style.top = c.y * fMapa + 'px';
           i.style.width = c.w * fMapa + 'px'; i.style.height = c.h * fMapa + 'px';
@@ -678,7 +678,7 @@ export const BANDEJA_JS = String.raw`(() => {
   }
 
   // ── Refresco ──
-  const PARTES = ['lista', 'chat-estado', 'chat-acciones', 'chat-ventana', 'hilo', 'chat-pendiente', 'lado-flujo'];
+  const PARTES = ['lista', 'chat-estado', 'chat-acciones', 'chat-ventana', 'hilo', 'chat-pendiente', 'chat-flujo', 'lado-flujo'];
   /** Lo último que mandó el servidor de cada parte (el DOM vivo cambia: detalles abiertos, etc.). */
   let visto = {};
   let pidiendo = null;
@@ -819,6 +819,21 @@ export const APP_JS = String.raw`(function () {
   document.addEventListener('htmx:sendError', function () { sinRed(true); });
   document.addEventListener('htmx:afterOnLoad', function () { sinRed(false); });
   if (navigator.onLine === false) sinRed(true);
+
+  // ── «Atrás» en Notificaciones y Cuentas ──
+  // Vuelve a la última página vista antes de entrar ahí (sin ella, a «Números»), aunque se haya guardado algo entremedio.
+  document.addEventListener('htmx:configRequest', function (e) {
+    var c = document.querySelector('.cabecera[data-cuenta]');
+    if (!c) return;
+    try {
+      if (e.target.closest('[data-atras]')) {
+        var v = JSON.parse(sessionStorage.getItem('atras') || 'null');
+        if (v && v.cuenta === c.dataset.cuenta) e.detail.path = v.ruta;
+      } else if (!c.querySelector('[data-atras]')) {
+        sessionStorage.setItem('atras', JSON.stringify({ cuenta: c.dataset.cuenta, ruta: location.pathname + location.search }));
+      }
+    } catch (err) {}
+  });
 
   // ── Instalar (página de entrada, solo en el celular) ──
   // Android deja abrir la instalación desde un botón; iPhone no, así que se muestran los pasos.

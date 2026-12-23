@@ -13,7 +13,7 @@ import { countUnreadNotices } from '../../db/repos/panel-notices.js';
 import { logPanelAction } from '../../db/repos/panel-auth.js';
 import { listPayments } from '../../db/repos/payments.js';
 import { deleteQuickReply, listQuickReplies, saveQuickReply } from '../../db/repos/quick-replies.js';
-import { listRuns } from '../../db/repos/runs.js';
+import { isActiveStatus, listRuns } from '../../db/repos/runs.js';
 import { addTag, listContactTags, removeTag } from '../../db/repos/tags.js';
 import { TemplateSchema, type TemplateDef } from '../../flows/schema.js';
 import { formatPhone } from '../../pipeline/format.js';
@@ -44,7 +44,7 @@ const MAX_NOTE = 2000;
 /** Meta no acepta imágenes de más de 5 MB. */
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 /** Envíos que se pueden cancelar sueltos (cortar un paso o una espera dejaría el flujo a medias: para eso está la pausa). */
-const CANCELABLE = new Set(['followup', 'reminder']);
+const CANCELABLE = new Set(['followup']);
 
 /** De dónde se leen la vista y los filtros: la dirección o, en un formulario, su campo oculto `lista`. */
 type Source = (name: string) => string;
@@ -298,6 +298,15 @@ export function chatRoutes(app: FastifyInstance, ctx: PanelContext): void {
       const draft = quickOptions(ctx, conn, contact).find((q) => q.key === query(req, 'rapida'))?.text;
       if (draft) extra = { ...extra, draft };
     }
+    // Sin un flujo en curso se puede iniciar uno a mano: a la vista si nunca tuvo, en los detalles si ya tuvo.
+    const flows = runs[0] && isActiveStatus(runs[0].status) ? [] : w && !w.open ? [] : ctx.opts.live.startableFlows(conn);
+    const startFlow = (label: string) => flows.length === 0 ? '' : html`<form method="post" action="${base}/flujo" class="iniciar-flujo"
+        hx-confirm="¿Iniciar el flujo con ${name}? El bot empieza a escribirle de inmediato${paused ? ' y se reactiva en este chat' : ''}.">${hidden}
+        ${label ? html`<span>${label}</span>` : ''}
+        ${flows.length === 1
+          ? html`<input type="hidden" name="flujo" value="${flows[0]}"><button>Iniciar «${humanize(flows[0]!)}»</button>`
+          : html`<select name="flujo" required aria-label="Flujo"><option value="">Elige un flujo…</option>${flows.map(
+              (f) => html`<option value="${f}">${humanize(f)}</option>`)}</select><button>Iniciar flujo</button>`}</form>`;
     const side = (action: string) => html`method="post" action="${base}/${action}"`;
 
     return ctx.render(req, reply, {
@@ -328,6 +337,7 @@ export function chatRoutes(app: FastifyInstance, ctx: PanelContext): void {
             ? html`<form method="post" action="${base}/listo" class="pendiente">${hidden}<span>Te está esperando.</span>
                 <button class="enlace">No requiere respuesta</button></form>`
             : ''}</div>
+          <div id="chat-flujo">${runs.length === 0 ? startFlow('No va en ningún flujo.') : ''}</div>
           ${composer(conn, contact, {
             hidden, links, pauseLabel: paused ? null : durationLabel(c.pause_default_min), cutsSequence: runs[0]?.status === 'running',
             resend: sentDocuments(messages).length,
@@ -354,6 +364,7 @@ export function chatRoutes(app: FastifyInstance, ctx: PanelContext): void {
                       : ''}</li>`,
                 )}</ul>`
               : ''}
+            ${runs.length > 0 ? startFlow('') : ''}
           </section>
           <section>
             <h2>Bot en este chat</h2>
@@ -587,6 +598,20 @@ export function chatRoutes(app: FastifyInstance, ctx: PanelContext): void {
     }
     logPanelAction(db, { userId: req.user!.id, connectionId: conn, action: 'aprobar_comprobante', detail: { contacto: contact.id, mensaje: m.id, monto: amount }, at: ctx.now() });
     return reply.redirect(back(req, conn, contact, result.sequence ? 'aporte_aprobado' : 'aporte_registrado'), 303);
+  });
+
+  app.post('/c/:conn/chats/:contact/flujo', async (req, reply) => {
+    const found = contactFor(req, reply);
+    if (!found) return reply;
+    const { conn, contact } = found;
+    const flow = field(req.body, 'flujo');
+    const result = await ctx.opts.live.startFlow(conn, contact.id, flow, req.user!.username);
+    if (!result.ok) {
+      reply.code(422);
+      return chatPage(req, reply, found, { error: result.reason });
+    }
+    logPanelAction(db, { userId: req.user!.id, connectionId: conn, action: 'iniciar_flujo', detail: { contacto: contact.id, flujo: flow }, at: ctx.now() });
+    return reply.redirect(back(req, conn, contact, 'flujo_iniciado'), 303);
   });
 
   app.post('/c/:conn/chats/:contact/listo', (req, reply) => {

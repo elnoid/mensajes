@@ -27,6 +27,18 @@ function bareText(text: string): string {
   return normalizeText(text).replace(/[^a-z0-9ñ ]+/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
+/**
+ * true si el mensaje completo es una de las palabras de salida, sin importar mayúsculas, tildes ni signos:
+ * «¡Salir!» sale; «quiero salir adelante» no.
+ */
+export function isExitWord(text: string | undefined, words: string[]): boolean {
+  const bare = text ? bareText(text) : '';
+  return bare !== '' && words.some((w) => bareText(w) === bare);
+}
+
+/** true si la frase tiene letras o números (una de solo signos o emojis nunca calzaría). */
+export const hasWords = (text: string): boolean => bareText(text) !== '';
+
 /** true si la respuesta es un «no» claro. */
 export function isClearNo(text: string | undefined): boolean {
   if (!text) return false;

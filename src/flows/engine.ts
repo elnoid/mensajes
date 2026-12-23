@@ -1,6 +1,5 @@
 import path from 'node:path';
 import type { AiServices, ChatLine, Intent } from '../ai/types.js';
-import { localDayAt } from '../core/time.js';
 import { SHORT_PAUSE_MS, scaleDelay } from '../core/time-scale.js';
 import { clearPause, getChatState, isPaused, markChatHandled } from '../db/repos/chat-state.js';
 import { getConnection, setConnectionAiPrompt, setQuietHours } from '../db/repos/connections.js';
@@ -15,13 +14,14 @@ import {
   type AiStage,
   aiConfigImported,
   aiStageOn,
+  type AiStatus,
   aiStatusFor,
   getAiSettings,
   markAiConfigImported,
   setAiSettings,
 } from '../db/repos/ai-settings.js';
 import { type ContactRow, getContact, toRef } from '../db/repos/contacts.js';
-import { lastEventSince, logFlowEvent } from '../db/repos/events.js';
+import { lastEventSince, logFlowEvent, SALE_TO_LABEL } from '../db/repos/events.js';
 import { countAiCalls } from '../db/repos/ai-calls.js';
 import { getMessageByWaId, hasIncomingAfter, incomingTextsAfter, listMessages, type MessageRow } from '../db/repos/messages.js';
 import { approvePayment, findOperationUsedByOther, insertPayment, listPayments } from '../db/repos/payments.js';
@@ -70,15 +70,16 @@ import { Scheduler } from '../scheduler/scheduler.js';
 import type { ChatPresence, IncomingMessage, OutgoingMedia } from '../whatsapp/adapter.js';
 import { chatJidFor, selfChatJid } from '../whatsapp/jid.js';
 import { type ConnectionSetup, flowVariables, parseFlowDefinition } from './loader.js';
-import { isClearNo, matchesTrigger, mightBeNo } from './normalize.js';
-import { describeWhen } from './when-text.js';
+import { isClearNo, isExitWord, matchesTrigger, mightBeNo } from './normalize.js';
 import { type FlowDefinition, type IntentActionDef, isWaitStep, renderText, type SendStepDef } from './schema.js';
 
 export type EngineOptions = {
   rt: ConnectionRuntime;
   setup: ConnectionSetup;
-  /** Servicios con IA (Claude). null: no hay clave de la API y la IA queda apagada en todos los números. */
+  /** Servicios con IA (Claude). null: la IA queda apagada. */
   ai: AiServices | null;
+  /** ¿Hay clave de la API para este número (la de su dueña)? Sin esto, sí. */
+  aiReady?: () => boolean;
   /** Servicios sin IA (palabras clave, comprobantes dudosos, sin respuestas libres). */
   basicAi: AiServices;
   /** Azar inyectable (0..1) para las pausas humanizadas. */
@@ -101,9 +102,9 @@ export type MessageOutcome =
   | 'restarted'
   | 'reply_continues'
   | 'reply_no'
+  | 'exit'
   | 'deferred'
   | `intent:${Exclude<Intent, 'otro'>}`
-  | 'when_scheduled'
   | 'receipt_valid'
   | 'receipt_doubtful'
   | 'receipt_not_receipt';
@@ -127,6 +128,9 @@ const HISTORY_LINES = 20;
 const REPLYABLE = new Set<MessageOutcome>(['stored', 'deferred', 'reply_continues', 'receipt_not_receipt']);
 
 /** Resultado de aprobar un comprobante a mano (`sequence`: el bot le está enviando la secuencia de «pagó»). */
+/** Resultado de iniciar un flujo a mano desde el panel. */
+export type StartFlowResult = { ok: true } | { ok: false; reason: string };
+
 export type ApproveResult = { ok: true; sequence: boolean } | { ok: false; reason: string };
 
 /**
@@ -141,9 +145,6 @@ export class FlowEngine {
   private readonly jitter: number;
   private readonly definitions = new Map<number, FlowDefinition>();
   private activeFlows: FlowRow[] = [];
-  /** Etiquetas de WhatsApp a poner al terminar la transacción en curso (ver applyPendingLabels). */
-  private readonly pendingLabels: { run: FlowRunRow; contact: ContactRow; label: string }[] = [];
-
   constructor(private readonly opts: EngineOptions) {
     this.rt = opts.rt;
     this.random = opts.random ?? Math.random;
@@ -218,9 +219,15 @@ export class FlowEngine {
     })();
   }
 
+  /** Permiso de la cuenta (aiStatusFor) más la clave de la API de su dueña. */
+  private aiStatus(): AiStatus | { active: false; owner: AiStatus['owner']; reason: 'sin_clave' } {
+    const status = aiStatusFor(this.rt.db, this.rt.connectionId);
+    return status.active && this.opts.aiReady?.() === false ? { active: false, owner: status.owner, reason: 'sin_clave' } : status;
+  }
+
   /** Servicios para este momento: con IA si el número puede usarla (y hay clave), si no, sin IA. */
   private services(): AiServices {
-    return this.opts.ai && aiStatusFor(this.rt.db, this.rt.connectionId).active ? this.opts.ai : this.opts.basicAi;
+    return this.opts.ai && this.aiStatus().active ? this.opts.ai : this.opts.basicAi;
   }
 
   reloadFlows(): void {
@@ -235,14 +242,15 @@ export class FlowEngine {
 
   async onMessage(contact: ContactRow, msg: IncomingMessage): Promise<MessageOutcome> {
     const outcome = await this.route(contact, msg);
-    if (REPLYABLE.has(outcome) && this.opts.ai && aiStatusFor(this.rt.db, this.rt.connectionId).active) this.scheduleAiReply(contact);
+    if (REPLYABLE.has(outcome) && this.opts.ai && this.aiStatus().active) this.scheduleAiReply(contact);
     return outcome;
   }
 
   private async route(contact: ContactRow, msg: IncomingMessage): Promise<MessageOutcome> {
+    if (this.exitIfAsked(contact, msg)) return 'exit';
     for (const flow of this.activeFlows) {
       const def = this.definition(flow.id);
-      if (def.enabled !== false && matchesTrigger(msg.text, def.triggers)) return this.startRun(contact, flow, msg);
+      if (def.enabled !== false && matchesTrigger(msg.text, def.triggers)) return this.startRun(contact, flow, { trigger: msg.text, messageId: msg.id });
     }
 
     const run = getActiveRun(this.rt.db, this.rt.connectionId, contact.id);
@@ -252,8 +260,7 @@ export class FlowEngine {
     switch (run.status) {
       case 'waiting_reply':
         return this.continueAfterReply(run, def, contact, msg);
-      case 'waiting_payment':
-      case 'asking_when': {
+      case 'waiting_payment': {
         if (isReceiptCandidate(msg)) return this.handleReceipt(run, def, contact, msg);
         if (!msg.text) return 'stored';
         const intent = await this.services().intents.classify({
@@ -262,9 +269,10 @@ export class FlowEngine {
           text: msg.text,
           recent: this.history(contact, 8, msg.id),
         });
-        const decisive = intent === 'ya_pague' || intent === 'no_me_interesa';
-        if (run.status === 'asking_when' && !decisive) return this.handleWhen(run, contact, msg.text);
         const action = intent === 'otro' ? undefined : def.intents[intent];
+        if (intent === 'pago_mas_tarde' && action && !action.reply && !action.end && this.aiAnswers(def, 'waiting_payment')) {
+          return this.leaveLaterToAi(run, contact, action);
+        }
         if (intent !== 'otro' && action) return this.applyIntent(run, def, contact, intent, action);
         return 'stored';
       }
@@ -276,7 +284,46 @@ export class FlowEngine {
     }
   }
 
-  private async startRun(contact: ContactRow, flow: FlowRow, msg: IncomingMessage): Promise<MessageOutcome> {
+  /**
+   * Si escribió una palabra de salida, termina su flujo sin nada pendiente (tampoco una respuesta de la IA).
+   * También vale con el bot pausado: si no, al volver le llegarían los seguimientos.
+   */
+  exitIfAsked(contact: ContactRow, msg: IncomingMessage): boolean {
+    const { db, connectionId } = this.rt;
+    const run = getActiveRun(db, connectionId, contact.id);
+    if (!run || msg.type !== 'text' || !isExitWord(msg.text, this.definition(run.flow_id).exit_words ?? [])) return false;
+    db.transaction(() => {
+      this.event(run, null, 'exit_word', { messageId: msg.id });
+      this.stopRun(run, 'cancelled', 'salida');
+      for (const job of listPendingForContact(db, connectionId, contact.id, 'ai_reply')) cancelJob(db, connectionId, job.id, this.rt.now());
+    })();
+    return true;
+  }
+
+  /** Flujos encendidos en este número: los que se pueden iniciar a mano. */
+  get startableFlows(): string[] {
+    return this.activeFlows.filter((f) => this.definition(f.id).enabled !== false).map((f) => f.name);
+  }
+
+  /** Inicia un flujo a mano (p. ej. escribió sin la frase de inicio). Reactiva el bot si estaba en pausa en el chat. */
+  async startManually(contact: ContactRow, flowName: string, by: string): Promise<StartFlowResult> {
+    const { db, connectionId } = this.rt;
+    const flow = this.activeFlows.find((f) => f.name === flowName);
+    if (!flow || this.definition(flow.id).enabled === false) return { ok: false, reason: 'Ese flujo ya no está encendido en este número. Elige otro.' };
+    if (getActiveRun(db, connectionId, contact.id)) return { ok: false, reason: 'Ya va en un flujo: espera a que termine para iniciar otro.' };
+    if (!this.windowOpen(contact)) {
+      return { ok: false, reason: 'Pasaron más de 24 horas desde su último mensaje y el bot no podría escribirle. Envíale una plantilla y, cuando te conteste, inicia el flujo.' };
+    }
+    await this.startRun(contact, flow, { manual: by });
+    return { ok: true };
+  }
+
+  /** `origin`: qué lo inició (la frase y su mensaje, o quién lo hizo a mano). */
+  private async startRun(
+    contact: ContactRow,
+    flow: FlowRow,
+    origin: { trigger: string | null | undefined; messageId: string } | { manual: string },
+  ): Promise<'started' | 'restarted'> {
     const { db, connectionId } = this.rt;
     const now = this.rt.now();
     const def = this.definition(flow.id);
@@ -297,7 +344,11 @@ export class FlowEngine {
         sequence: def.start,
         at: now,
       });
-      this.event(run, null, 'run_started', { trigger: msg.text, messageId: msg.id });
+      if ('manual' in origin) {
+        clearPause(db, connectionId, contact.id, now);
+        markChatHandled(db, connectionId, contact.id, now);
+      }
+      this.event(run, null, 'run_started', origin);
       return this.advance(run, def, contact, def.start, 0);
     })();
     await this.afterAdvance(hint);
@@ -349,6 +400,29 @@ export class FlowEngine {
     return intent === 'no_me_interesa';
   }
 
+  /** La IA responde a quien va en este flujo y momento (permiso y clave, prompt del flujo y momento marcado). */
+  private aiAnswers(def: FlowDefinition, stage: AiStage): boolean {
+    const { db } = this.rt;
+    const status = this.aiStatus();
+    return Boolean(
+      this.opts.ai && status.active && aiStageOn(db, status.owner, def.name, stage) && effectiveAiContext(db, status.owner, def.name),
+    );
+  }
+
+  /**
+   * Dijo que pagará más tarde: no se le insiste con los seguimientos y contesta la IA con el prompt del flujo.
+   */
+  private leaveLaterToAi(run: FlowRunRow, contact: ContactRow, action: IntentActionDef): MessageOutcome {
+    const { db, connectionId } = this.rt;
+    const now = this.rt.now();
+    db.transaction(() => {
+      if (action.cancel_followups) cancelRunJobs(db, connectionId, run.id, now, ['followup']);
+      if (action.tag) addTag(db, connectionId, contact.id, action.tag, now);
+      this.event(run, null, 'intent:pago_mas_tarde', { responde: 'ia' });
+    })();
+    return 'stored';
+  }
+
   private async applyIntent(
     run: FlowRunRow,
     def: FlowDefinition,
@@ -361,13 +435,11 @@ export class FlowEngine {
     const applied = db.transaction((): boolean => {
       const current = getRun(db, connectionId, run.id);
       if (!current || !isActiveStatus(current.status)) return false;
-      if (action.cancel_followups) cancelRunJobs(db, connectionId, run.id, now, ['followup', 'reminder']);
+      if (action.cancel_followups) cancelRunJobs(db, connectionId, run.id, now, ['followup']);
       if (action.tag) addTag(db, connectionId, contact.id, action.tag, now);
       if (action.end) {
         cancelRunJobs(db, connectionId, run.id, now);
         endRun(db, connectionId, run.id, action.end, intent, now);
-      } else if (action.reminder) {
-        updateRun(db, connectionId, run.id, { status: 'asking_when' });
       }
       this.event(run, null, `intent:${intent}`);
       return true;
@@ -375,61 +447,6 @@ export class FlowEngine {
     if (!applied) return 'stored';
     if (action.reply) await this.reply(contact, def, action.reply);
     return `intent:${intent}`;
-  }
-
-  private async handleWhen(run: FlowRunRow, contact: ContactRow, text: string): Promise<MessageOutcome> {
-    const { db, connectionId } = this.rt;
-    const now = this.rt.now();
-    const quiet = this.quietHours();
-    const timeZone = quiet?.timeZone ?? this.timeZone();
-    const parsed = await this.services().when.parse({
-      connectionId,
-      contactId: contact.id,
-      text,
-      now,
-      timeZone,
-    });
-    const def = this.definition(run.flow_id);
-    const reminderText = def.intents.pago_mas_tarde?.reminder;
-    if (!reminderText) return 'stored';
-
-    // Sin fecha entendible: se recuerda al día siguiente a las 10:00 (la IA lo mejora en la iteración 4).
-    const when = parsed ?? { at: localDayAt(now, 1, 10, 0, timeZone), explicitTime: false };
-    const policy = when.explicitTime ? 'exact' : 'defer';
-    const asked = when.at.getTime() > now.getTime() ? when.at : new Date(now.getTime() + 60_000);
-    // La confirmación dice la hora real; el job usa la hora acelerada si DEV_ESCALA_TIEMPO está activo.
-    const intended = applyQuiet(asked, policy, quiet);
-    const at = applyQuiet(this.scaleAbsolute(now, asked), policy, quiet);
-
-    const ok = db.transaction((): boolean => {
-      const current = getRun(db, connectionId, run.id);
-      if (current?.status !== 'asking_when') return false;
-      cancelRunJobs(db, connectionId, run.id, now, ['reminder']);
-      insertJob(db, {
-        connectionId,
-        contactId: contact.id,
-        flowRunId: run.id,
-        kind: 'reminder',
-        stepId: 'recordatorio',
-        runAt: at,
-        quietPolicy: policy,
-        payload: { text: reminderText } satisfies TextPayload,
-        dedupeKey: `run:${run.id}:reminder:${now.getTime()}`,
-      });
-      updateRun(db, connectionId, run.id, { status: 'waiting_payment' });
-      this.event(run, 'recordatorio', parsed ? 'reminder_scheduled' : 'reminder_default', {
-        text,
-        at: at.toISOString(),
-        explicitTime: when.explicitTime,
-      });
-      return true;
-    })();
-    if (!ok) return 'stored';
-    const confirm = def.intents.pago_mas_tarde?.confirm;
-    if (confirm) {
-      await this.reply(contact, def, confirm, { cuando: describeWhen(intended, when.explicitTime, now, timeZone) });
-    }
-    return 'when_scheduled';
   }
 
   private async handleReceipt(
@@ -544,11 +561,16 @@ export class FlowEngine {
       else insertPayment(db, { connectionId, contactId: contact.id, flowRunId: run?.id ?? null, waMessageId, amount, status: 'valid', reason, at: arrived });
       if (receipt?.doubtful.tag) removeTag(db, connectionId, contact.id, receipt.doubtful.tag);
       markChatHandled(db, connectionId, contact.id, now);
+      // Lo que no pasa por la secuencia de «pagó» se avisa aquí (salvo que ya se haya avisado al pagar).
+      if (!sends && run?.status !== 'paid') this.saleToLabel(contact.id, run?.id ?? null);
       if (!run || !def || !receipt) return false;
       if (receipt.valid.tag) addTag(db, connectionId, contact.id, receipt.valid.tag, now);
       this.event(run, null, 'receipt_valid', { amount: amount ?? payment?.amount, manual: by });
       if (!sends) return false;
-      if (!isActiveStatus(run.status) && !reopenRun(db, connectionId, run.id)) return false;
+      if (!isActiveStatus(run.status) && !reopenRun(db, connectionId, run.id)) {
+        this.saleToLabel(contact.id, run.id);
+        return false;
+      }
       cancelRunJobs(db, connectionId, run.id, now);
       clearPause(db, connectionId, contact.id, now);
       updateRun(db, connectionId, run.id, { status: 'running', sequence: receipt.valid.sequence, step: null });
@@ -610,7 +632,6 @@ export class FlowEngine {
       case 'wait_timeout':
         return this.runWaitTimeout(job, run, def, contact);
       case 'followup':
-      case 'reminder':
         return this.runTextJob(job, run, def, contact);
     }
   }
@@ -676,7 +697,7 @@ export class FlowEngine {
     const { text, waitStep } = JSON.parse(job.payload_json) as TextPayload;
     const allowed = waitStep
       ? run.status === 'waiting_reply' && run.current_step === waitStep
-      : (job.kind === 'followup' ? ['waiting_payment'] : ['waiting_payment', 'asking_when']).includes(run.status);
+      : run.status === 'waiting_payment';
     if (!allowed) {
       finishJob(db, connectionId, job.id, 'cancelled', this.rt.now());
       return;
@@ -687,7 +708,6 @@ export class FlowEngine {
     const now = this.rt.now();
     db.transaction(() => {
       finishJob(db, connectionId, job.id, 'done', now);
-      if (job.kind === 'reminder') updateRun(db, connectionId, run.id, { status: 'waiting_payment' });
       if (sent) this.event(run, job.step_id, `${job.kind}_sent`);
     })();
   }
@@ -738,7 +758,7 @@ export class FlowEngine {
     const { db, connectionId } = this.rt;
     const now = this.rt.now();
     const services = this.opts.ai;
-    const status = aiStatusFor(db, connectionId);
+    const status = this.aiStatus();
     const contact = getContact(db, connectionId, job.contact_id);
     // La IA se apagó (en la cuenta o en el número) entre el mensaje y la respuesta.
     if (!services || !status.active || !contact) {
@@ -889,8 +909,7 @@ export class FlowEngine {
         }
       } else {
         this.stopRun(run, seq.end, 'secuencia_terminada');
-        // Pagó y ya se le envió todo: se marca también en WhatsApp Business (al salir de la transacción).
-        if (seq.end === 'paid') this.pendingLabels.push({ run, contact, label: def.receipt?.valid.tag ?? 'Pagado' });
+        if (seq.end === 'paid') this.saleToLabel(contact.id, run.id);
       }
       this.event(run, null, 'sequence_end', { sequence });
       for (const job of listPendingForContact(db, connectionId, contact.id, 'ai_reply')) {
@@ -968,22 +987,17 @@ export class FlowEngine {
    * cada job (esperarlo desde adentro sería un bloqueo circular).
    */
   private async afterAdvance(hint: PresenceHint, fromJob = false): Promise<void> {
-    await this.applyPendingLabels();
     if (hint) await this.rt.adapter.sendPresence(chatJidFor(toRef(hint.contact)), hint.presence).catch(() => {});
     if (!fromJob) await this.scheduler.runDue();
   }
 
-  /** Pone en WhatsApp las etiquetas pendientes (p. ej. «Pagado»). Un error no corta nada: queda anotado. */
-  private async applyPendingLabels(): Promise<void> {
-    const list = this.pendingLabels.splice(0);
-    for (const { run, contact, label } of list) {
-      const r = await this.rt.adapter.labelChat(chatJidFor(toRef(contact)), label).catch((err: unknown) => ({
-        ok: false as const,
-        reason: (err as Error).message,
-      }));
-      if (r.ok) this.event(run, null, 'wa_label', { etiqueta: label, creada: r.created });
-      else this.event(run, null, 'wa_label_failed', { etiqueta: label, motivo: r.reason });
-    }
+  /**
+   * Venta lista para la etiqueta «Pagado» de WhatsApp Business. La pone la dueña en el teléfono: Meta no
+   * cuenta la compra si la etiqueta la pone un dispositivo vinculado. `PushWatcher` le avisa con esto.
+   */
+  private saleToLabel(contactId: number, runId: number | null): void {
+    if (this.rt.adapter.official) return; // la API oficial no tiene etiquetas
+    logFlowEvent(this.rt.db, { connectionId: this.rt.connectionId, contactId, runId, event: SALE_TO_LABEL, at: this.rt.now() });
   }
 
   // ───────────────────────────── envíos ─────────────────────────────
@@ -1005,13 +1019,8 @@ export class FlowEngine {
   }
 
   /** Respuesta con "escribiendo…" y una pausa corta antes de enviar. */
-  private async reply(
-    contact: ContactRow,
-    def: FlowDefinition,
-    key: string,
-    extra: Record<string, string> = {},
-  ): Promise<void> {
-    const text = this.text(def, key, extra);
+  private async reply(contact: ContactRow, def: FlowDefinition, key: string): Promise<void> {
+    const text = this.text(def, key);
     await this.rt.adapter.sendPresence(chatJidFor(toRef(contact)), 'composing').catch(() => {});
     await this.rt.clock.sleep(this.humanize(TYPING_MS));
     await sendToContact(this.rt, contact, text, 'flow');
@@ -1087,10 +1096,10 @@ export class FlowEngine {
     }));
   }
 
-  private text(def: FlowDefinition, key: string, extra: Record<string, string> = {}): string {
+  private text(def: FlowDefinition, key: string): string {
     const raw = def.texts[key];
     if (raw === undefined) throw new Error(`El flujo ${def.name} no tiene el texto "${key}"`);
-    return renderText(raw, { ...this.flowVars(def.name), ...extra });
+    return renderText(raw, this.flowVars(def.name));
   }
 
   /** Variables de la cuenta, con los datos bancarios propios del flujo si los tiene (se leen al momento). */
@@ -1133,10 +1142,6 @@ export class FlowEngine {
   /** Modo acelerado (solo desarrollo): acorta esperas mayores de 60 s. */
   scale(ms: number): number {
     return scaleDelay(ms, this.timeScale);
-  }
-
-  private scaleAbsolute(now: Date, at: Date): Date {
-    return new Date(now.getTime() + this.scale(at.getTime() - now.getTime()));
   }
 
   private event(run: FlowRunRow, stepId: string | null, event: string, detail?: unknown): void {

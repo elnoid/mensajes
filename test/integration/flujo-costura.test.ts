@@ -23,14 +23,11 @@ const S = 1000;
 const MIN = 60 * S;
 const flow = costuraFlow().definition;
 const keyByText = new Map(
-  Object.entries(flow.texts)
-    .filter(([, t]) => !t.includes('{{cuando}}'))
-    .map(([k, t]) => [renderText(t, { banco: BANCO_PRUEBA }), k]),
+  Object.entries(flow.texts).map(([k, t]) => [renderText(t, { banco: BANCO_PRUEBA }), k]),
 );
 
 /** Etiqueta legible de cada envío: clave del texto aprobado o nombre del archivo. */
 function label(m: SentMessage): string {
-  if (m.kind === 'text' && m.text?.startsWith('¡Perfecto! 🤍 Te escribo ')) return 'confirmar_recordatorio';
   if (m.kind === 'text') return keyByText.get(m.text!) ?? `«${m.text}»`;
   return m.file!;
 }
@@ -306,48 +303,14 @@ describe('flujo de costura: intenciones', () => {
     expect(getActiveRun(t.db, 'ventas', t.contacto().id)).toBeUndefined();
   });
 
-  it('pago_mas_tarde: pregunta cuándo y recuerda a la hora pedida', async () => {
+  it('pago_mas_tarde: cancela el seguimiento, sin preguntar cuándo ni agendar un recordatorio', async () => {
     const t = await iniciar();
-    t.ai.intents.rules['lo hago más tarde'] = 'pago_mas_tarde';
+    t.ai.intents.rules['¿me lo recuerdas mañana?'] = 'pago_mas_tarde';
     await hastaUrgencia(t);
-    await t.clienta('lo hago más tarde');
-    expect(t.run().status).toBe('asking_when');
-    // "mañana a las 18" → 2-dic 18:00 en Santiago = 21:00 UTC
-    t.ai.when.next.push({ at: new Date('2026-12-02T21:00:00Z'), explicitTime: true });
-    await t.clienta('mañana a las 18');
-    expect(t.ai.when.calls[0]).toMatchObject({ text: 'mañana a las 18', timeZone: 'America/Santiago' });
+    await t.clienta('¿me lo recuerdas mañana?');
+    await t.advance(48 * 60 * MIN);
+    expect(t.labels()).toEqual(SECUENCIA_INICIAL);
     expect(t.run().status).toBe('waiting_payment');
-
-    await t.advance(36 * 60 * MIN);
-    const extra = t.aClienta().slice(SECUENCIA_INICIAL.length);
-    expect(extra.map(label)).toEqual(['preguntar_cuando', 'confirmar_recordatorio', 'recordatorio']); // sin seguimiento_30
-    expect(extra[1]!.text).toBe('¡Perfecto! 🤍 Te escribo mañana a las 18:00 para recordártelo 😊');
-    expect(extra[2]!.at.toISOString()).toBe('2026-12-02T21:00:02.000Z');
-  });
-
-  it('un recordatorio sin hora explícita que cae de noche se corre a las 09:00', async () => {
-    const t = await iniciar();
-    t.ai.intents.rules['después'] = 'pago_mas_tarde';
-    await hastaUrgencia(t);
-    await t.clienta('después');
-    t.ai.when.next.push({ at: new Date('2026-12-02T02:00:00Z'), explicitTime: false }); // 23:00 local
-    await t.clienta('esta noche');
-    expect(t.aClienta().at(-1)!.text).toBe('¡Perfecto! 🤍 Te escribo mañana en la mañana para recordártelo 😊'); // corrido a las 09:00
-    await t.advance(24 * 60 * MIN);
-    const recordatorio = t.aClienta().find((m) => label(m) === 'recordatorio')!;
-    expect(recordatorio.at.toISOString()).toBe('2026-12-02T12:00:02.000Z'); // 09:00 local
-  });
-
-  it('un recordatorio con hora explícita se respeta aunque caiga en silencio', async () => {
-    const t = await iniciar();
-    t.ai.intents.rules['después'] = 'pago_mas_tarde';
-    await hastaUrgencia(t);
-    await t.clienta('después');
-    t.ai.when.next.push({ at: new Date('2026-12-02T02:00:00Z'), explicitTime: true }); // 23:00 local
-    await t.clienta('a las 23');
-    await t.advance(24 * 60 * MIN);
-    const recordatorio = t.aClienta().find((m) => label(m) === 'recordatorio')!;
-    expect(recordatorio.at.toISOString()).toBe('2026-12-02T02:00:02.000Z');
   });
 
   it('durante la secuencia inicial no se evalúan intenciones (se guardan)', async () => {
@@ -390,37 +353,17 @@ describe('flujo de costura: comprobantes', () => {
     expect(t.run()).toMatchObject({ status: 'paid', end_reason: 'secuencia_terminada' });
   });
 
-  it('al terminar de enviar «Si paga» el chat queda con la etiqueta «Pagado» de WhatsApp Business', async () => {
-    const t = await iniciar();
-    t.a.labels.push({ id: '1', name: 'Nuevo cliente', deleted: false }, { id: '4', name: 'Pagado', deleted: false });
-    await hastaUrgencia(t);
-    t.ai.receipts.next.push({ status: 'valid', amount: 10000 });
-    await t.imagen();
-    await t.advance(60 * MIN);
-    expect(t.a.labelsOf(`${CLIENTA.lid}@lid`)).toEqual(['Pagado']);
-    expect(t.a.labels).toHaveLength(2); // usó la que ya había, no creó otra
-    const ev = listFlowEvents(t.db, 'ventas', t.run().id).find((e) => e.event === 'wa_label');
-    expect(JSON.parse(ev!.detail_json!)).toEqual({ etiqueta: 'pagado', creada: false });
-  });
-
-  it('si el número no tiene la etiqueta la crea; si no es WhatsApp Business, igual termina como pagada', async () => {
-    const t = await iniciar();
-    await hastaUrgencia(t);
-    t.ai.receipts.next.push({ status: 'valid' });
-    await t.imagen();
-    await t.advance(60 * MIN);
-    expect(t.a.labels).toEqual([{ id: '1', name: 'Pagado', deleted: false }]);
-    expect(t.a.labelsOf(`${CLIENTA.lid}@lid`)).toEqual(['Pagado']);
-
-    const u = await iniciar();
-    u.a.noBusiness = true;
-    await hastaUrgencia(u);
-    u.ai.receipts.next.push({ status: 'valid' });
-    await u.imagen();
-    await u.advance(60 * MIN);
-    expect(u.run()).toMatchObject({ status: 'paid' });
-    const ev = listFlowEvents(u.db, 'ventas', u.run().id).find((e) => e.event === 'wa_label_failed');
-    expect(JSON.parse(ev!.detail_json!)).toMatchObject({ motivo: 'el número no es de WhatsApp Business' });
+  it('al terminar de enviar «Si paga» queda anotada para ponerle «Pagado» a mano (por la API oficial, no)', async () => {
+    for (const official of [false, true]) {
+      const t = await iniciar();
+      t.a.official = official;
+      await hastaUrgencia(t);
+      t.ai.receipts.next.push({ status: 'valid', amount: 10000 });
+      await t.imagen();
+      await t.advance(60 * MIN);
+      expect(t.run()).toMatchObject({ status: 'paid' });
+      expect(listFlowEvents(t.db, 'ventas', t.run().id).filter((e) => e.event === 'sale_to_label')).toHaveLength(official ? 0 : 1);
+    }
   });
 
   it('comprobante válido días después del seguimiento (sin límite de fecha)', async () => {

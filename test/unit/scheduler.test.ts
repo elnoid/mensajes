@@ -31,13 +31,12 @@ describe('horario de silencio 22:00–09:00', () => {
     expect(isQuiet(new Date('2026-12-02T12:00:00Z'), STGO)).toBe(false); // 09:00
   });
 
-  it('corre los envíos "defer" a las 09:00 y respeta "always" y "exact"', () => {
+  it('corre los envíos "defer" a las 09:00 y respeta "always"', () => {
     const noche = new Date('2026-12-02T02:30:00Z'); // 23:30 del 1-dic local
     const madrugada = new Date('2026-12-02T07:00:00Z'); // 04:00 del 2-dic local
     expect(quietEnd(noche, STGO).toISOString()).toBe('2026-12-02T12:00:00.000Z');
     expect(applyQuiet(madrugada, 'defer', STGO).toISOString()).toBe('2026-12-02T12:00:00.000Z');
     expect(applyQuiet(noche, 'always', STGO)).toBe(noche);
-    expect(applyQuiet(noche, 'exact', STGO)).toBe(noche);
     expect(applyQuiet(noche, 'defer', null)).toBe(noche);
   });
 });

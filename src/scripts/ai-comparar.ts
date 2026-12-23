@@ -3,7 +3,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import Database from 'better-sqlite3';
 import { AnthropicClaudeClient, ClaudeService } from '../ai/claude.js';
-import { ClaudeIntentClassifier, ClaudeWhenParser } from '../ai/claude-intents.js';
+import { ClaudeIntentClassifier } from '../ai/claude-intents.js';
 import { ClaudeReplyWriter } from '../ai/claude-replies.js';
 import { ConnectionIdSchema, loadConfig } from '../core/config.js';
 import { systemClock } from '../core/clock.js';
@@ -88,8 +88,8 @@ if (flows.length === 0) {
 }
 if (startFlows.length === 0) startFlows = flows;
 const variables = readVariables(accountDir(config.dataDir, owner));
-const fill = (text: string, extra: Record<string, string> = {}, flow: string | null = null) => {
-  const all = { ...flowVariables(accountDir(config.dataDir, owner), variables, flow), ...extra };
+const fill = (text: string, flow: string | null = null) => {
+  const all = flowVariables(accountDir(config.dataDir, owner), variables, flow);
   for (const v of contextVariables(text)) all[v] ??= `(dato «${v}» de tu cuenta)`;
   return renderText(text, all);
 };
@@ -97,7 +97,7 @@ const fill = (text: string, extra: Record<string, string> = {}, flow: string | n
 const contextFor = (flow: string | null) => {
   if (!flow) return null;
   const c = real ? effectiveAiContext(real, owner, flow) : null;
-  if (c) return { text: fill(c.row.text, {}, flow), label: `prompt de «${c.row.flow_name}», versión ${c.row.version}` };
+  if (c) return { text: fill(c.row.text, flow), label: `prompt de «${c.row.flow_name}», versión ${c.row.version}` };
   const file = path.resolve('prompts', `${flow}.md`);
   if (!existsSync(file)) return null;
   if (!fallbackPrompts.has(flow)) {
@@ -133,7 +133,7 @@ if (turns.length === 0) {
 const memory = openDatabase(':memory:');
 createConnection(memory, 'eval', 'Comparación');
 const service = new ClaudeService({ db: memory, client: new AnthropicClaudeClient(), clock: systemClock, log: createLogger('silent') });
-const services = { intents: new ClaudeIntentClassifier(service), when: new ClaudeWhenParser(service), replies: new ClaudeReplyWriter(service) };
+const services = { intents: new ClaudeIntentClassifier(service), replies: new ClaudeReplyWriter(service) };
 
 const results: Result[] = [];
 for (const [i, turn] of turns.entries()) {
@@ -147,7 +147,7 @@ for (const [i, turn] of turns.entries()) {
     services,
     contextFor,
     stageOn,
-    render: (def, k, extra) => fill(def.texts[k] ?? '', extra),
+    render: (def, k) => fill(def.texts[k] ?? ''),
     connectionId: 'eval',
     timeZone,
   });
@@ -173,7 +173,7 @@ writeFileSync(csvFile, reportCsv(results));
 const s = summarize(results);
 out('\n== Resumen');
 out(`  Puntos evaluados: ${s.evaluated} de ${s.turns} (${s.chats} chats)`);
-out(`  Los maneja el flujo (inicio, «ya pagué», fechas, comprobantes): ${s.flowHandled}`);
+out(`  Los maneja el flujo (inicio, «ya pagué», comprobantes): ${s.flowHandled}`);
 out(`  La IA responde: ${s.aiResponds} · no responde: ${s.aiSilent} · avisa a una persona: ${s.aiHuman}`);
 out(`  El negocio respondió y la IA no: ${s.missed} · nadie respondió y la IA sí: ${s.extra}`);
 out(`  Llamadas: ${cost.calls} | costo: US$ ${cost.costUsd.toFixed(4)}`);

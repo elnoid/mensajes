@@ -1,7 +1,7 @@
 import { readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { FakeIntentClassifier, FakeReceiptReader, FakeReplyWriter, FakeWhenParser } from '../../src/ai/fakes.js';
+import { FakeIntentClassifier, FakeReceiptReader, FakeReplyWriter } from '../../src/ai/fakes.js';
 import { FakeClock } from '../../src/core/clock.js';
 import { ConnectionManager } from '../../src/connections/manager.js';
 import { openDatabase } from '../../src/db/database.js';
@@ -44,7 +44,7 @@ async function iniciar(opts: { appSecret?: string | null; desdePanel?: boolean }
     db,
     log: silentLog,
     clock,
-    ai: { intents: new FakeIntentClassifier(), receipts: new FakeReceiptReader(), when: new FakeWhenParser(), replies: new FakeReplyWriter() },
+    ai: { intents: new FakeIntentClassifier(), receipts: new FakeReceiptReader(), replies: new FakeReplyWriter() },
     random: () => 0.5,
     schedulerIntervalMs: 0,
     setup: setupFor,

@@ -446,11 +446,7 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
       </section>`;
 
     const intentTexts = Object.entries(draft.intents).flatMap(([intent, a]) =>
-      a
-        ? (['reply', 'reminder', 'confirm'] as const)
-            .filter((k) => a[k])
-            .map((k) => ({ key: a[k]!, label: INTENT_TEXT[intent]?.[k] ?? intent, reminder: k === 'reminder' }))
-        : [],
+      a?.reply ? [{ key: a.reply, label: INTENT_TEXT[intent] ?? intent }] : [],
     );
     const accountPath = accountDir(dataDir, o.owner);
     const flowBank = readFlowBank(accountPath, o.name);
@@ -481,6 +477,11 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
               <option value="apagado" ${draft.enabled === false ? 'selected' : ''}>Apagado</option>
             </select></label>
         </div>`;
+    const exitFields: Html = html`<div class="inicio-campos">
+          <label>Palabras de salida <small>Una por línea. Si la clienta escribe solo eso, el flujo termina y no se le envía nada más,
+              sin importar mayúsculas ni tildes. Vacío: no hay salida.</small>
+            <textarea name="salida" rows="${Math.max(3, (draft.exit_words?.length ?? 0) + 1)}" placeholder="salir">${(draft.exit_words ?? []).join('\n')}</textarea></label>
+        </div>`;
     const hiddenFields: Html = html`${csrfField(csrf)}<input type="hidden" name="base" value="${o.base.version}">
       <input type="hidden" name="borrador" value="${JSON.stringify(draft)}">
       <input type="hidden" name="vista" value="${o.view ?? 'lienzo'}">
@@ -495,13 +496,14 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
         hidden: hiddenFields,
         dirty: Boolean(o.draft),
         startFields,
+        exitFields,
         stepItem,
         addBar,
         followupCard,
         bankCard,
         flowBank,
         generalBank: generalBank && !generalBank.includes(PLACEHOLDER) ? generalBank : '',
-        intentTexts: intentTexts.map((t) => ({ label: t.label, field: html`${bubble(t.key, t.label)}${t.reminder ? templateField(t.key) : ''}` })),
+        intentTexts: intentTexts.map((t) => ({ label: t.label, field: bubble(t.key, t.label) })),
         addKinds: ADD_KINDS,
       });
     }
@@ -512,6 +514,10 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
       <section class="tarjeta inicio-flujo">
         <h2>Cómo empieza</h2>
         ${startFields}
+      </section>
+      <section class="tarjeta salida-flujo">
+        <h2>Salida del flujo</h2>
+        ${exitFields}
       </section>
       ${orderedSequences(draft).map((seq) => {
         const s = draft.sequences[seq]!;
@@ -549,8 +555,8 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
       ${intentTexts.length
         ? html`<details class="tarjeta respuestas-auto">
             <summary><strong>Respuestas automáticas</strong>
-              <span class="sutil">Lo que contesta el bot si la clienta dice que ya pagó, que pagará después o que no le interesa.</span></summary>
-            ${intentTexts.map((t) => html`<label class="respuesta-auto">${t.label} ${bubble(t.key, t.label)}</label>${t.reminder ? templateField(t.key) : ''}`)}
+              <span class="sutil">Lo que contesta el bot si la clienta dice que ya pagó o que no le interesa.</span></summary>
+            ${intentTexts.map((t) => html`<label class="respuesta-auto">${t.label} ${bubble(t.key, t.label)}</label>`)}
           </details>`
         : ''}
     </form>`;

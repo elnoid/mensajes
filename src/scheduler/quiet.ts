@@ -28,7 +28,6 @@ export function quietEnd(date: Date, q: QuietHours): Date {
 /**
  * Hora efectiva de un job según su política:
  * - always: se envía siempre (la clienta acaba de escribir).
- * - exact: hora pedida por la clienta; se respeta aunque caiga en silencio.
  * - defer: si cae en silencio, se corre al final del silencio.
  */
 export function applyQuiet(runAt: Date, policy: QuietPolicy, q: QuietHours | null): Date {

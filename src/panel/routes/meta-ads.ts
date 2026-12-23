@@ -9,7 +9,9 @@ import {
   savePendingToken,
   tokenHint,
 } from '../../ads/config.js';
+import { ensureRates, rateOn } from '../../ads/fx.js';
 import { META_LOGIN_RETURN_PATH } from '../../ads/login.js';
+import { sharedAdAccounts } from '../../ads/shared-accounts.js';
 import { type AdAccountInfo, MetaAdsError, normalizeAdAccountId } from '../../ads/types.js';
 import { ConnectionIdSchema } from '../../core/config.js';
 import { getConnection } from '../../db/repos/connections.js';
@@ -17,18 +19,16 @@ import { logPanelAction } from '../../db/repos/panel-auth.js';
 import { canAccessConnection } from '../../db/repos/panel-users.js';
 import { accountDir } from '../../flows/loader.js';
 import { field, type PanelContext } from '../context.js';
-import { fmtDateTime, type Html, html } from '../html.js';
+import { dayKey, fmtDateTime, type Html, html } from '../html.js';
 import { icon } from '../icons.js';
 import { csrfField } from '../layout.js';
 import { errorPage } from '../server.js';
 import { requireConnection } from './connections.js';
 
-/** "950", "1.020,5" → pesos por unidad; null si no sirve. */
-export function parseRate(raw: string): number | null {
-  const t = raw.replace(/[\s$]/g, '');
-  if (!/^\d{1,3}(\.\d{3})*(,\d{1,4})?$|^\d+([.,]\d{1,4})?$/.test(t)) return null;
-  const n = t.includes(',') ? Number(t.replace(/\./g, '').replace(',', '.')) : Number(t.replace(/\.(?=\d{3}(\D|$))/g, ''));
-  return n > 0 && n < 1_000_000 ? n : null;
+/** «dólar a $952,3» · «1 EUR = $1.050». */
+export function fxText(currency: string, clp: number): string {
+  const v = `$${clp.toLocaleString('es-CL', { maximumFractionDigits: 2 })}`;
+  return currency === 'USD' ? `dólar a ${v}` : `1 ${currency} = ${v}`;
 }
 
 /**
@@ -61,8 +61,19 @@ export function metaAdsRoutes(app: FastifyInstance, ctx: PanelContext): void {
   const facebookButton = (conn: string, label = 'Conectar con Facebook') =>
     html`<a class="boton primario boton-facebook" href="/c/${conn}/meta-ads/facebook" hx-boost="false">${label}</a>`;
 
-  const pageFor = (req: FastifyRequest, reply: FastifyReply, conn: string, o: { error?: string; cuenta?: string; tasa?: string } = {}) => {
+  /** Último cierre de esa moneda en pesos (lo busca si falta); null si está en pesos o no se pudo saber. */
+  const currentRate = async (currency: string) => {
+    if (currency === 'CLP') return null;
+    const today = dayKey(ctx.now(), 'America/Santiago');
+    for (const err of await ensureRates(db, ctx.opts.fx, currency, today, ctx.now())) {
+      ctx.opts.log.warn({ err, moneda: currency }, 'no se pudo buscar el valor de la moneda');
+    }
+    return rateOn(db, currency, today);
+  };
+
+  const pageFor = async (req: FastifyRequest, reply: FastifyReply, conn: string, o: { error?: string; cuenta?: string } = {}) => {
     const cfg = readMetaConfig(dirOf(conn));
+    const rate = cfg ? await currentRate(cfg.moneda) : null;
     const csrf = csrfField(req.session?.csrf_token);
     const available = Boolean(ctx.opts.metaAds);
     const withFacebook = available && Boolean(ctx.opts.metaLogin);
@@ -71,8 +82,6 @@ export function metaAdsRoutes(app: FastifyInstance, ctx: PanelContext): void {
           value="${o.cuenta ?? cfg?.cuenta ?? ''}" placeholder="Ej.: act_1234567890"></label>
         <label>Token de acceso ${cfg ? html`<small>(déjalo vacío para mantener el actual, ${tokenHint(cfg.token)})</small>` : ''}
           <input name="token" type="password" ${cfg ? '' : 'required'} autocomplete="off" spellcheck="false"></label>
-        <label>Pesos chilenos por 1 unidad de la moneda de la cuenta <small>(solo si la cuenta publicitaria no está en pesos; p. ej., 950 por 1 USD)</small>
-          <input name="tasa" inputmode="decimal" autocomplete="off" value="${o.tasa ?? (cfg && cfg.moneda !== 'CLP' ? String(cfg.pesosPorUnidad).replace('.', ',') : '')}"></label>
         <button class="primario">${cfg ? 'Guardar cambios' : 'Conectar Meta Ads'}</button>
       </form>`;
     const manual = html`<ol class="pasos-meta">
@@ -96,7 +105,15 @@ export function metaAdsRoutes(app: FastifyInstance, ctx: PanelContext): void {
                 ? html`<h2>Conectada</h2>
                   <dl class="datos">
                     <dt>Cuenta</dt><dd>${cfg.nombre} (${cfg.cuenta})</dd>
-                    <dt>Moneda</dt><dd>${cfg.moneda}${cfg.moneda === 'CLP' ? '' : ` · $${cfg.pesosPorUnidad.toLocaleString('es-CL')} por 1 ${cfg.moneda}`}</dd>
+                    <dt>Moneda</dt><dd>${cfg.moneda}${cfg.moneda === 'CLP' ? '' : ` · ${fxText(cfg.moneda, rate?.clp ?? cfg.pesosPorUnidad)}`}
+                      ${rate
+                        ? html`<small class="sutil">Último cierre (${rate.day.split('-').reverse().join('-')}, ${rate.source === 'banco'
+                            ? 'Banco Central'
+                            : html`<a href="https://www.exchangerate-api.com" rel="noopener" target="_blank">Exchange Rate API</a>`}).
+                            Se actualiza solo; el gasto de cada día usa el cierre disponible ese día.</small>`
+                        : cfg.moneda === 'CLP'
+                          ? ''
+                          : html`<small class="sutil">No se pudo buscar el valor de hoy: se usa el último conocido.</small>`}</dd>
                     <dt>Zona horaria</dt><dd>${cfg.zona || '—'}</dd>
                     <dt>Token</dt><dd>${tokenHint(cfg.token)}</dd>
                     <dt>Conectada el</dt><dd>${fmtDateTime(cfg.conectadaEl)}</dd>
@@ -129,14 +146,14 @@ export function metaAdsRoutes(app: FastifyInstance, ctx: PanelContext): void {
   };
 
   /**
-   * Verifica la cuenta con Meta, pide la tasa si no está en pesos y guarda la conexión.
+   * Verifica la cuenta con Meta, busca el valor de la moneda si no está en pesos y guarda la conexión.
    * `fail` muestra el error en la página desde donde se pidió.
    */
   const connect = async (
     req: FastifyRequest,
     reply: FastifyReply,
     conn: string,
-    a: { account: string; token: string; rawRate: string; via: 'token' | 'facebook' },
+    a: { account: string; token: string; via: 'token' | 'facebook' },
     fail: (error: string) => FastifyReply | Promise<FastifyReply>,
   ) => {
     const client = ctx.opts.metaAds!;
@@ -148,13 +165,12 @@ export function metaAdsRoutes(app: FastifyInstance, ctx: PanelContext): void {
     }
     let rate = 1;
     if (info.currency !== 'CLP') {
-      const r = parseRate(a.rawRate);
-      if (r === null) {
-        return fail(`Tu cuenta publicitaria usa ${info.currency}: escribe cuántos pesos chilenos vale 1 ${info.currency} para calcular el ROAS.`);
-      }
-      rate = r;
+      const r = await currentRate(info.currency);
+      if (!r) return fail(`No se pudo buscar cuántos pesos vale 1 ${info.currency}. Intenta de nuevo en unos minutos.`);
+      rate = r.clp;
     }
     const dir = dirOf(conn);
+    const prev = readMetaConfig(dir);
     saveMetaConfig(dir, {
       cuenta: a.account,
       token: a.token,
@@ -162,7 +178,8 @@ export function metaAdsRoutes(app: FastifyInstance, ctx: PanelContext): void {
       moneda: info.currency,
       zona: info.timezone,
       pesosPorUnidad: rate,
-      conectadaEl: ctx.now().toISOString(),
+      // Renovar el token de la misma cuenta no reinicia los avisos de anuncios.
+      conectadaEl: prev?.cuenta === a.account ? prev.conectadaEl : ctx.now().toISOString(),
     });
     removePendingToken(dir);
     logPanelAction(db, {
@@ -186,17 +203,16 @@ export function metaAdsRoutes(app: FastifyInstance, ctx: PanelContext): void {
     if (!conn) return reply;
     const prev = readMetaConfig(dirOf(conn));
     const rawAccount = field(req.body, 'cuenta');
-    const rawRate = field(req.body, 'tasa').trim();
     const fail = (error: string) => {
       reply.code(400);
-      return pageFor(req, reply, conn, { error, cuenta: rawAccount, tasa: rawRate });
+      return pageFor(req, reply, conn, { error, cuenta: rawAccount });
     };
     if (!ctx.opts.metaAds) return fail('Este panel no puede consultar Meta Ads.');
     const account = normalizeAdAccountId(rawAccount);
     if (!account) return fail('Escribe el número de la cuenta publicitaria: «act_» seguido de números, o solo los números.');
     const token = field(req.body, 'token').trim() || prev?.token || '';
     if (token.length < 10) return fail('Pega el token de acceso de Meta.');
-    return connect(req, reply, conn, { account, token, rawRate, via: 'token' }, fail);
+    return connect(req, reply, conn, { account, token, via: 'token' }, fail);
   });
 
   app.post('/c/:conn/meta-ads/quitar', (req, reply) => {
@@ -252,22 +268,22 @@ export function metaAdsRoutes(app: FastifyInstance, ctx: PanelContext): void {
       return fail(e instanceof MetaAdsError ? e.message : 'No se pudo conectar con Facebook.');
     }
     try {
-      accounts = await client.adAccounts(token);
+      accounts = await sharedAdAccounts(client, login, token);
     } catch (e) {
-      if (e instanceof MetaAdsError && (e.kind === 'permiso' || e.kind === 'cuenta')) {
+      if (e instanceof MetaAdsError && (e.kind === 'permiso' || e.kind === 'cuenta') && e.detail.startsWith('Meta dice')) {
         return fail(`Facebook aprobó la conexión, pero Meta no dejó ver tus cuentas publicitarias. ${e.detail}`.trim());
       }
       return fail(e instanceof MetaAdsError ? e.message : 'No se pudo consultar Meta.');
     }
     const only = accounts.length === 1 ? accounts[0]! : null;
     if (only && only.currency === 'CLP' && only.active !== false) {
-      return connect(req, reply, conn, { account: only.id, token, rawRate: '', via: 'facebook' }, fail);
+      return connect(req, reply, conn, { account: only.id, token, via: 'facebook' }, fail);
     }
     savePendingToken(dirOf(conn), token, ctx.now());
     return reply.redirect(`/c/${conn}/meta-ads/elegir`, 303);
   });
 
-  const choosePage = async (req: FastifyRequest, reply: FastifyReply, conn: string, o: { error?: string; cuenta?: string; tasa?: string } = {}) => {
+  const choosePage = async (req: FastifyRequest, reply: FastifyReply, conn: string, o: { error?: string; cuenta?: string } = {}) => {
     const token = readPendingToken(dirOf(conn), ctx.now());
     if (!token || !ctx.opts.metaAds) {
       // Ya conectada (p. ej., recargó esta página después de elegir): sin aviso de vencido.
@@ -276,7 +292,7 @@ export function metaAdsRoutes(app: FastifyInstance, ctx: PanelContext): void {
     }
     let accounts: AdAccountInfo[];
     try {
-      accounts = await ctx.opts.metaAds.adAccounts(token);
+      accounts = await sharedAdAccounts(ctx.opts.metaAds, ctx.opts.metaLogin, token);
     } catch (e) {
       reply.code(400);
       return pageFor(req, reply, conn, { error: e instanceof MetaAdsError ? e.message : 'No se pudo consultar Meta.' });
@@ -305,9 +321,7 @@ export function metaAdsRoutes(app: FastifyInstance, ctx: PanelContext): void {
                     ${accounts.map(option)}
                   </fieldset>
                   ${foreign
-                    ? html`<label>Pesos chilenos por 1 unidad de la moneda de la cuenta
-                        <small>(solo si eliges una cuenta que no está en pesos; p. ej., 950 por 1 USD)</small>
-                        <input name="tasa" inputmode="decimal" autocomplete="off" value="${o.tasa ?? ''}"></label>`
+                    ? html`<p class="sutil">El gasto de una cuenta que no está en pesos se convierte solo, con el valor del último cierre.</p>`
                     : ''}
                   <button class="primario">Conectar esta cuenta</button>
                 </form>`}
@@ -330,22 +344,21 @@ export function metaAdsRoutes(app: FastifyInstance, ctx: PanelContext): void {
     const token = readPendingToken(dirOf(conn), ctx.now());
     if (!token || !ctx.opts.metaAds) return reply.redirect(`/c/${conn}/meta-ads?aviso=meta_ads_expirada`, 303);
     const rawAccount = field(req.body, 'cuenta');
-    const rawRate = field(req.body, 'tasa').trim();
     const fail = (error: string) => {
       reply.code(400);
-      return choosePage(req, reply, conn, { error, cuenta: rawAccount, tasa: rawRate });
+      return choosePage(req, reply, conn, { error, cuenta: rawAccount });
     };
     const account = normalizeAdAccountId(rawAccount);
     if (!account) return fail('Elige una de las cuentas publicitarias.');
     // Solo una de las cuentas que la persona compartió en Facebook.
     let shared: AdAccountInfo[];
     try {
-      shared = await ctx.opts.metaAds.adAccounts(token);
+      shared = await sharedAdAccounts(ctx.opts.metaAds, ctx.opts.metaLogin, token);
     } catch (e) {
       return fail(e instanceof MetaAdsError ? e.message : 'No se pudo consultar Meta.');
     }
     if (!shared.some((a) => a.id === account)) return fail('Elige una de las cuentas publicitarias.');
-    return connect(req, reply, conn, { account, token, rawRate, via: 'facebook' }, fail);
+    return connect(req, reply, conn, { account, token, via: 'facebook' }, fail);
   });
 
   app.post('/c/:conn/meta-ads/elegir/cancelar', (req, reply) => {

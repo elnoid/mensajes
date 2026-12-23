@@ -5,7 +5,6 @@ import { GraphMetaAdsClient } from '../../src/ads/graph-client.js';
 import { adSpendForDays } from '../../src/ads/spend.js';
 import { MetaAdsError, normalizeAdAccountId } from '../../src/ads/types.js';
 import { migrate, openDatabase } from '../../src/db/database.js';
-import { parseRate } from '../../src/panel/routes/meta-ads.js';
 
 const TOKEN = 'EAAB-token-secreto-1234';
 
@@ -64,19 +63,14 @@ describe('cliente de la Graph API', () => {
       name: 'Mi cuenta',
       currency: 'USD',
       timezone: 'America/Santiago',
+      active: true,
     });
   });
 
-  it('número de cuenta y tipo de cambio escritos a mano', () => {
+  it('número de cuenta escrito a mano', () => {
     expect(normalizeAdAccountId(' act_1234567 ')).toBe('act_1234567');
     expect(normalizeAdAccountId('1234567')).toBe('act_1234567');
     expect(normalizeAdAccountId('act_12a')).toBeNull();
-    expect(parseRate('950')).toBe(950);
-    expect(parseRate('1.020,5')).toBe(1020.5);
-    expect(parseRate('$ 945,30')).toBe(945.3);
-    expect(parseRate('0.95')).toBe(0.95);
-    expect(parseRate('cero')).toBeNull();
-    expect(parseRate('0')).toBeNull();
   });
 });
 
