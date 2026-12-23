@@ -48,3 +48,7 @@ Con el bot real:
 Tests: `npm run check` (incluye las rutas del panel) y `npm run e2e` (Playwright; en Windows, la primera vez: `npx playwright install chromium`).
 
 Las credenciales de sesión quedan en `data/auth_state/<connection_id>/` y la base en `data/app.db` (fuera de git).
+
+## Conectar con Claude (MCP)
+
+Cada cuenta puede usar Aló desde Claude: `/mcp` (tus números) y `/mcp/admin` (administradores). Guía en `docs/mcp.md`.

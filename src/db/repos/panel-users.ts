@@ -95,11 +95,12 @@ export function rejectPanelUser(db: DB, userId: number): boolean {
   return db.prepare(`DELETE FROM panel_users WHERE id = ? AND status = 'pending'`).run(userId).changes > 0;
 }
 
-/** Quita o devuelve el acceso a una cuenta activa. Al desactivarla se cierran sus sesiones. */
+/** Quita o devuelve el acceso a una cuenta activa. Al desactivarla se cierran sus sesiones y se quitan sus permisos del MCP. */
 export function setPanelUserStatus(db: DB, userId: number, status: 'active' | 'disabled'): void {
   db.transaction(() => {
     db.prepare('UPDATE panel_users SET status = ? WHERE id = ?').run(status, userId);
-    if (status === 'disabled') db.prepare('DELETE FROM panel_sessions WHERE user_id = ?').run(userId);
+    if (status !== 'disabled') return;
+    for (const table of ['panel_sessions', 'mcp_codes', 'mcp_grants']) db.prepare(`DELETE FROM ${table} WHERE user_id = ?`).run(userId);
   })();
 }
 

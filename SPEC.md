@@ -162,6 +162,10 @@ Al chat "Yo" de cada conexión (comprobante por revisar, errores). Si la conexi�
   - Además: nota privada, cancelar un seguimiento y refresco solo cada 15 s mientras la página está a la vista (`/static/bandeja.js`; no toca lo que se está escribiendo).
 - Prueba sin WhatsApp: `npm run panel:demo` (bot real con WhatsApp simulado, clientas inventadas, base en memoria; `demo` = administrador dueño de Costura, con IA simulada (nunca llama a la API), prompt en el flujo de costura (versión 1 del archivo y 2 del panel); `vale` = cuenta normal dueña de Prueba, sin prompts; «Tienda» sin dueña; clave `demo-panel-2026`).
 
+### MCP (2026-12-23)
+- Dos servidores MCP en el mismo proceso y dominio del panel: `/mcp` (cuentas normales, solo sus números) y `/mcp/admin` (administradores: todos los números, más cuentas, topes, permiso de IA, asignación y registro). Sin estado: un servidor por pedido (`@modelcontextprotocol/server`), con los protocolos 2025 y 2026-07-28.
+- Se entra con la cuenta del panel (OAuth 2.1: registro dinámico, PKCE, renovación de un solo uso). La página de permiso deja elegir entre solo consultar o también hacer cambios; se quita en «Conectar con Claude». Detalle en `docs/mcp.md`.
+
 ### Conexiones futuras
 Mixtas: algunas de la dueña, otras de personas de confianza que entran al panel con su clave.
 
@@ -182,6 +186,9 @@ Mixtas: algunas de la dueña, otras de personas de confianza que entran al panel
 | `panel_users` | id, username, name, password_hash, status (`pending`/`active`/`disabled`), is_admin, max_connections, ai_allowed (el administrador le permite usar la IA), request_note, approved_by, approved_at, last_login_at |
 | `panel_sessions` | token_hash (sha256 del token de la cookie), user_id, csrf_token, expires_at |
 | `auth_attempts` | kind (`login_failed`/`signup`), username, ip, created_at |
+| `mcp_clients` | id, name, redirect_json, used — programas registrados para pedir permiso (los que nadie usó se borran al día) |
+| `mcp_grants` | id, user_id, client_id, kind (`cliente`/`admin`), can_write, last_used_at — permisos dados; único (user, client, kind) |
+| `mcp_codes`, `mcp_tokens` | hash del código o token, permiso, vencimiento (código 5 min; acceso 1 h; renovación 60 días, de un uso) |
 | `panel_audit` | user_id, connection_id, action, detail_json, created_at |
 | `contacts` | id, connection_id, lid, phone, name — UNIQUE(connection_id, lid) y UNIQUE(connection_id, phone) |
 | `messages` | id, connection_id, contact_id, wa_message_id, direction, type, body, media_path, file_name, status (`sent`/`delivered`/`read`/`failed`), status_detail, sent_by (`flow`/`ai`/`human`/`contact`/`system`), offline, wa_timestamp, created_at — UNIQUE(connection_id, wa_message_id) |

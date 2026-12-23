@@ -17,6 +17,7 @@ import { salesAlerts } from '../alerts.js';
 import { getActiveAiContext } from '../../db/repos/ai-contexts.js';
 import { listFlowNames } from '../../db/repos/flows.js';
 import { AI_KEY_PATH, missingKeyText } from './ai-key.js';
+import { CONNECTORS_PATH } from './mcp.js';
 import { accountDir } from '../../flows/loader.js';
 import { avatar } from '../cards.js';
 import { columnChart } from '../charts.js';
@@ -255,6 +256,7 @@ export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void 
         : html`<div class="tarjeta agregar-tarjeta agregar-lleno"><strong>Llegaste a tu tope</strong>
             <small>${usageText(owned, user.max_connections)}. Elimina uno o pide que suban tu tope.</small></div>`;
     const keyButton = ctx.opts.aiKeys ? html`<a class="boton" href="${AI_KEY_PATH}">${icon('ia')} Clave de la IA</a>` : '';
+    const claudeButton = html`<a class="boton" href="${CONNECTORS_PATH}">${icon('compartir')} Conectar con Claude</a>`;
     // Solo si la cuenta ya escribió prompts: sin clave, la IA dejó de responderles a sus clientas.
     const noKey =
       user.ai_allowed === 1 && listFlowNames(db, user.id).some((n) => getActiveAiContext(db, user.id, n)) ? missingKeyText(ctx, user.id, user.id) : null;
@@ -266,7 +268,7 @@ export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void 
         title: 'Mis números',
         body: html`<div class="encabezado"><h1>Mis números</h1>
             <span class="sutil">${usageText(ids.length, user.max_connections)}</span>
-            <div class="acciones">${keyButton}</div></div>
+            <div class="acciones">${keyButton}${claudeButton}</div></div>
           ${keyAlert}
           ${ids.length === 0
             ? html`<section class="tarjeta vacio-grande">
@@ -290,7 +292,7 @@ export function connectionRoutes(app: FastifyInstance, ctx: PanelContext): void 
       title: 'Números',
       body: html`<div class="encabezado"><h1>Números</h1>
           <span class="sutil">${ids.length} ${ids.length === 1 ? 'número' : 'números'} en el panel</span>
-          <div class="acciones"><a class="boton" href="/cuentas">${icon('cuentas')} Administrar cuentas</a>${keyButton}</div></div>
+          <div class="acciones"><a class="boton" href="/cuentas">${icon('cuentas')} Administrar cuentas</a>${keyButton}${claudeButton}</div></div>
         ${keyAlert}
         ${groups.map(
           (g) => html`<section class="grupo-numeros" aria-labelledby="grupo-${g.u.id}">
