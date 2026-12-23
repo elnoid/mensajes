@@ -437,6 +437,23 @@ describe('con el cliente de Claude simulado', () => {
     expect(reply.system).toBe(replySystem(renderText(costura, { banco: BANCO_PRUEBA })));
   });
 
+  it('una nota de voz en medio del flujo se contesta al final, aunque Claude decida callar', async () => {
+    const claude = new FakeClaudeClient();
+    claude.handlers.plan = () => ({ decision: 'flujo' });
+    claude.handlers.reply = () => ({ respond: true, reply: '¿Me lo escribes? 🤍', needs_human: true, human_reason: 'nota de voz', answers_message: 1 });
+    const t = await iniciar({ claude });
+    const ia = () => listMessages(t.db, 'ventas').filter((m) => m.sent_by === 'ai').length;
+    await t.clienta('Quiero coser');
+    await t.advance(2 * S);
+    await t.clienta('sí');
+    await t.advance(4 * S);
+    expect(listAiCalls(t.db, 'ventas').map((c) => c.kind)).toEqual(['plan']);
+    await t.adapter('ventas').simulateMessage({ contact: CLIENTA, type: 'audio', pushName: 'Ana' });
+    await t.advance(2 * MIN);
+    expect(ia()).toBe(1);
+    expect(t.aClienta().at(-1)!.text).toBe('¿Me lo escribes? 🤍');
+  });
+
   it('límite diario de respuestas: avisa una sola vez', async () => {
     const claude = new FakeClaudeClient();
     claude.handlers.plan = () => ({ decision: 'al_final' });
