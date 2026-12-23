@@ -9,6 +9,7 @@ import { icon } from '../icons.js';
 import { APP_NAME, csrfField } from '../layout.js';
 
 const KIND_LABEL: Record<PushKind, { label: string; help: string }> = {
+  venta: { label: 'Venta nueva', help: 'Para que le pongas «Pagado» en WhatsApp Business: Meta solo la cuenta si la pones tú (números por QR).' },
   espera: { label: 'Alguien te espera', help: 'Te toca responder a ti, no al bot.' },
   comprobante: { label: 'Comprobante por revisar', help: 'El bot no pudo confirmarlo solo.' },
   vencer: { label: 'Por vencer', help: 'Quedan menos de 4 h para escribirle (solo números por la API oficial).' },

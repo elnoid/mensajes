@@ -127,10 +127,6 @@ describe('API oficial: envíos', () => {
     expect(sinValores!.json!.template).toEqual({ name: 'hola', language: { code: 'es' } });
   });
 
-  it('no tiene etiquetas ni rechaza llamadas (sin lanzar)', async () => {
-    const t = crear();
-    expect(await t.a.labelChat('56911111111@s.whatsapp.net', 'Pagado')).toEqual({ ok: false, reason: expect.stringMatching(/no maneja etiquetas/) });
-  });
 });
 
 describe('API oficial: avisos del webhook', () => {

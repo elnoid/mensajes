@@ -8,7 +8,6 @@ import {
   type Handler,
   type IncomingCall,
   type IncomingMessage,
-  type LabelResult,
   MAX_DOWNLOAD_BYTES,
   type MessageType,
   type OutgoingMedia,
@@ -232,10 +231,6 @@ export class CloudAdapter implements WhatsAppAdapter {
 
   /** La API no permite rechazar llamadas: suenan en el teléfono (con coexistencia) o se pierden. */
   async rejectCall(_call: IncomingCall): Promise<void> {}
-
-  async labelChat(_chatId: string, _label: string): Promise<LabelResult> {
-    return { ok: false, reason: 'la API oficial de WhatsApp no maneja etiquetas de WhatsApp Business' };
-  }
 
   async downloadMedia(msg: IncomingMessage): Promise<Buffer | null> {
     const mediaId = this.mediaByMessage.get(msg.id);

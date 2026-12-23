@@ -21,7 +21,7 @@ import {
   setAiSettings,
 } from '../db/repos/ai-settings.js';
 import { type ContactRow, getContact, toRef } from '../db/repos/contacts.js';
-import { lastEventSince, logFlowEvent } from '../db/repos/events.js';
+import { lastEventSince, logFlowEvent, SALE_TO_LABEL } from '../db/repos/events.js';
 import { countAiCalls } from '../db/repos/ai-calls.js';
 import { getMessageByWaId, hasIncomingAfter, incomingTextsAfter, listMessages, type MessageRow } from '../db/repos/messages.js';
 import { approvePayment, findOperationUsedByOther, insertPayment, listPayments } from '../db/repos/payments.js';
@@ -142,9 +142,6 @@ export class FlowEngine {
   private readonly jitter: number;
   private readonly definitions = new Map<number, FlowDefinition>();
   private activeFlows: FlowRow[] = [];
-  /** Etiquetas de WhatsApp a poner al terminar la transacción en curso (ver applyPendingLabels). */
-  private readonly pendingLabels: { run: FlowRunRow; contact: ContactRow; label: string }[] = [];
-
   constructor(private readonly opts: EngineOptions) {
     this.rt = opts.rt;
     this.random = opts.random ?? Math.random;
@@ -534,11 +531,16 @@ export class FlowEngine {
       else insertPayment(db, { connectionId, contactId: contact.id, flowRunId: run?.id ?? null, waMessageId, amount, status: 'valid', reason, at: arrived });
       if (receipt?.doubtful.tag) removeTag(db, connectionId, contact.id, receipt.doubtful.tag);
       markChatHandled(db, connectionId, contact.id, now);
+      // Lo que no pasa por la secuencia de «pagó» se avisa aquí (salvo que ya se haya avisado al pagar).
+      if (!sends && run?.status !== 'paid') this.saleToLabel(contact.id, run?.id ?? null);
       if (!run || !def || !receipt) return false;
       if (receipt.valid.tag) addTag(db, connectionId, contact.id, receipt.valid.tag, now);
       this.event(run, null, 'receipt_valid', { amount: amount ?? payment?.amount, manual: by });
       if (!sends) return false;
-      if (!isActiveStatus(run.status) && !reopenRun(db, connectionId, run.id)) return false;
+      if (!isActiveStatus(run.status) && !reopenRun(db, connectionId, run.id)) {
+        this.saleToLabel(contact.id, run.id);
+        return false;
+      }
       cancelRunJobs(db, connectionId, run.id, now);
       clearPause(db, connectionId, contact.id, now);
       updateRun(db, connectionId, run.id, { status: 'running', sequence: receipt.valid.sequence, step: null });
@@ -877,8 +879,7 @@ export class FlowEngine {
         }
       } else {
         this.stopRun(run, seq.end, 'secuencia_terminada');
-        // Pagó y ya se le envió todo: se marca también en WhatsApp Business (al salir de la transacción).
-        if (seq.end === 'paid') this.pendingLabels.push({ run, contact, label: def.receipt?.valid.tag ?? 'Pagado' });
+        if (seq.end === 'paid') this.saleToLabel(contact.id, run.id);
       }
       this.event(run, null, 'sequence_end', { sequence });
       for (const job of listPendingForContact(db, connectionId, contact.id, 'ai_reply')) {
@@ -956,22 +957,17 @@ export class FlowEngine {
    * cada job (esperarlo desde adentro sería un bloqueo circular).
    */
   private async afterAdvance(hint: PresenceHint, fromJob = false): Promise<void> {
-    await this.applyPendingLabels();
     if (hint) await this.rt.adapter.sendPresence(chatJidFor(toRef(hint.contact)), hint.presence).catch(() => {});
     if (!fromJob) await this.scheduler.runDue();
   }
 
-  /** Pone en WhatsApp las etiquetas pendientes (p. ej. «Pagado»). Un error no corta nada: queda anotado. */
-  private async applyPendingLabels(): Promise<void> {
-    const list = this.pendingLabels.splice(0);
-    for (const { run, contact, label } of list) {
-      const r = await this.rt.adapter.labelChat(chatJidFor(toRef(contact)), label).catch((err: unknown) => ({
-        ok: false as const,
-        reason: (err as Error).message,
-      }));
-      if (r.ok) this.event(run, null, 'wa_label', { etiqueta: label, creada: r.created });
-      else this.event(run, null, 'wa_label_failed', { etiqueta: label, motivo: r.reason });
-    }
+  /**
+   * Venta lista para la etiqueta «Pagado» de WhatsApp Business. La pone la dueña en el teléfono: Meta no
+   * cuenta la compra si la etiqueta la pone un dispositivo vinculado. `PushWatcher` le avisa con esto.
+   */
+  private saleToLabel(contactId: number, runId: number | null): void {
+    if (this.rt.adapter.official) return; // la API oficial no tiene etiquetas
+    logFlowEvent(this.rt.db, { connectionId: this.rt.connectionId, contactId, runId, event: SALE_TO_LABEL, at: this.rt.now() });
   }
 
   // ───────────────────────────── envíos ─────────────────────────────

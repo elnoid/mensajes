@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { salesToLabel } from '../../src/db/repos/events.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import { getChatState, setChatNote, setPause } from '../../src/db/repos/chat-state.js';
 import { findContactByPhone, upsertContact } from '../../src/db/repos/contacts.js';
@@ -214,6 +215,9 @@ describe('bandeja: archivos', () => {
 });
 
 describe('bandeja: aprobar un comprobante a mano', () => {
+  /** Ventas anotadas para avisar que hay que ponerles «Pagado». */
+  const porEtiquetar = () => salesToLabel(env.db, ['ventas'], new Date(0)).length;
+
   it('el dudoso pasa a válido, sigue la secuencia de «pagó» y no se repite', async () => {
     const { b, a } = await panel();
     await hastaElAporte();
@@ -245,6 +249,7 @@ describe('bandeja: aprobar un comprobante a mano', () => {
     await env.advance(10 * 60_000);
     expect(a.sent.length).toBe(enviados);
     expect(listPayments(env.db, 'ventas', ana.id)).toHaveLength(1);
+    expect(porEtiquetar()).toBe(1);
   });
 
   it('una imagen que llegó con el bot en pausa también se puede aprobar', async () => {
@@ -294,6 +299,7 @@ describe('bandeja: aprobar un comprobante a mano', () => {
     expect(res.headers.location).toContain('aviso=aporte_registrado');
     expect(a.sent.length).toBe(antes);
     expect(listPayments(env.db, 'ventas', bea.id)[0]).toMatchObject({ status: 'valid', amount: 4000 });
+    expect(porEtiquetar()).toBe(1);
   });
 });
 
