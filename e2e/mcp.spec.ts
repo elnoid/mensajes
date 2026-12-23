@@ -39,6 +39,8 @@ test('Claude pide permiso: entrar, permitir, volver al programa y quitarlo', asy
     await page.getByRole('link', { name: 'Conectar con Claude' }).click();
     await expect(page.getByText('consulta y hace cambios')).toBeVisible();
     await page.screenshot({ path: 'test-results/mcp-conectar.png', fullPage: true });
+    const [guide] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Descargar la guía' }).click()]);
+    expect(guide.suggestedFilename()).toBe('guia-alo-para-claude.md');
     page.on('dialog', (d) => void d.accept());
     await page.getByRole('button', { name: 'Quitar' }).click();
     await expect(page.getByText('Todavía no conectas nada.')).toBeVisible();

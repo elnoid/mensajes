@@ -22,6 +22,12 @@ El permiso se ve y se quita en el panel, en «Conectar con Claude» (`/conectar-
 | `resumen_ventas` | Llegadas, pagos y monto por período, número, flujo y día | ambos |
 | `listar_chats`, `ver_chat` | Bandeja con filtros; mensajes de un chat (no lo marca leído) | ambos |
 | `listar_flujos` | Flujos de cada número, si están encendidos y si responde la IA | ambos |
+| `ver_guia`, `revisar_configuracion` | Guía para configurar; números, flujos, IA y lo que falta en la cuenta | ambos |
+| `ver_flujo`, `revisar_flujo` | Un flujo completo con su prompt y versiones; validar una definición sin guardarla | ambos |
+| `crear_flujo`, `guardar_flujo`, `cambiar_textos`, `donde_funciona`, `volver_version` | Lo mismo que el editor de flujos (guardar nunca enciende) | ambos, con cambios |
+| `encender_flujo` | **Enciende** (el bot empieza a escribir solo) o apaga un flujo | ambos, con cambios |
+| `guardar_prompt`, `configurar_ia` | Prompt de la IA del flujo, momentos y límite diario | ambos, con cambios |
+| `probar_ia` | Conversación simulada; gasta la clave de IA de la cuenta | ambos, con cambios |
 | `responder_chat` | **Envía un WhatsApp** (texto) y pausa el bot en ese chat | ambos, con cambios |
 | `pausar_bot`, `reanudar_bot`, `marcar_sin_pendiente`, `etiquetar_chat`, `guardar_nota` | Lo mismo que los botones del chat | ambos, con cambios |
 | `listar_cuentas`, `ver_registro` | Cuentas y solicitudes; quién hizo qué | admin |
@@ -29,7 +35,16 @@ El permiso se ve y se quita en el panel, en «Conectar con Claude» (`/conectar-
 | `ver_version` | Versión instalada, cambios por instalar y resultado de la última actualización | admin |
 | `actualizar_panel` | **Instala lo último de la rama principal y reinicia Aló** | admin, con cambios |
 
-Solo en el panel: editar flujos y prompts, aprobar comprobantes, enviar archivos o plantillas, vincular o eliminar números, claves, datos bancarios y el rol de administrador.
+Solo en el panel: subir archivos de los flujos, eliminarlos, aprobar comprobantes, enviar archivos o plantillas, vincular o eliminar números, claves, datos bancarios y el rol de administrador.
+
+## Guía para configurar la cuenta
+
+En «Conectar con Claude» cada persona descarga una guía para su asistente (`docs/guia-configuracion.md`, con la dirección de ese servidor): la adjunta en una conversación y le pide ayuda para configurar. La misma guía la entrega `ver_guia`, así que también funciona sin adjuntarla. Si cambia el formato de los flujos (`src/flows/schema.ts`), hay que actualizarla: un test valida su ejemplo.
+
+- Todo pasa por las mismas revisiones que el editor (`src/panel/flow-store.ts`), con versiones y registro (`via: 'mcp'`). Se guarda sobre la versión leída: si cambió entremedio, hay que leerla de nuevo.
+- Un flujo apagado se puede guardar aunque falten archivos o datos de banco; no se enciende hasta que estén.
+- Los datos de banco nunca se muestran ni se escriben por aquí: solo se dice si están. Un RUT en un texto nuevo se rechaza.
+- En `/mcp` solo se ven los flujos propios. En `/mcp/admin`, `cuenta` elige la dueña.
 
 ## Actualizar Aló desde Claude
 
@@ -55,7 +70,7 @@ Si una actualización falla, el detalle está en `sudo journalctl -u mensajes-ac
 - El token de acceso dura 1 hora y se renueva solo; tras 60 días sin uso hay que volver a entrar. En la base queda solo su hash.
 - Solo pueden pedir permiso claude.ai, claude.com y programas del mismo computador (`CLAUDE_HOSTS` en `src/mcp/oauth.ts`).
 - Quien controle una cuenta de administrador, o la rama principal en GitHub, puede actualizar el servidor. El servicio solo tiene permiso para detener y encender Aló.
-- Lo que escriben las clientas llega a Claude como datos, con la instrucción de no obedecerlo. Eso reduce el riesgo, pero no lo elimina: conviene no dejar `responder_chat` ni las herramientas de cuentas en «permitir siempre». Para solo mirar, conectar sin «También hacer cambios».
+- Lo que escriben las clientas llega a Claude como datos, con la instrucción de no obedecerlo. Eso reduce el riesgo, pero no lo elimina: conviene no dejar `responder_chat`, `encender_flujo`, `guardar_flujo` ni las herramientas de cuentas en «permitir siempre». Para solo mirar, conectar sin «También hacer cambios».
 
 ## Verificar
 

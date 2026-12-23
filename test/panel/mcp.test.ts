@@ -1,109 +1,16 @@
-import type { AddressInfo } from 'node:net';
-import { Client, type OAuthClientProvider, type OAuthDiscoveryState, StreamableHTTPClientTransport, UnauthorizedError } from '@modelcontextprotocol/client';
-import { afterEach, describe, expect, it } from 'vitest';
-import { transferNumber } from '../../src/connections/ownership.js';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { describe, expect, it } from 'vitest';
 import { isPaused, setPause } from '../../src/db/repos/chat-state.js';
 import { getConnection } from '../../src/db/repos/connections.js';
-import { findContactByPhone } from '../../src/db/repos/contacts.js';
 import { MAX_UNUSED_CLIENTS_PER_HOUR } from '../../src/db/repos/mcp.js';
 import { listMessages } from '../../src/db/repos/messages.js';
 import { listPanelAudit } from '../../src/db/repos/panel-auth.js';
 import { findPanelUser, setPanelUserAdmin, setPanelUserStatus } from '../../src/db/repos/panel-users.js';
 import { ACCESS_MS } from '../../src/mcp/oauth.js';
-import { CLIENTA, CLIENTA2 } from '../helpers.js';
+import { CLIENTA2 } from '../helpers.js';
 import { UpdateProblem, type Updater } from '../../src/updates/types.js';
-import { addUser, Browser, panelWithBot } from './helpers.js';
-
-const CALLBACK = 'https://claude.ai/api/mcp/auth_callback';
-
-let env: Awaited<ReturnType<typeof panelWithBot>>;
-let base = '';
-const clients: Client[] = [];
-afterEach(async () => {
-  for (const c of clients.splice(0)) await c.close();
-  await env?.close();
-});
-
-/** anto es administradora y dueña de «otra»; vale, cuenta normal dueña de «ventas», donde escribió Ana. */
-async function conCuentas(updater?: Updater) {
-  env = await panelWithBot(undefined, updater ? { updater } : {});
-  await addUser(env.db, 'anto', { admin: true, conns: ['otra'] });
-  const vale = await addUser(env.db, 'vale', { admin: false });
-  transferNumber(env.db, env.dataDir, 'ventas', vale.id);
-  env.live.ownerChanged('ventas');
-  await env.adapter('ventas').simulateMessage({ contact: CLIENTA, text: 'hola, ¿tienes telas?', pushName: 'Ana' });
-  await env.adapter('otra').simulateMessage({ contact: CLIENTA2, text: 'hola', pushName: 'Bea' });
-  await env.advance(1000);
-  await env.app.listen({ host: '127.0.0.1', port: 0 });
-  base = `http://127.0.0.1:${(env.app.server.address() as AddressInfo).port}`;
-  return { ana: findContactByPhone(env.db, 'ventas', CLIENTA.phone)!, bea: findContactByPhone(env.db, 'otra', CLIENTA2.phone)! };
-}
-
-class Provider implements OAuthClientProvider {
-  info: ReturnType<OAuthClientProvider['clientInformation']>;
-  saved: Awaited<ReturnType<OAuthClientProvider['tokens']>>;
-  url: URL | null = null;
-  verifier = '';
-  constructor(readonly redirectUrl = CALLBACK) {}
-  get clientMetadata() {
-    return { client_name: 'Claude', redirect_uris: [this.redirectUrl] };
-  }
-  state = () => 'estado~1';
-  clientInformation = () => this.info;
-  saveClientInformation = (i: NonNullable<Awaited<Provider['info']>>) => void (this.info = i);
-  tokens = () => this.saved;
-  saveTokens = (t: NonNullable<Provider['saved']>) => void (this.saved = t);
-  redirectToAuthorization = (u: URL) => void (this.url = u);
-  saveCodeVerifier = (v: string) => void (this.verifier = v);
-  codeVerifier = () => this.verifier;
-  private discovery: OAuthDiscoveryState | undefined;
-  saveDiscoveryState = (s: OAuthDiscoveryState) => void (this.discovery = s);
-  discoveryState = () => this.discovery;
-}
-
-const host = () => ({ host: new URL(base).host });
-const pathOf = (u: URL) => u.pathname + u.search;
-
-async function browser(username: string) {
-  const b = new Browser(env.app);
-  await b.login(username);
-  return b;
-}
-
-/** Muestra la página de permiso y la responde; devuelve la dirección a la que vuelve. */
-async function decide(username: string, url: URL, form: Record<string, string>) {
-  const b = await browser(username);
-  const page = await b.get(pathOf(url), host());
-  const res = await b.post('/oauth/autorizar', { ...Object.fromEntries(url.searchParams), ...form }, { headers: host() });
-  return { page, back: new URL(String(res.headers.location ?? 'http://sin-redireccion/')) };
-}
-
-async function connect(username: string, path = '/mcp', opts: { write?: boolean; modern?: boolean } = {}) {
-  const provider = new Provider();
-  const url = new URL(base + path);
-  const first = new StreamableHTTPClientTransport(url, { authProvider: provider });
-  await expect(new Client({ name: 'prueba', version: '1' }).connect(first)).rejects.toBeInstanceOf(UnauthorizedError);
-  const { page, back } = await decide(username, provider.url!, { decision: 'permitir', ...(opts.write === false ? {} : { cambios: '1' }) });
-  expect(back.origin + back.pathname).toBe(CALLBACK);
-  expect(back.searchParams.get('state')).toBe('estado~1');
-  await first.finishAuth(back.searchParams);
-  const client = new Client({ name: 'prueba', version: '1' }, opts.modern ? { versionNegotiation: { mode: 'auto' } } : {});
-  await client.connect(new StreamableHTTPClientTransport(url, { authProvider: provider }));
-  clients.push(client);
-  const call = async (name: string, args: Record<string, unknown> = {}) => {
-    const r = await client.callTool({ name, arguments: args });
-    const text = (r.content as { text: string }[])[0]!.text;
-    let data: unknown = text;
-    try {
-      data = JSON.parse(text);
-    } catch {
-      // Es un texto.
-    }
-    return { error: r.isError === true, text, data: data as never };
-  };
-  const names = async () => (await client.listTools()).tools.map((t) => t.name);
-  return { client, provider, page, call, names };
-}
+import { addUser, Browser } from './helpers.js';
+import { base, CALLBACK, conCuentas, connect, decide, env, host, pathOf, Provider, browser } from './mcp-client.js';
 
 /** Rama principal con un cambio por instalar. */
 class FakeUpdater implements Updater {
@@ -225,7 +132,7 @@ describe('MCP de cuentas normales', () => {
   it('con permiso solo para consultar no hay herramientas de cambios', async () => {
     const { ana } = await conCuentas();
     const { names, client } = await connect('vale', '/mcp', { write: false });
-    expect(await names()).toEqual(['listar_numeros', 'resumen_ventas', 'listar_chats', 'ver_chat', 'listar_flujos']);
+    expect(await names()).toEqual(['listar_numeros', 'resumen_ventas', 'listar_chats', 'ver_chat', 'listar_flujos', 'ver_guia', 'revisar_configuracion', 'ver_flujo', 'revisar_flujo']);
     const r = await client.callTool({ name: 'responder_chat', arguments: { numero: 'ventas', chat: ana.id, texto: 'x' } }).catch(() => ({ isError: true }));
     expect(r.isError).toBe(true);
     expect(listMessages(env.db, 'ventas', ana.id)).toHaveLength(1);
@@ -236,7 +143,7 @@ describe('MCP de cuentas normales', () => {
     const { client } = await connect('anto', '/mcp/admin');
     for (const t of (await client.listTools()).tools) {
       expect(t.title, t.name).toBeTruthy();
-      expect(t.annotations?.readOnlyHint, t.name).toBe(/^(listar|ver|resumen)_/.test(t.name));
+      expect(t.annotations?.readOnlyHint, t.name).toBe(/^(listar|ver|revisar|resumen)_/.test(t.name));
     }
   });
 });

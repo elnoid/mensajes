@@ -221,7 +221,7 @@ export function numberTools(kit: McpToolkit): void {
     'listar_flujos',
     {
       title: 'Ver flujos',
-      description: 'Flujos automáticos que funcionan en cada número: si están encendidos, con qué frases empiezan y si responde la IA. Para editarlos hay que entrar al panel.',
+      description: 'Flujos automáticos que funcionan en cada número: si están encendidos, con qué frases empiezan y si responde la IA. Para ver o editar uno completo, ver_flujo.',
       input: z.object({ numero: numeroOpcional }),
       effect: 'leer',
     },

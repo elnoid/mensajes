@@ -3,7 +3,7 @@ import { insertAiCall } from '../../src/db/repos/ai-calls.js';
 import { savePanelAiContext } from '../../src/db/repos/ai-contexts.js';
 import { setAiStage, setPanelUserAiAllowed } from '../../src/db/repos/ai-settings.js';
 import { listMessages } from '../../src/db/repos/messages.js';
-import { MAX_TEST_CALLS_PER_DAY } from '../../src/panel/routes/ai-test.js';
+import { MAX_TEST_CALLS_PER_DAY } from '../../src/panel/ai-test-turn.js';
 import { BANCO_PRUEBA } from '../fixtures.js';
 import { addUser, Browser, panelWithBot } from './helpers.js';
 

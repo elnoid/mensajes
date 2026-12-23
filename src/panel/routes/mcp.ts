@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { deleteMcpGrant, getMcpClient, listMcpGrants, type McpClientRow, type McpKind, registerMcpClient } from '../../db/repos/mcp.js';
 import { logPanelAction } from '../../db/repos/panel-auth.js';
 import { isAdmin } from '../../db/repos/panel-users.js';
+import { setupGuide } from '../../mcp/guide.js';
 import { allowedRedirect, authenticate, createCode, exchange, kindOfResource, matchesRedirect, MCP_PATHS, revoke, SCOPES } from '../../mcp/oauth.js';
 import { buildMcpServer } from '../../mcp/server.js';
 import { field, type PanelContext, query } from '../context.js';
@@ -14,6 +15,7 @@ import { csrfField } from '../layout.js';
 import { errorPage, PANEL_CSP } from '../server.js';
 
 export const CONNECTORS_PATH = '/conectar-claude';
+const GUIDE_PATH = `${CONNECTORS_PATH}/guia`;
 const AUTHORIZE_PATH = '/oauth/autorizar';
 const PRM = '/.well-known/oauth-protected-resource';
 const ASM = '/.well-known/oauth-authorization-server';
@@ -200,8 +202,8 @@ export function mcpRoutes(app: FastifyInstance, ctx: PanelContext): void {
           ${ask.mayWrite
             ? html`<label class="casilla"><input type="checkbox" name="cambios" value="1" checked>
                 <span>También hacer cambios<small>${ask.kind === 'admin'
-                  ? 'Enviar mensajes de WhatsApp, pausar el bot, aprobar cuentas, quitar accesos y asignar números.'
-                  : 'Enviar mensajes de WhatsApp a tu nombre, pausar el bot, y poner etiquetas y notas.'}</small></span></label>`
+                  ? 'Enviar mensajes de WhatsApp, pausar el bot, editar y encender flujos y su IA, aprobar cuentas, quitar accesos y asignar números.'
+                  : 'Enviar mensajes de WhatsApp a tu nombre, pausar el bot, editar y encender tus flujos y su IA, y poner etiquetas y notas.'}</small></span></label>`
             : ''}
           <button class="primario" name="decision" value="permitir">Permitir</button>
           <button name="decision" value="cancelar">Cancelar</button>
@@ -246,6 +248,12 @@ export function mcpRoutes(app: FastifyInstance, ctx: PanelContext): void {
             </ol>
             <p class="ayuda">Lo que Claude consulta (chats, nombres y teléfonos) queda en tu conversación con Claude.</p>
           </section>
+          <section class="tarjeta" id="guia">
+            <h2>Configurar Aló con Claude</h2>
+            <p>Descarga la guía, adjúntala en una conversación con Claude y pídele que te ayude a configurar todo: te hace preguntas,
+              escribe tus flujos y el prompt de la IA, y los deja apagados hasta que los apruebes.</p>
+            <a class="boton" href="${GUIDE_PATH}" download hx-boost="false">${icon('descargar')} Descargar la guía</a>
+          </section>
           <section class="tarjeta" id="permisos">
             <h2>Permisos dados</h2>
             ${grants.length === 0
@@ -260,6 +268,14 @@ export function mcpRoutes(app: FastifyInstance, ctx: PanelContext): void {
         </div>`,
     });
   });
+
+  /** La guía para el asistente de cada persona, con la dirección de este servidor. */
+  app.get(GUIDE_PATH, (req, reply) =>
+    reply
+      .type('text/markdown; charset=utf-8')
+      .header('content-disposition', 'attachment; filename="guia-alo-para-claude.md"')
+      .send(setupGuide(baseUrl(req) + MCP_PATHS.cliente)),
+  );
 
   app.post(`${CONNECTORS_PATH}/quitar`, (req, reply) => {
     if (deleteMcpGrant(db, Number(field(req.body, 'permiso')) || 0, req.user!.id)) {

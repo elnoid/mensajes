@@ -3,7 +3,6 @@ import path from 'node:path';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   activateFlowVersion,
-  addFlowTarget,
   type FlowOwner,
   flowOwnerOf,
   type FlowRow,
@@ -12,8 +11,6 @@ import {
   listFlowNames,
   listFlowTargets,
   listFlowVersions,
-  savePanelFlowVersion,
-  setFlowTargets,
 } from '../../db/repos/flows.js';
 import { getActiveAiContext } from '../../db/repos/ai-contexts.js';
 import { AI_FLOW_STAGES, aiStageOn } from '../../db/repos/ai-settings.js';
@@ -22,8 +19,6 @@ import { getPanelUser } from '../../db/repos/panel-users.js';
 import {
   accountDir,
   accountMediaDir,
-  checkFlowResources,
-  flowVariables,
   parseFlowDefinition,
   PLACEHOLDER,
   readFlowBank,
@@ -32,7 +27,8 @@ import {
 } from '../../flows/loader.js';
 import { type FlowDefinition, isWaitStep, type Step } from '../../flows/schema.js';
 import { field, fields, type PanelContext, query } from '../context.js';
-import { flowNumbers, triggerConflicts } from '../flow-places.js';
+import { flowNumbers } from '../flow-places.js';
+import { type FlowLog, FlowStore, type FlowValidation } from '../flow-store.js';
 import {
   applyAction,
   applyFields,
@@ -40,15 +36,12 @@ import {
   uploadAccept,
   diffFlows,
   dropEmptyCaptions,
-  flowSlug,
   flowTitle,
-  flowWarnings,
   friendlyProblems,
   INTENT_TEXT,
   LONG_UNITS,
   listMedia,
   type MediaFiles,
-  newFlow,
   orderedSequences,
   parseDraft,
   PAUSE_UNITS,
@@ -68,8 +61,6 @@ import { acceptUploads, mediaType, uploadsOf } from '../uploads.js';
 import { requireConnection } from './connections.js';
 import { cloudInfo } from '../../whatsapp/cloud/credentials.js';
 
-
-type Validation = { problems: string[]; warnings: string[]; definition?: FlowDefinition; json?: string; hash?: string };
 
 /** Filas aproximadas de un texto (con field-sizing el navegador las ajusta solo). */
 const rowsFor = (text: string): number =>
@@ -101,16 +92,10 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
   /** Media de la cuenta dueña del número (la comparten todos sus flujos y números). */
   const mediaDirOf = (conn: string): string => accountMediaDir(dataDir, flowOwnerOf(db, conn));
 
-  /** Números de la cuenta cuyo config.json lista el flujo: ahí funciona siempre (lo decide el servidor). */
-  const lockedTargets = (owner: FlowOwner, name: string): string[] =>
-    flowNumbers(db, owner)
-      .filter((c) => ctx.opts.live.setup(c.id)?.flows.some((f) => f.definition.name === name))
-      .map((c) => c.id);
-
-  /** Tras un cambio en los flujos de la cuenta, cada número que corre recarga los suyos. */
-  const reloadOwner = (owner: FlowOwner) => {
-    for (const c of flowNumbers(db, owner)) ctx.opts.live.reloadFlows(c.id);
-  };
+  const store = new FlowStore(ctx.opts);
+  const variablesOf = (conn: string) => ctx.opts.live.setup(conn)?.variables ?? null;
+  const logger = (req: FastifyRequest, conn: string): FlowLog => (action, detail) =>
+    logPanelAction(db, { userId: req.user!.id, connectionId: conn, action, detail, at: ctx.now() });
 
   const flowFor = (
     req: FastifyRequest,
@@ -126,32 +111,6 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
       return null;
     }
     return { conn, owner, name, active };
-  };
-
-  /**
-   * Valida igual que al arrancar (esquema, nombre, archivos de media y variables de la cuenta) y que
-   * sus frases no choquen con otro flujo encendido en los números donde funciona.
-   */
-  const validate = (conn: string, owner: FlowOwner, name: string, raw: unknown, base: FlowDefinition): Validation => {
-    const { flow, issues } = parseFlowDefinition(raw);
-    if (!flow) return { problems: issues.map((i) => (i.path ? `${i.path}: ${i.message}` : i.message)), warnings: [] };
-    const problems: string[] = [];
-    const warnings = flowWarnings(base, flow.definition);
-    if (flow.definition.name !== name) problems.push(`el "name" debe seguir siendo "${name}"`);
-    const setup = ctx.opts.live.setup(conn);
-    if (setup) {
-      problems.push(
-        ...checkFlowResources(flow.definition, {
-          variables: flowVariables(accountDir(dataDir, owner), setup.variables, name),
-          mediaDir: accountMediaDir(dataDir, owner),
-          configDir: accountDir(dataDir, owner),
-        }),
-      );
-    } else {
-      warnings.push('Este número no está corriendo: no se pudo revisar que existan los archivos y variables.');
-    }
-    problems.push(...triggerConflicts(db, owner, name, flow.definition, listFlowTargets(db, owner, name)));
-    return { problems, warnings, definition: flow.definition, json: flow.json, hash: flow.hash };
   };
 
   const authorName = (row: FlowRow): string =>
@@ -243,25 +202,12 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
     const conn = requireConnection(ctx, req, reply);
     if (!conn) return reply;
     const owner = flowOwnerOf(db, conn);
-    const title = field(req.body, 'nombre').trim();
-    const trigger = field(req.body, 'frase').trim().toLowerCase();
-    const slug = flowSlug(title);
-    const problems: string[] = [];
-    if (!slug) problems.push('Escribe un nombre con letras o números.');
-    else if (listFlowNames(db, owner).includes(slug)) problems.push('Ya existe un flujo con ese nombre en tu cuenta.');
-    if (!trigger) problems.push('Escribe la frase que inicia el flujo.');
-    const parsed = problems.length ? null : parseFlowDefinition(newFlow(slug, title, trigger)).flow;
-    if (!parsed) {
+    const r = store.create(owner, field(req.body, 'nombre').trim(), field(req.body, 'frase'), [conn], req.user!.id, logger(req, conn));
+    if ('problems' in r) {
       reply.code(422);
-      return listPage(req, reply, conn, { problems: problems.length ? problems : ['No se pudo crear el flujo.'], body: req.body });
+      return listPage(req, reply, conn, { problems: r.problems, body: req.body });
     }
-    db.transaction(() => {
-      savePanelFlowVersion(db, owner, slug, parsed.json, parsed.hash, req.user!.id);
-      addFlowTarget(db, owner, slug, conn);
-    })();
-    ctx.opts.live.reloadFlows(conn);
-    logPanelAction(db, { userId: req.user!.id, connectionId: conn, action: 'crear_flujo', detail: { flujo: slug }, at: ctx.now() });
-    return reply.redirect(`/c/${conn}/flujos/${slug}?aviso=flujo_creado`, 303);
+    return reply.redirect(`/c/${conn}/flujos/${r.slug}?aviso=flujo_creado`, 303);
   });
 
   // ───────────────────────────── editor ─────────────────────────────
@@ -571,7 +517,7 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
     const [latest, ...older] = versions;
     const numbers = flowNumbers(db, o.owner);
     const targets = new Set(listFlowTargets(db, o.owner, o.name));
-    const locked = new Set(lockedTargets(o.owner, o.name));
+    const locked = new Set(store.lockedTargets(o.owner, o.name));
     o.showTemplates =
       Object.keys(draft.templates ?? {}).length > 0 || [o.conn, ...targets].some((id) => cloudInfo(dataDir, id).cloud);
     const form: Html = o.advanced
@@ -714,21 +660,6 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
     return true;
   };
 
-  /** Guarda una versión ya validada, la activa en los bots y la anota en la auditoría (null si no cambió nada). */
-  const commitFlow = (req: FastifyRequest, conn: string, owner: FlowOwner, name: string, base: FlowDefinition, v: Validation) => {
-    const row = savePanelFlowVersion(db, owner, name, v.json!, v.hash!, req.user!.id);
-    if (!row) return null;
-    reloadOwner(owner);
-    logPanelAction(db, {
-      userId: req.user!.id,
-      connectionId: conn,
-      action: 'guardar_flujo',
-      detail: { flujo: name, version: row.version, cambios: diffFlows(base, v.definition!).map((d) => d.label) },
-      at: ctx.now(),
-    });
-    return row;
-  };
-
   const review = async (req: FastifyRequest, reply: FastifyReply) => {
     const found = flowFor(req, reply);
     if (!found) return reply;
@@ -772,7 +703,7 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
       pre.push(...friendlyProblems(draft));
       raw = draft;
     }
-    const v = pre.length ? { problems: pre, warnings: [] } : validate(conn, owner, name, raw, base);
+    const v = pre.length ? { problems: pre, warnings: [] } : store.validate(owner, name, raw, base, variablesOf(conn));
     if (v.problems.length > 0 || !v.definition) {
       reply.code(422);
       return editor(req, reply, {
@@ -802,7 +733,7 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
           ...(draft ? { draft } : {}),
         });
       }
-      const row = commitFlow(req, conn, owner, name, base, v);
+      const row = store.commit(owner, name, base, v, req.user!.id, logger(req, conn));
       const lista = view === 'lista' ? '&modo=lista' : '';
       if (!row) return reply.redirect(`/c/${conn}/flujos/${name}?aviso=sin_cambios${lista}`, 303);
       if (!v.warnings.length) return reply.redirect(`/c/${conn}/flujos/${name}?aviso=flujo_guardado${lista}`, 303);
@@ -897,11 +828,11 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
       return errorPage(ctx, req, reply, 400, 'El flujo enviado no es válido.');
     }
     const base = JSON.parse(active.definition_json) as FlowDefinition;
-    const v = validate(conn, owner, name, raw, base);
+    const v = store.validate(owner, name, raw, base, variablesOf(conn));
     if (v.problems.length > 0 || !v.json || !v.hash) {
       return errorPage(ctx, req, reply, 422, `No se guardó: ${v.problems.join('; ')}`);
     }
-    const row = commitFlow(req, conn, owner, name, base, v);
+    const row = store.commit(owner, name, base, v, req.user!.id, logger(req, conn));
     if (!row) return reply.redirect(`/c/${conn}/flujos/${name}?aviso=sin_cambios`, 303);
     return reply.redirect(`/c/${conn}/flujos/${name}?aviso=flujo_guardado`, 303);
   });
@@ -918,8 +849,8 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
     if (on) delete next.enabled;
     else next.enabled = false;
     // Encender revisa lo mismo que guardar (archivos, datos y frases que choquen); apagar siempre se puede.
-    let checked: Validation;
-    if (on) checked = validate(conn, owner, name, next, base);
+    let checked: FlowValidation;
+    if (on) checked = store.validate(owner, name, next, base, variablesOf(conn));
     else {
       const { flow } = parseFlowDefinition(next);
       checked = flow
@@ -929,7 +860,7 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
     if (checked.problems.length > 0 || !checked.json) {
       return errorPage(ctx, req, reply, 422, `No se pudo cambiar «${flowTitle(name, base)}»: ${checked.problems.join('; ')}`);
     }
-    const row = commitFlow(req, conn, owner, name, base, checked);
+    const row = store.commit(owner, name, base, checked, req.user!.id, logger(req, conn));
     if (!row) return reply.redirect(`${back}?aviso=sin_cambios`, 303);
     return reply.redirect(`${back}?aviso=${on ? 'flujo_encendido' : 'flujo_apagado'}`, 303);
   });
@@ -941,12 +872,12 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
     const target = getFlowVersion(db, owner, name, Number((req.params as { version: string }).version));
     if (!target) return errorPage(ctx, req, reply, 404, 'Esa versión no existe.');
     const def = JSON.parse(target.definition_json) as FlowDefinition;
-    const v = validate(conn, owner, name, def, JSON.parse(active.definition_json) as FlowDefinition);
+    const v = store.validate(owner, name, def, JSON.parse(active.definition_json) as FlowDefinition, variablesOf(conn));
     if (v.problems.length > 0) {
       return errorPage(ctx, req, reply, 422, `No se puede activar v${target.version}: ${v.problems.join('; ')}`);
     }
     activateFlowVersion(db, owner, name, target.version);
-    reloadOwner(owner);
+    store.reload(owner);
     logPanelAction(db, {
       userId: req.user!.id,
       connectionId: conn,
@@ -957,24 +888,16 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
     return reply.redirect(`/c/${conn}/flujos/${name}?aviso=flujo_activado`, 303);
   });
 
-  /** «Dónde funciona»: solo números vigentes de la cuenta; los que pide config.json quedan siempre. */
   app.post('/c/:conn/flujos/:name/donde', (req, reply) => {
     const found = flowFor(req, reply);
     if (!found) return reply;
     const { conn, owner, name, active } = found;
     const sent = fields(req.body, 'numero');
-    const allowed = new Set(flowNumbers(db, owner).map((c) => c.id));
-    const chosen = [...new Set([...sent.filter((id) => allowed.has(id)), ...lockedTargets(owner, name)])];
-    const problems = triggerConflicts(db, owner, name, JSON.parse(active.definition_json) as FlowDefinition, chosen);
+    const { problems } = store.setPlaces(owner, name, JSON.parse(active.definition_json) as FlowDefinition, sent, logger(req, conn));
     if (problems.length > 0) {
       reply.code(422);
       return editor(req, reply, { conn, owner, name, base: active, advanced: false, problems });
     }
-    // Se conservan los números eliminados que ya estaban marcados (no se ven, pero guardan el historial).
-    const archived = listFlowTargets(db, owner, name).filter((id) => !allowed.has(id));
-    setFlowTargets(db, owner, name, [...chosen, ...archived]);
-    reloadOwner(owner);
-    logPanelAction(db, { userId: req.user!.id, connectionId: conn, action: 'donde_flujo', detail: { flujo: name, numeros: chosen }, at: ctx.now() });
     return reply.redirect(`/c/${conn}/flujos/${name}?aviso=donde_guardado#donde`, 303);
   });
 
