@@ -27,6 +27,8 @@ const EnvSchema = z.object({
   /** App de Meta para «Conectar con Facebook» (ver docs/meta-ads.md). */
   META_APP_ID: z.string().optional(),
   META_CONFIG_ID: z.string().optional(),
+  /** Rama que se instala al actualizar desde el MCP; la pone instalar.sh en el servicio. Sin ella no se ofrece. */
+  ACTUALIZADOR_RAMA: z.string().regex(/^[\w][\w./-]*$/).optional(),
 });
 
 const META_LOGIN_VARS = ['META_APP_ID', 'META_APP_SECRET', 'META_CONFIG_ID', 'PANEL_URL'] as const;
@@ -44,6 +46,8 @@ export type Config = {
   meta: { appSecret: string | null; verifyToken: string | null; graphVersion: string };
   /** «Conectar con Facebook» en la página Meta Ads; null si no está configurado. */
   metaLogin: MetaLoginSettings | null;
+  /** Rama principal, si este servidor se puede actualizar desde el MCP de administradores. */
+  updateBranch: string | null;
 };
 
 /** Identificador de conexión: minúsculas, dígitos, guion y guion bajo (se usa en rutas de disco). */
@@ -74,6 +78,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, envFile = '.env
       graphVersion: parsed.META_GRAPH_VERSION,
     },
     metaLogin: metaLoginSettings(parsed),
+    updateBranch: parsed.ACTUALIZADOR_RAMA ?? null,
   };
 }
 

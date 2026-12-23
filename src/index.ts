@@ -23,6 +23,7 @@ import { type ConnectionSetup, FlowConfigError, loadConnectionSetup } from './fl
 import { flowOwnerOf } from './db/repos/flows.js';
 import { countPanelUsers } from './db/repos/panel-users.js';
 import { liveFromManager, startPanel } from './panel/start.js';
+import { GitUpdater } from './updates/git-updater.js';
 import { BaileysAdapter } from './whatsapp/baileys/baileys-adapter.js';
 import { MetaAppConfig } from './whatsapp/cloud/app-config.js';
 import { CloudAdapter, subscribeCloudApp, verifyCloudCredentials } from './whatsapp/cloud/cloud-adapter.js';
@@ -139,6 +140,7 @@ async function main(): Promise<void> {
           metaAds: new GraphMetaAdsClient(),
           fx: new HttpFxSource(),
           ...(config.metaLogin ? { metaLogin: new GraphMetaLogin(config.metaLogin) } : {}),
+          ...(config.updateBranch ? { updater: new GitUpdater({ repoDir: process.cwd(), dataDir: config.dataDir, branch: config.updateBranch }) } : {}),
           host: config.panel.host,
           port: config.panel.port,
           metaWebhook: { hub: cloudHub, app: metaApp },

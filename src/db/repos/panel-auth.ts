@@ -107,3 +107,13 @@ export function listPanelAudit(db: DB, connectionId?: string): PanelAuditRow[] {
     .prepare('SELECT * FROM panel_audit WHERE (? IS NULL OR connection_id = ?) ORDER BY id')
     .all(connectionId ?? null, connectionId ?? null) as PanelAuditRow[];
 }
+
+/** Últimas acciones de todo el panel (de la más nueva a la más antigua), con el usuario que las hizo. */
+export function listRecentAudit(db: DB, limit: number, username?: string): (PanelAuditRow & { username: string | null })[] {
+  return db
+    .prepare(
+      `SELECT a.*, u.username FROM panel_audit a LEFT JOIN panel_users u ON u.id = a.user_id
+       WHERE (@username IS NULL OR u.username = @username) ORDER BY a.id DESC LIMIT @limit`,
+    )
+    .all({ limit, username: username ?? null }) as (PanelAuditRow & { username: string | null })[];
+}

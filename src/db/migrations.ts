@@ -556,4 +556,45 @@ export const migrations: string[] = [
   UPDATE scheduled_jobs SET status = 'cancelled', updated_at = ${NOW} WHERE kind = 'reminder' AND status IN ('pending', 'running');
   DELETE FROM ai_stages_off WHERE stage = 'asking_when';
   `,
+  // 19: MCP (Claude usa Aló en nombre de una cuenta, pedido del 2026-12-23): programas registrados, permisos que dio
+  // cada cuenta (en qué MCP y si puede hacer cambios), códigos de un uso y tokens. De códigos y tokens, solo el hash.
+  // Son de la cuenta, no de un número: sin connection_id.
+  `
+  CREATE TABLE IF NOT EXISTS mcp_clients (
+    id            TEXT PRIMARY KEY,
+    name          TEXT NOT NULL,
+    redirect_json TEXT NOT NULL,
+    used          INTEGER NOT NULL DEFAULT 0,
+    created_at    TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS mcp_grants (
+    id           INTEGER PRIMARY KEY,
+    user_id      INTEGER NOT NULL REFERENCES panel_users(id) ON DELETE CASCADE,
+    client_id    TEXT NOT NULL REFERENCES mcp_clients(id) ON DELETE CASCADE,
+    kind         TEXT NOT NULL CHECK (kind IN ('cliente', 'admin')),
+    can_write    INTEGER NOT NULL,
+    created_at   TEXT NOT NULL,
+    last_used_at TEXT,
+    UNIQUE (user_id, client_id, kind)
+  );
+  CREATE TABLE IF NOT EXISTS mcp_codes (
+    code_hash    TEXT PRIMARY KEY,
+    user_id      INTEGER NOT NULL REFERENCES panel_users(id) ON DELETE CASCADE,
+    client_id    TEXT NOT NULL REFERENCES mcp_clients(id) ON DELETE CASCADE,
+    kind         TEXT NOT NULL CHECK (kind IN ('cliente', 'admin')),
+    can_write    INTEGER NOT NULL,
+    redirect_uri TEXT NOT NULL,
+    challenge    TEXT NOT NULL,
+    grant_id     INTEGER REFERENCES mcp_grants(id) ON DELETE CASCADE,
+    expires_at   TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS mcp_tokens (
+    token_hash TEXT PRIMARY KEY,
+    grant_id   INTEGER NOT NULL REFERENCES mcp_grants(id) ON DELETE CASCADE,
+    type       TEXT NOT NULL CHECK (type IN ('access', 'refresh')),
+    used_at    TEXT,
+    expires_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS mcp_tokens_grant ON mcp_tokens(grant_id);
+  `,
 ];

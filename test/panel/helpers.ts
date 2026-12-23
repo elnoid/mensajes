@@ -142,6 +142,7 @@ export async function panelWithBot(
     serverKey?: boolean;
     cloudVerifier?: PanelOptions['cloudVerifier'];
     cloudSubscriber?: PanelOptions['cloudSubscriber'];
+    updater?: PanelOptions['updater'];
   } = {},
 ) {
   const { dataDir, cleanup } = makeDataDir(ids);
@@ -189,6 +190,7 @@ export async function panelWithBot(
     aiKeyVerifier: async (key) => keyCheck.next.shift() ?? (checkedKeys.push(key), 'ok'),
     ...(opts.cloudVerifier ? { cloudVerifier: opts.cloudVerifier } : {}),
     ...(opts.cloudSubscriber ? { cloudSubscriber: opts.cloudSubscriber } : {}),
+    ...(opts.updater ? { updater: opts.updater } : {}),
   });
   return {
     ...bot,
