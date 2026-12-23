@@ -18,6 +18,7 @@ export const NOTICES: Record<string, { kind: 'ok' | 'error' | 'info'; text: stri
   respuesta_enviada_pausa: { kind: 'ok', text: 'Mensaje enviado. El bot quedó en pausa en este chat.' },
   aporte_aprobado: { kind: 'ok', text: 'Comprobante aprobado: el bot le está enviando los mensajes de quien pagó.' },
   aporte_registrado: { kind: 'ok', text: 'Comprobante aprobado y sumado a tus ventas. No se le envió nada.' },
+  flujo_iniciado: { kind: 'ok', text: 'Flujo iniciado: el bot le está escribiendo.' },
   sin_pendiente: { kind: 'ok', text: 'Listo: sale de «Te esperan» hasta que vuelva a escribir.' },
   nota_guardada: { kind: 'ok', text: 'Nota guardada.' },
   envio_cancelado: { kind: 'ok', text: 'Envío cancelado.' },

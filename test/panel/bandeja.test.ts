@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { activeFlowsForConnection, addFlowTarget, flowOwnerOf, upsertFlowVersion } from '../../src/db/repos/flows.js';
 import { salesToLabel } from '../../src/db/repos/events.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import { getChatState, setChatNote, setPause } from '../../src/db/repos/chat-state.js';
@@ -367,5 +368,80 @@ describe('bandeja: escribir y ordenar', () => {
     await b.post(`${url}/responder`, { tipo: 'texto', texto: 'otra' });
     setMessageStatus(env.db, 'ventas', a.sent.at(-1)!.id, 'failed', 'sin WhatsApp');
     expect((await b.get(url)).body).toContain('No se entregó: sin WhatsApp');
+  });
+});
+
+describe('iniciar un flujo a mano', () => {
+  const eventos = (id: number) =>
+    env.db.prepare(`SELECT detail_json FROM flow_events WHERE connection_id = 'ventas' AND contact_id = ? AND event = 'run_started'`).all(id) as { detail_json: string }[];
+
+  /** Clienta que escribió sin la frase de inicio. */
+  async function fueraDelFlujo() {
+    const { b, a } = await panel();
+    await a.simulateMessage({ contact: CLIENTA, text: 'hola, vi un anuncio', pushName: 'Ana' });
+    await env.advance(60_000);
+    const id = contacto(CLIENTA).id;
+    return { b, a, id, url: `/c/ventas/chats/${id}` };
+  }
+
+  it('aparece si no va en ningún flujo, lo inicia, reactiva el bot y ya no se ofrece', async () => {
+    const { b, a, id, url } = await fueraDelFlujo();
+    expect(lastRun(env.db, 'ventas', id)).toBeUndefined();
+    setPause(env.db, 'ventas', id, new Date(env.clock.now().getTime() + HORA), 'test', env.clock.now());
+    expect((await b.get(url)).body).toContain('Iniciar «Costura»');
+    const antes = a.sent.length;
+    expect((await b.post(`${url}/flujo`, { flujo: 'costura' })).headers.location).toContain('flujo_iniciado');
+    await env.advance(60_000);
+    expect(a.sent.length).toBeGreaterThan(antes);
+    expect(lastRun(env.db, 'ventas', id)?.status).toBe('waiting_reply');
+    expect(getChatState(env.db, 'ventas', id)?.paused_until ?? null).toBeNull();
+    expect(nombres('esperan')).toEqual([]);
+    expect(JSON.parse(eventos(id)[0]!.detail_json)).toEqual({ manual: 'anto' });
+    expect((await b.get(url)).body).not.toContain('/flujo"');
+    // Un segundo clic no lo reinicia.
+    const otra = await b.post(`${url}/flujo`, { flujo: 'costura' });
+    expect(otra.statusCode).toBe(422);
+    expect(otra.body).toContain('Ya va en un flujo');
+    expect(eventos(id)).toHaveLength(1);
+  });
+
+  it('con varios flujos deja elegir; los apagados no se ofrecen ni se inician', async () => {
+    const { b, id, url } = await fueraDelFlujo();
+    const base = JSON.parse(activeFlowsForConnection(env.db, 'ventas')[0]!.definition_json) as Record<string, unknown>;
+    const owner = flowOwnerOf(env.db, 'ventas');
+    for (const [name, enabled] of [['tejido', true], ['bordado', false]] as const) {
+      upsertFlowVersion(env.db, owner, name, JSON.stringify({ ...base, name, triggers: [`quiero ${name}`], enabled }), name);
+      addFlowTarget(env.db, owner, name, 'ventas');
+    }
+    env.live.reloadFlows('ventas');
+    const html = (await b.get(url)).body;
+    expect(html).toContain('<option value="costura">Costura</option>');
+    expect(html).toContain('<option value="tejido">Tejido</option>');
+    expect(html).not.toContain('bordado');
+    for (const flujo of ['bordado', 'no-existe', '']) expect((await b.post(`${url}/flujo`, { flujo })).statusCode).toBe(422);
+    expect(lastRun(env.db, 'ventas', id)).toBeUndefined();
+    await b.post(`${url}/flujo`, { flujo: 'tejido' });
+    const run = lastRun(env.db, 'ventas', id)!;
+    expect(activeFlowsForConnection(env.db, 'ventas').find((f) => f.id === run.flow_id)?.name).toBe('tejido');
+  });
+
+  it('por la API oficial, con la ventana de 24 h cerrada no se ofrece ni se inicia', async () => {
+    const { b, a, id, url } = await fueraDelFlujo();
+    a.official = true;
+    await env.advance(25 * HORA);
+    expect((await b.get(url)).body).not.toContain('/flujo"');
+    const r = await b.post(`${url}/flujo`, { flujo: 'costura' });
+    expect(r.statusCode).toBe(422);
+    expect(r.body).toContain('24 horas');
+    expect(lastRun(env.db, 'ventas', id)).toBeUndefined();
+  });
+
+  it('una cuenta sin acceso al número no puede iniciarlo', async () => {
+    const { id, url } = await fueraDelFlujo();
+    await addUser(env.db, 'ajena', { conns: [] });
+    const b = new Browser(env.app);
+    await b.login('ajena');
+    expect((await b.post(`${url}/flujo`, { flujo: 'costura' })).statusCode).toBeGreaterThanOrEqual(403);
+    expect(lastRun(env.db, 'ventas', id)).toBeUndefined();
   });
 });

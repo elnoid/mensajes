@@ -678,7 +678,7 @@ export const BANDEJA_JS = String.raw`(() => {
   }
 
   // ── Refresco ──
-  const PARTES = ['lista', 'chat-estado', 'chat-acciones', 'chat-ventana', 'hilo', 'chat-pendiente', 'lado-flujo'];
+  const PARTES = ['lista', 'chat-estado', 'chat-acciones', 'chat-ventana', 'hilo', 'chat-pendiente', 'chat-flujo', 'lado-flujo'];
   /** Lo último que mandó el servidor de cada parte (el DOM vivo cambia: detalles abiertos, etc.). */
   let visto = {};
   let pidiendo = null;

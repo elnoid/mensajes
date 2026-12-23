@@ -354,6 +354,11 @@ body:has(.bandeja) main > .aviso { margin: .5rem .8rem; flex: none; }
 .chat-acciones button, .chat-acciones .boton { padding: .35rem .8rem; font-size: .88rem; }
 .ventana { margin: 0; padding: .35rem .9rem; font-size: .82rem; color: var(--info); background: var(--info-suave); }
 .ventana.pronto { color: var(--alerta); background: var(--alerta-suave); font-weight: 600; }
+.iniciar-flujo { display: flex; flex-wrap: wrap; gap: .4rem .6rem; align-items: center; margin: 0; }
+.iniciar-flujo select { flex: 1 1 9rem; width: auto; min-width: 0; }
+#chat-flujo .iniciar-flujo { padding: .45rem .9rem; font-size: .88rem; border-top: 1px solid var(--borde); }
+#chat-flujo .iniciar-flujo span { flex: 1 1 11rem; }
+#lado-flujo .iniciar-flujo { margin-top: .6rem; }
 .pendiente { display: flex; gap: .6rem; justify-content: space-between; margin: 0; padding: .35rem .9rem; font-size: .84rem; color: var(--alerta); background: var(--alerta-suave); }
 .dia { align-self: center; margin: .5rem 0 .2rem; }
 .dia span { font-size: .75rem; font-weight: 650; color: var(--sutil); background: var(--tarjeta); border: 1px solid var(--borde);

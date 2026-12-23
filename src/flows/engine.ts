@@ -128,6 +128,9 @@ const HISTORY_LINES = 20;
 const REPLYABLE = new Set<MessageOutcome>(['stored', 'deferred', 'reply_continues', 'receipt_not_receipt']);
 
 /** Resultado de aprobar un comprobante a mano (`sequence`: el bot le está enviando la secuencia de «pagó»). */
+/** Resultado de iniciar un flujo a mano desde el panel. */
+export type StartFlowResult = { ok: true } | { ok: false; reason: string };
+
 export type ApproveResult = { ok: true; sequence: boolean } | { ok: false; reason: string };
 
 /**
@@ -247,7 +250,7 @@ export class FlowEngine {
     if (this.exitIfAsked(contact, msg)) return 'exit';
     for (const flow of this.activeFlows) {
       const def = this.definition(flow.id);
-      if (def.enabled !== false && matchesTrigger(msg.text, def.triggers)) return this.startRun(contact, flow, msg);
+      if (def.enabled !== false && matchesTrigger(msg.text, def.triggers)) return this.startRun(contact, flow, { trigger: msg.text, messageId: msg.id });
     }
 
     const run = getActiveRun(this.rt.db, this.rt.connectionId, contact.id);
@@ -297,7 +300,30 @@ export class FlowEngine {
     return true;
   }
 
-  private async startRun(contact: ContactRow, flow: FlowRow, msg: IncomingMessage): Promise<MessageOutcome> {
+  /** Flujos encendidos en este número: los que se pueden iniciar a mano. */
+  get startableFlows(): string[] {
+    return this.activeFlows.filter((f) => this.definition(f.id).enabled !== false).map((f) => f.name);
+  }
+
+  /** Inicia un flujo a mano (p. ej. escribió sin la frase de inicio). Reactiva el bot si estaba en pausa en el chat. */
+  async startManually(contact: ContactRow, flowName: string, by: string): Promise<StartFlowResult> {
+    const { db, connectionId } = this.rt;
+    const flow = this.activeFlows.find((f) => f.name === flowName);
+    if (!flow || this.definition(flow.id).enabled === false) return { ok: false, reason: 'Ese flujo ya no está encendido en este número. Elige otro.' };
+    if (getActiveRun(db, connectionId, contact.id)) return { ok: false, reason: 'Ya va en un flujo: espera a que termine para iniciar otro.' };
+    if (!this.windowOpen(contact)) {
+      return { ok: false, reason: 'Pasaron más de 24 horas desde su último mensaje y el bot no podría escribirle. Envíale una plantilla y, cuando te conteste, inicia el flujo.' };
+    }
+    await this.startRun(contact, flow, { manual: by });
+    return { ok: true };
+  }
+
+  /** `origin`: qué lo inició (la frase y su mensaje, o quién lo hizo a mano). */
+  private async startRun(
+    contact: ContactRow,
+    flow: FlowRow,
+    origin: { trigger: string | null | undefined; messageId: string } | { manual: string },
+  ): Promise<'started' | 'restarted'> {
     const { db, connectionId } = this.rt;
     const now = this.rt.now();
     const def = this.definition(flow.id);
@@ -318,7 +344,11 @@ export class FlowEngine {
         sequence: def.start,
         at: now,
       });
-      this.event(run, null, 'run_started', { trigger: msg.text, messageId: msg.id });
+      if ('manual' in origin) {
+        clearPause(db, connectionId, contact.id, now);
+        markChatHandled(db, connectionId, contact.id, now);
+      }
+      this.event(run, null, 'run_started', origin);
       return this.advance(run, def, contact, def.start, 0);
     })();
     await this.afterAdvance(hint);

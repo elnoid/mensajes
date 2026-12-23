@@ -350,3 +350,19 @@ test('lienzo: al cerrar la ventana del bloque se detiene el audio', async ({ pag
     expect(await audio.evaluate((a) => (a as unknown as Audio).paused)).toBe(true);
   }
 });
+
+test('chat: iniciar un flujo a mano con quien escribió sin la frase de inicio', async ({ page }) => {
+  await page.goto('/c/costura/chats?q=Gabi');
+  await page.locator('a.ficha').first().click();
+  const caja = page.locator('#chat-flujo');
+  await expect(caja).toContainText('No va en ningún flujo');
+  await page.locator('.escribir textarea').fill('a medias');
+  await marcar(page);
+  page.once('dialog', (d) => void d.accept());
+  await caja.getByRole('button', { name: 'Iniciar «Costura»' }).click();
+  await expect(page.getByRole('status')).toContainText('Flujo iniciado');
+  await expect(caja.getByRole('button')).toHaveCount(0);
+  await expect(page.locator('#lado-flujo')).not.toContainText('No ha iniciado');
+  await expect(page.locator('.escribir textarea')).toHaveValue('a medias');
+  await misma(page);
+});

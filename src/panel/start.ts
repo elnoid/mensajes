@@ -62,6 +62,15 @@ export function liveFromManager(
       if (!contact) return { ok: false, reason: 'No existe ese chat.' };
       return engine.approveReceipt(contact, waMessageId, amount, by);
     },
+    startableFlows: (id) => (manager.status(id) === 'open' ? (manager.engine(id)?.startableFlows ?? []) : []),
+    startFlow: async (id, contactId, flowName, by) => {
+      const rt = manager.runtime(id);
+      const engine = manager.engine(id);
+      if (!rt || !engine || manager.status(id) !== 'open') return { ok: false, reason: 'El número no está conectado: revisa su estado en «Resumen».' };
+      const contact = getContact(rt.db, id, contactId);
+      if (!contact) return { ok: false, reason: 'No existe ese chat.' };
+      return engine.startManually(contact, flowName, by);
+    },
     timeScale,
   };
 }

@@ -8,7 +8,7 @@ import type { Logger } from '../core/logger.js';
 import type { DB } from '../db/database.js';
 import type { PanelSessionRow } from '../db/repos/panel-auth.js';
 import type { PanelUserRow } from '../db/repos/panel-users.js';
-import type { ApproveResult } from '../flows/engine.js';
+import type { ApproveResult, StartFlowResult } from '../flows/engine.js';
 import type { ConnectionSetup } from '../flows/loader.js';
 import type { ManualMessage, ManualResult } from '../pipeline/manual.js';
 import type { PushSender } from '../push/types.js';
@@ -49,6 +49,10 @@ export interface PanelLive {
   official(connectionId: string): boolean;
   /** Aprueba a mano un comprobante (mensaje `waMessageId`) y sigue con la secuencia de «pagó». */
   approveReceipt(connectionId: string, contactId: number, waMessageId: string, amount: number | null, by: string): Promise<ApproveResult>;
+  /** Flujos encendidos en el número, para iniciar uno a mano (vacío si no está conectado). */
+  startableFlows(connectionId: string): string[];
+  /** Inicia un flujo a mano en un chat que no va en ninguno. */
+  startFlow(connectionId: string, contactId: number, flowName: string, by: string): Promise<StartFlowResult>;
   /** Solo en panel:demo: simula que se escaneó el QR. */
   simulateScan?: (connectionId: string) => Promise<void>;
   /** Solo desarrollo: acelera la duración de las pausas, igual que #pausa. */
