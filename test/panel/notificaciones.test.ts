@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { setPause } from '../../src/db/repos/chat-state.js';
 import { findContactByPhone } from '../../src/db/repos/contacts.js';
+import { logFlowEvent, SALE_TO_LABEL } from '../../src/db/repos/events.js';
 import { setPanelUserStatus } from '../../src/db/repos/panel-users.js';
 import { listPushSubscriptions } from '../../src/db/repos/push.js';
 import { DOWN_AFTER_MS, PushWatcher } from '../../src/push/watcher.js';
@@ -82,6 +83,28 @@ describe('notificaciones: qué y a quién', () => {
     expect(enviadas()).toMatchObject([{ a: 'leo', title: '4 chats te necesitan', url: '/c/otra/chats?vista=esperan' }]);
     await watcher.tick();
     expect(enviadas()).toEqual([]);
+  });
+
+  it('venta nueva: avisa una por una, una sola vez, con el chat al que ponerle «Pagado»', async () => {
+    const { leo, watcher, nuevo } = await preparar();
+    const ids = [];
+    for (const n of [1, 2, 3, 4]) {
+      const id = await escribe(n);
+      ids.push(id);
+      await leo.get(`/c/otra/chats/${id}`);
+      logFlowEvent(env.db, { connectionId: 'otra', contactId: id, event: SALE_TO_LABEL, at: env.clock.now() });
+    }
+    await watcher.tick();
+    const e = enviadas();
+    expect(e).toHaveLength(4);
+    expect(e[0]).toMatchObject({ a: 'leo', title: 'Venta nueva: ponle «Pagado»', body: 'P1 en «otra»', url: `/c/otra/chats/${ids[0]}` });
+    await nuevo().tick();
+    expect(enviadas()).toEqual([]);
+
+    await leo.post('/notificaciones/preferencias', { tipo: ['venta'], ocultar: '1' });
+    logFlowEvent(env.db, { connectionId: 'otra', contactId: ids[0]!, event: SALE_TO_LABEL, at: env.clock.now() });
+    await watcher.tick();
+    expect(enviadas()).toMatchObject([{ a: 'leo', body: 'En «otra»' }]);
   });
 
   it('por vencer: cuando a la ventana de 24 h le quedan menos de 4 h', async () => {

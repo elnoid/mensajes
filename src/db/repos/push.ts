@@ -2,7 +2,7 @@ import type { PushTarget } from '../../push/types.js';
 import { type DB, nowIso } from '../database.js';
 
 /** Qué se notifica (cada cuenta elige). */
-export const PUSH_KINDS = ['espera', 'comprobante', 'vencer', 'desconectado'] as const;
+export const PUSH_KINDS = ['venta', 'espera', 'comprobante', 'vencer', 'desconectado'] as const;
 export type PushKind = (typeof PUSH_KINDS)[number];
 
 export type PushSubscriptionRow = PushTarget & { id: number; user_id: number; created_at: string };

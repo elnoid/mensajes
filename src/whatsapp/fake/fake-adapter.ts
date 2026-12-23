@@ -7,13 +7,11 @@ import {
   type Handler,
   type IncomingCall,
   type IncomingMessage,
-  type LabelResult,
   type OutgoingMedia,
   type OutgoingTemplate,
   type WhatsAppAdapter,
 } from '../adapter.js';
 import { chatJidFor, type ContactRef, sameContact } from '../jid.js';
-import { findLabel, labelDisplayName, nextLabelId, type WaLabel } from '../labels.js';
 
 /** Contador global: los ids no se repiten aunque se creen varios adaptadores (reinicios en tests). */
 let globalSeq = 0;
@@ -45,14 +43,8 @@ type SimulatedCall = Partial<IncomingCall> & { contact: ContactRef };
 export class FakeAdapter implements WhatsAppAdapter {
   readonly sent: SentMessage[] = [];
   readonly presences: PresenceUpdate[] = [];
-  /** Etiquetas de WhatsApp Business del número (como las ve la app). */
-  readonly labels: WaLabel[] = [];
-  /** Etiquetas puestas a cada chat (chatId → ids de etiqueta). */
-  readonly chatLabels = new Map<string, string[]>();
   /** true: se comporta como la API oficial (ventana de 24 h, plantillas, sin chat «Yo»). */
   official = false;
-  /** Si es true, el número no es de WhatsApp Business y no se puede etiquetar. */
-  noBusiness = false;
   private readonly media = new Map<string, Buffer>();
   /** Si se asigna, los envíos fallan con este error (para probar reintentos). */
   failNextSends = 0;
@@ -131,25 +123,6 @@ export class FakeAdapter implements WhatsAppAdapter {
 
   async sendPresence(chatId: string, presence: ChatPresence): Promise<void> {
     this.presences.push({ chatId, presence, at: this.now() });
-  }
-
-  async labelChat(chatId: string, label: string): Promise<LabelResult> {
-    if (this.noBusiness) return { ok: false, reason: 'el número no es de WhatsApp Business' };
-    let found = findLabel(this.labels, label);
-    const created = !found;
-    if (!found) {
-      found = { id: nextLabelId(this.labels), name: labelDisplayName(label), deleted: false };
-      this.labels.push(found);
-    }
-    const list = this.chatLabels.get(chatId) ?? [];
-    if (!list.includes(found.id)) list.push(found.id);
-    this.chatLabels.set(chatId, list);
-    return { ok: true, labelId: found.id, created };
-  }
-
-  /** Nombres de las etiquetas de WhatsApp que tiene un chat. */
-  labelsOf(chatId: string): string[] {
-    return (this.chatLabels.get(chatId) ?? []).map((id) => this.labels.find((l) => l.id === id)?.name ?? id);
   }
 
   private record(m: Omit<SentMessage, 'id' | 'at'>): string {
