@@ -11,7 +11,6 @@ import { createLogger } from '../core/logger.js';
 import { type DB, openDatabase } from '../db/database.js';
 import { aiCostSince } from '../db/repos/ai-calls.js';
 import { effectiveAiContext } from '../db/repos/ai-contexts.js';
-import { aiStageOn } from '../db/repos/ai-settings.js';
 import { createConnection } from '../db/repos/connections.js';
 import { activeFlowsForConnection, getActiveFlow, listFlowNames } from '../db/repos/flows.js';
 import { businessSender, buildTurns, evaluateTurn, type FlowRef, flowMatchers } from '../eval/compare.js';
@@ -29,7 +28,7 @@ import { contextVariables } from '../panel/ai-context.js';
  *   npm run ai:comparar -- --limite 300              → cuántos puntos evaluar como máximo (100 por defecto)
  *   npm run ai:comparar -- --negocio "Anto & Leo"    → nombre del negocio en los chats (si no lo detecta)
  *   npm run ai:comparar -- --connection prueba       → número cuyos flujos, prompts y banco se usan
- * Usa los flujos, el prompt de cada flujo y los momentos de la cuenta guardados en data/app.db (solo los lee) y
+ * Usa los flujos, y el prompt de cada flujo de la cuenta guardados en data/app.db (solo los lee) y
  * deja el informe en data/eval/comparacion/ (HTML para leer y CSV para Excel). No envía nada a WhatsApp.
  */
 const out = (line = ''): void => void process.stdout.write(`${line}\n`);
@@ -64,7 +63,7 @@ if (chats.length === 0) {
   process.exit(1);
 }
 
-// ── Flujos, prompts y momentos de la cuenta (data/app.db, solo lectura) ──
+// ── Flujos y prompts de la cuenta (data/app.db, solo lectura) ──
 const notes: string[] = [];
 const dbFile = path.join(config.dataDir, 'app.db');
 const real: DB | null = existsSync(dbFile) ? (new Database(dbFile, { readonly: true, fileMustExist: true }) as DB) : null;
@@ -107,13 +106,6 @@ const contextFor = (flow: string | null) => {
   return { text: fill(readFileSync(file, 'utf8').replace(/\r\n?/g, '\n').trimEnd()), label: `prompts/${flow}.md` };
 };
 const fallbackPrompts = new Set<string>();
-const stageOn = (flow: string | null, stage: string) => {
-  try {
-    return real ? aiStageOn(real, owner, flow, stage as Parameters<typeof aiStageOn>[3]) : true;
-  } catch {
-    return true;
-  }
-};
 
 // ── Conversaciones ──
 const matchers = flowMatchers(flows);
@@ -146,7 +138,6 @@ for (const [i, turn] of turns.entries()) {
     startFlows,
     services,
     contextFor,
-    stageOn,
     render: (def, k) => fill(def.texts[k] ?? ''),
     connectionId: 'eval',
     timeZone,

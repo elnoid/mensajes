@@ -12,6 +12,8 @@ export type ChatLine = {
   at: Date;
   /** Mensaje automático del flujo (no es una respuesta personal a lo que preguntó la clienta). */
   auto?: boolean;
+  /** Id del mensaje en WhatsApp, para poder citarlo al responder. */
+  id?: string;
 };
 
 export type IntentInput = {
@@ -77,6 +79,8 @@ export type ReplyInput = {
   /** En qué parte del flujo está la clienta, en palabras. */
   situation: string;
   history: ChatLine[];
+  /** Mensajes que el flujo le enviará después de esta respuesta (se responde en medio de la secuencia). */
+  upcoming?: string[];
   now: Date;
   timeZone: string;
 };
@@ -88,9 +92,29 @@ export type ReplyResult = {
   /** La IA no sabe responder bien: se avisa al chat "Yo". */
   needsHuman: boolean;
   humanReason: string | null;
+  /** Id del mensaje de la clienta que responde (`ChatLine.id`), para citarlo. */
+  replyTo?: string | null;
+};
+
+/**
+ * Qué hacer con lo que la clienta escribió mientras el flujo le envía sus mensajes:
+ * - `flujo`: no hay que escribirle (lo que sigue del flujo ya lo responde, o no pide respuesta);
+ * - `al_final`: tiene una duda que el flujo no responde; se le contesta al terminar la secuencia;
+ * - `ahora`: el flujo se detiene, se le contesta y después continúa.
+ */
+export type ReplyPlan = 'flujo' | 'al_final' | 'ahora';
+
+export type PlanInput = {
+  connectionId: string;
+  contactId: number | null;
+  history: ChatLine[];
+  /** Mensajes que al flujo le falta enviar, en orden. */
+  upcoming: string[];
 };
 
 export interface ReplyWriter {
+  /** null si la IA no está disponible (se contesta al final, como lo normal). */
+  plan(input: PlanInput): Promise<ReplyPlan | null>;
   /** null si la IA no está disponible (error o rechazo). */
   write(input: ReplyInput): Promise<ReplyResult | null>;
 }

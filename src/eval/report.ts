@@ -32,8 +32,6 @@ export function verdictText(v: Verdict | null): string {
       return `Entiende que ${INTENT[v.intent]} y sigue el flujo${v.reply ? `: «${v.reply}»` : ''}.`;
     case 'comprobante':
       return 'Lee el comprobante (no se puede probar sin la imagen).';
-    case 'momento_apagado':
-      return 'No responde: la IA está apagada en este momento del flujo.';
     case 'sin_contexto':
       return 'No responde: la clienta no va en un flujo, o el flujo no tiene prompt.';
     case 'ia_error':

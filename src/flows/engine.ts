@@ -11,9 +11,7 @@ import {
   syncAiContextFromFile,
 } from '../db/repos/ai-contexts.js';
 import {
-  type AiStage,
   aiConfigImported,
-  aiStageOn,
   type AiStatus,
   aiStatusFor,
   getAiSettings,
@@ -44,6 +42,7 @@ import {
   listPendingForContact,
   moveJob,
   rescheduleJob,
+  setJobPayload,
 } from '../db/repos/jobs.js';
 import {
   createRun,
@@ -59,7 +58,7 @@ import {
 } from '../db/repos/runs.js';
 import { addPanelNotice } from '../db/repos/panel-notices.js';
 import { addTag, listContactTags, removeTag } from '../db/repos/tags.js';
-import { describeSituation } from './situation.js';
+import { describeSituation, describeStep } from './situation.js';
 import { describeContact } from '../pipeline/format.js';
 import { saveIncomingMedia } from '../pipeline/media.js';
 import type { ConnectionRuntime } from '../pipeline/runtime.js';
@@ -67,7 +66,7 @@ import { sendMediaToContact, sendTemplateToContact, sendToContact } from '../pip
 import { replyWindow } from '../pipeline/window.js';
 import { applyQuiet, isQuiet, type QuietHours, quietEnd } from '../scheduler/quiet.js';
 import { Scheduler } from '../scheduler/scheduler.js';
-import type { ChatPresence, IncomingMessage, OutgoingMedia } from '../whatsapp/adapter.js';
+import type { ChatPresence, IncomingMessage, OutgoingMedia, QuotedMessage } from '../whatsapp/adapter.js';
 import { chatJidFor, selfChatJid } from '../whatsapp/jid.js';
 import { type ConnectionSetup, flowVariables, parseFlowDefinition } from './loader.js';
 import { isClearNo, isExitWord, matchesTrigger, mightBeNo } from './normalize.js';
@@ -112,12 +111,18 @@ export type MessageOutcome =
 type StepPayload = { sequence: string; index: number };
 /** `waitStep`: recordatorio de una espera (solo vale mientras se sigue esperando en ese paso). */
 type TextPayload = { text: string; waitStep?: string };
+/** `atEnd`: la IA ya decidió responder al terminar la secuencia. */
+type AiReplyPayload = { atEnd?: boolean };
 type PresenceHint = { contact: ContactRow; presence: ChatPresence } | null;
 
 /** Espera con "escribiendo…" antes de respuestas, seguimientos y recordatorios. */
 const TYPING_MS = 2_000;
 /** La IA espera este silencio de la clienta antes de responder (agrupa mensajes seguidos). */
 export const DEBOUNCE_MS = 8_000;
+/** Mientras se envía la secuencia se decide antes, para alcanzar a detenerla si hace falta. */
+export const PLAN_DEBOUNCE_MS = 3_000;
+/** Tras responder en medio de la secuencia, el flujo sigue después de esta pausa. */
+const RESUME_MS = 4_000;
 /** Al terminar la secuencia, la respuesta pendiente sale a los pocos segundos. */
 const AFTER_SEQUENCE_MS = 3_000;
 /** Respaldo: si la secuencia sigue en curso, se vuelve a mirar en este plazo. */
@@ -270,14 +275,14 @@ export class FlowEngine {
           recent: this.history(contact, 8, msg.id),
         });
         const action = intent === 'otro' ? undefined : def.intents[intent];
-        if (intent === 'pago_mas_tarde' && action && !action.reply && !action.end && this.aiAnswers(def, 'waiting_payment')) {
+        if (intent === 'pago_mas_tarde' && action && !action.reply && !action.end && this.aiAnswers(def)) {
           return this.leaveLaterToAi(run, contact, action);
         }
         if (intent !== 'otro' && action) return this.applyIntent(run, def, contact, intent, action);
         return 'stored';
       }
       case 'running':
-        // Durante la secuencia no se interrumpe: la respuesta de la IA queda pendiente hasta el final.
+        // Durante la secuencia el flujo sigue: la IA decide si calla, responde al final o lo detiene (runAiReply).
         return 'deferred';
       default:
         return 'stored';
@@ -400,13 +405,11 @@ export class FlowEngine {
     return intent === 'no_me_interesa';
   }
 
-  /** La IA responde a quien va en este flujo y momento (permiso y clave, prompt del flujo y momento marcado). */
-  private aiAnswers(def: FlowDefinition, stage: AiStage): boolean {
+  /** La IA responde a quien va en este flujo (permiso y clave, y prompt del flujo). */
+  private aiAnswers(def: FlowDefinition): boolean {
     const { db } = this.rt;
     const status = this.aiStatus();
-    return Boolean(
-      this.opts.ai && status.active && aiStageOn(db, status.owner, def.name, stage) && effectiveAiContext(db, status.owner, def.name),
-    );
+    return Boolean(this.opts.ai && status.active && effectiveAiContext(db, status.owner, def.name));
   }
 
   /**
@@ -735,17 +738,21 @@ export class FlowEngine {
   private scheduleAiReply(contact: ContactRow): void {
     const { db, connectionId } = this.rt;
     const now = this.rt.now();
-    const runAt = new Date(now.getTime() + DEBOUNCE_MS);
+    const run = getActiveRun(db, connectionId, contact.id);
+    const runAt = new Date(now.getTime() + (run?.status === 'running' ? PLAN_DEBOUNCE_MS : DEBOUNCE_MS));
     db.transaction(() => {
       const pending = listPendingForContact(db, connectionId, contact.id, 'ai_reply');
       if (pending.length > 0) {
-        for (const job of pending) moveJob(db, connectionId, job.id, runAt, now);
+        for (const job of pending) {
+          setJobPayload(db, connectionId, job.id, {} satisfies AiReplyPayload); // hay algo nuevo: se decide otra vez
+          moveJob(db, connectionId, job.id, runAt, now);
+        }
         return;
       }
       insertJob(db, {
         connectionId,
         contactId: contact.id,
-        flowRunId: getActiveRun(db, connectionId, contact.id)?.id ?? null,
+        flowRunId: run?.id ?? null,
         kind: 'ai_reply',
         runAt,
         quietPolicy: 'always',
@@ -777,22 +784,16 @@ export class FlowEngine {
       return;
     }
     const run = getActiveRun(db, connectionId, contact.id);
-    if (run?.status === 'running') {
-      // La secuencia se está enviando (dura segundos): se responde al terminar (advance la adelanta).
-      // Durante la espera de la respuesta a la pregunta del flujo (p. ej. 10 min) no se pospone: responde la IA.
+    const sending = run?.status === 'running';
+    if (sending && (JSON.parse(job.payload_json) as AiReplyPayload).atEnd) {
+      // Ya se decidió responder al final: se espera a que termine la secuencia (advance la adelanta).
       rescheduleJob(db, connectionId, job.id, new Date(now.getTime() + SEQUENCE_RECHECK_MS), now);
       return;
     }
 
-    // Flujo y momento en que va la clienta (la ejecución activa o, si terminó, la última).
+    // Flujo en que va la clienta (la ejecución activa o, si terminó, la última).
     const flowRun = run ?? lastRun(db, connectionId, contact.id);
     const flowName = flowRun ? (getFlowById(db, flowRun.flow_id)?.name ?? null) : null;
-    const stage: AiStage = flowRun ? (flowRun.status as AiStage) : 'sin_flujo';
-    if (!aiStageOn(db, status.owner, flowName, stage)) {
-      finishJob(db, connectionId, job.id, 'cancelled', now);
-      this.contactEvent(contact.id, run?.id ?? null, 'ai_reply_stage_off', { flujo: flowName, momento: stage });
-      return;
-    }
     // Prompt: el del flujo en que va la clienta (sin flujo o sin prompt, la IA no responde).
     const context = effectiveAiContext(db, status.owner, flowName);
     let prompt: string | null = null;
@@ -820,6 +821,26 @@ export class FlowEngine {
     }
 
     const history = this.history(contact, HISTORY_LINES);
+    // En medio de la secuencia, la IA decide primero: callar (el flujo ya lo responde), al final o ahora.
+    let upcoming: string[] = [];
+    if (sending) {
+      upcoming = this.upcomingMessages(run);
+      const plan = (await services.replies.plan({ connectionId, contactId: contact.id, history, upcoming })) ?? 'al_final';
+      this.contactEvent(contact.id, run.id, 'ai_plan', { decision: plan });
+      if (plan === 'flujo') {
+        finishJob(db, connectionId, job.id, 'done', this.rt.now());
+        return;
+      }
+      if (plan === 'al_final') {
+        const at = this.rt.now();
+        db.transaction(() => {
+          setJobPayload(db, connectionId, job.id, { atEnd: true } satisfies AiReplyPayload);
+          rescheduleJob(db, connectionId, job.id, new Date(at.getTime() + SEQUENCE_RECHECK_MS), at);
+        })();
+        return;
+      }
+      // «ahora»: los pasos del flujo no corren mientras este job no termine (el programador va de a uno).
+    }
     const result = await services.replies.write({
       connectionId,
       contactId: contact.id,
@@ -827,6 +848,7 @@ export class FlowEngine {
       contactName: contact.name,
       situation: this.situation(contact, flowRun),
       history,
+      ...(upcoming.length ? { upcoming } : {}),
       now,
       timeZone: this.timeZone(),
     });
@@ -850,7 +872,8 @@ export class FlowEngine {
     if (result.respond) {
       await this.rt.adapter.sendPresence(chatJidFor(toRef(contact)), 'composing').catch(() => {});
       await this.rt.clock.sleep(this.humanize(typingMs(result.reply)));
-      await sendToContact(this.rt, contact, result.reply, 'ai');
+      await sendToContact(this.rt, contact, result.reply, 'ai', this.quoteFor(contact, result.replyTo ?? null));
+      if (sending) this.resumeSequence(run);
     }
     finishJob(db, connectionId, job.id, 'done', this.rt.now());
     this.contactEvent(contact.id, run?.id ?? null, 'ai_reply', {
@@ -865,6 +888,34 @@ export class FlowEngine {
       if (result.humanReason) lines.push(`Motivo: ${result.humanReason}`);
       await this.notifySelf(lines.join('\n'));
     }
+  }
+
+  /** Lo que al flujo le falta enviar en la secuencia en curso, como texto para la IA. */
+  private upcomingMessages(run: FlowRunRow): string[] {
+    const next = listJobs(this.rt.db, this.rt.connectionId, { runId: run.id, status: 'pending' }).find((j) => j.kind === 'step');
+    if (!next) return [];
+    const { sequence, index } = JSON.parse(next.payload_json) as StepPayload;
+    const def = this.definition(run.flow_id);
+    return (def.sequences[sequence]?.steps ?? []).slice(index).map((st) => describeStep(def, st, (d, key) => this.text(d, key)));
+  }
+
+  /** Tras responder en medio de la secuencia: el paso que quedó esperando sale con una pausa, no pegado a la respuesta. */
+  private resumeSequence(run: FlowRunRow): void {
+    const { db, connectionId } = this.rt;
+    const now = this.rt.now();
+    const at = new Date(now.getTime() + this.humanize(RESUME_MS));
+    for (const j of listJobs(db, connectionId, { runId: run.id, status: 'pending' })) {
+      if (j.kind === 'step' && new Date(j.run_at) < at) moveJob(db, connectionId, j.id, at, now);
+    }
+  }
+
+  /** El mensaje a citar: el que responde la IA, si es de texto y ya llegaron otros mensajes después de él. */
+  private quoteFor(contact: ContactRow, id: string | null): QuotedMessage | undefined {
+    if (!id) return undefined;
+    const m = getMessageByWaId(this.rt.db, this.rt.connectionId, id);
+    if (!m?.body || m.type !== 'text' || m.contact_id !== contact.id || m.direction !== 'in') return undefined;
+    const last = listMessages(this.rt.db, this.rt.connectionId, contact.id).at(-1);
+    return last && last.wa_message_id !== id ? { id, text: m.body } : undefined;
   }
 
   /** En qué parte del flujo está la clienta, para la IA (ver describeSituation). */
@@ -1092,6 +1143,7 @@ export class FlowEngine {
       from: m.direction === 'in' ? 'clienta' : 'negocio',
       text: describeMessage(m),
       at: new Date(m.wa_timestamp),
+      id: m.wa_message_id,
       ...(m.sent_by === 'flow' ? { auto: true } : {}),
     }));
   }

@@ -216,7 +216,7 @@ function freeFlowName(db: DB, owner: FlowOwner, name: string, connectionId: stri
  * un flujo que solo funcionaba en ese número se mueve con todas sus versiones; uno que también
  * funciona en otros números de la cuenta anterior se copia (su versión activa) para la cuenta nueva.
  * Si la cuenta nueva ya tiene un flujo con ese nombre, el que llega se renombra (salvo que sea idéntico:
- * entonces solo se marca el número en el suyo). La IA del flujo (contexto propio y momentos) lo acompaña
+ * entonces solo se marca el número en el suyo). La IA del flujo (su prompt) lo acompaña
  * (carryFlowAi). Devuelve los nombres con que quedaron en la cuenta nueva.
  */
 export function moveFlowsWithNumber(db: DB, connectionId: string, from: FlowOwner, to: FlowOwner): string[] {

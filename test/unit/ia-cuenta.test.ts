@@ -17,12 +17,8 @@ import {
   aiConfigImported,
   aiStatusFor,
   getAiSettings,
-  AI_STAGES,
-  aiStageOn,
   listAiConnectionIds,
-  listAiStagesOff,
   markAiConfigImported,
-  setAiStage,
   setAiSettings,
   setConnectionAiEnabled,
   setPanelUserAiAllowed,
@@ -96,9 +92,11 @@ describe('migración 10 (la IA vive en cada flujo)', () => {
     expect(own(2, 'tienda')).toBeUndefined(); // Bea no tenía contexto general
     expect(getActiveAiContext(db as never, 1, null)).toMatchObject({ text: 'general de Ana' }); // queda guardado
 
-    expect(listAiStagesOff(db as never, 2, 'tienda')).toEqual(['waiting_reply', 'waiting_payment', 'paid', 'lost', 'completed', 'cancelled']);
-    expect(listAiStagesOff(db as never, 1, 'velas')).toEqual(['paid']);
-    expect(listAiStagesOff(db as never, 1, null)).toEqual([]);
+    const stagesOff = (o: number, f: string | null) =>
+      db.prepare('SELECT stage FROM ai_stages_off WHERE owner_id IS ? AND flow_name IS ? ORDER BY rowid').pluck().all(o, f);
+    expect(stagesOff(2, 'tienda')).toEqual(['waiting_reply', 'waiting_payment', 'paid', 'lost', 'completed', 'cancelled']);
+    expect(stagesOff(1, 'velas')).toEqual(['paid']);
+    expect(stagesOff(1, null)).toEqual([]);
     expect(getAiSettings(db as never, 2)).toEqual({ enabled: true, dailyLimit: 9, saved: true });
     expect(db.prepare('SELECT id, ai_enabled FROM connections ORDER BY id').all()).toEqual([
       { id: 'a1', ai_enabled: 1 },
@@ -170,30 +168,11 @@ describe('contextos de la IA', () => {
 });
 
 describe('encendido y límite de la IA', () => {
-  it('por defecto viene encendida: la cuenta, los números nuevos (límite 20) y todos los momentos', () => {
+  it('por defecto viene encendida: la cuenta, los números nuevos (límite 20)', () => {
     const { db, ana } = base();
     expect(getAiSettings(db, ana)).toEqual({ enabled: true, dailyLimit: 20, saved: false });
     expect(aiStatusFor(db, 'a1')).toEqual({ active: true, owner: ana, dailyLimit: 20 });
     expect(listAiConnectionIds(db, ana)).toEqual(['a1', 'a2']);
-    for (const stage of AI_STAGES) expect(aiStageOn(db, ana, 'costura', stage)).toBe(true);
-  });
-
-  it('la cuenta elige en qué momentos responde, por flujo (y aparte, sin flujo)', () => {
-    const { db, ana, bea } = base();
-    setAiStage(db, ana, 'costura', 'waiting_payment', false);
-    setAiStage(db, ana, 'costura', 'paid', false);
-    setAiStage(db, ana, null, 'sin_flujo', false);
-    expect(aiStageOn(db, ana, 'costura', 'waiting_payment')).toBe(false);
-    expect(aiStageOn(db, ana, 'costura', 'waiting_reply')).toBe(true);
-    expect(aiStageOn(db, ana, 'otro', 'waiting_payment')).toBe(true);
-    expect(aiStageOn(db, ana, null, 'sin_flujo')).toBe(false);
-    expect(aiStageOn(db, bea, 'costura', 'waiting_payment')).toBe(true);
-    expect(listAiStagesOff(db, ana, 'costura')).toEqual(['waiting_payment', 'paid']);
-    expect(listAiStagesOff(db, ana, null)).toEqual(['sin_flujo']);
-    setAiStage(db, ana, 'costura', 'paid', true);
-    setAiStage(db, ana, 'costura', 'paid', true);
-    expect(listAiStagesOff(db, ana, 'costura')).toEqual(['waiting_payment']);
-    expect(() => setAiStage(db, ana, null, 'paid', false)).toThrow(RangeError);
   });
 
   it('la IA funciona en cada número salvo que el administrador le quite el permiso a la cuenta', () => {

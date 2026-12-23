@@ -8,19 +8,18 @@ import {
   listAiContextVersions,
   savePanelAiContext,
 } from '../../db/repos/ai-contexts.js';
-import { AI_FLOW_STAGES, aiStageOn, getAiSettings, MAX_AI_DAILY_LIMIT, setAiSettings, setAiStage } from '../../db/repos/ai-settings.js';
+import { getAiSettings, MAX_AI_DAILY_LIMIT, setAiSettings } from '../../db/repos/ai-settings.js';
 import { type FlowOwner, flowOwnerOf, getActiveFlow } from '../../db/repos/flows.js';
 import { logPanelAction } from '../../db/repos/panel-auth.js';
 import { getPanelUser } from '../../db/repos/panel-users.js';
 import { flowVariables } from '../../flows/loader.js';
 import type { FlowDefinition } from '../../flows/schema.js';
 import { checkContext, cleanContext, estimateReplyCost, fmtUsd, lineDiff, MAX_CONTEXT_CHARS } from '../ai-context.js';
-import { field, fields, type PanelContext } from '../context.js';
+import { field, type PanelContext } from '../context.js';
 import { flowTitle } from '../flow-editor.js';
 import { flowNumbers } from '../flow-places.js';
 import { fmtDateTime, type Html, html } from '../html.js';
 import { icon } from '../icons.js';
-import { RUN_STATUS } from '../labels.js';
 import { csrfField } from '../layout.js';
 import { errorPage } from '../server.js';
 import { AI_KEY_PATH, missingKeyText } from './ai-key.js';
@@ -42,16 +41,6 @@ Nombre del emprendimiento y qué ofrecemos en este flujo, en dos o tres frases.
 - Cercano y cálido; tutea. Emojis con moderación.
 - Si no sabes algo, di que lo revisas y avísame.`;
 
-/** Explicación de cada momento del flujo en la página de la IA del flujo. */
-const STAGE_HELP: Record<(typeof AI_FLOW_STAGES)[number], string> = {
-  waiting_reply: 'El flujo le hizo una pregunta y espera que conteste.',
-  waiting_payment: 'Ya recibió todo y el flujo espera su aporte o pago.',
-  paid: 'Su comprobante fue validado.',
-  lost: 'Dijo que no le interesa.',
-  completed: 'El flujo terminó.',
-  cancelled: 'El flujo se cerró (no respondió, se pausó el bot, etc.).',
-};
-
 /** El flujo cuyo prompt se edita. */
 type Target = {
   conn: string;
@@ -64,8 +53,8 @@ type Target = {
 
 /**
  * IA en el panel: vive dentro de cada flujo («IA de este flujo», `/c/:conn/flujos/:name/ia`): el prompt
- * del flujo (revisar, guardar, activar y descargar versiones), los momentos en que responde, el límite
- * de respuestas de la cuenta y el gasto. No hay página general: `/c/:conn/ia` lleva a los flujos.
+ * del flujo (revisar, guardar, activar y descargar versiones), el límite de respuestas de la cuenta y
+ * el gasto. No hay página general: `/c/:conn/ia` lleva a los flujos.
  */
 export function aiRoutes(app: FastifyInstance, ctx: PanelContext): void {
   const { db } = ctx;
@@ -166,8 +155,7 @@ export function aiRoutes(app: FastifyInstance, ctx: PanelContext): void {
       current: { id: conn, section: 'flujos' },
       body: html`<div class="encabezado"><h1>IA de este flujo</h1><span class="sutil">${title}</span></div>
         <p><a href="/c/${conn}/flujos/${name}">${icon('volver')} Volver al flujo</a></p>
-        <p class="sutil">Cuando una clienta va en este flujo y escribe algo que el flujo no responde, la IA contesta siguiendo este
-          prompt. Además entiende cuándo dice que pagó o que pagará después, y lee los comprobantes. Los cambios se aplican al
+        <p class="sutil">Con el prompt guardado, la IA está siempre atenta en este flujo y contesta lo que el flujo no responde. Además entiende cuándo dice que pagó o que pagará después, y lee los comprobantes. Los cambios se aplican al
           momento.</p>
         ${warnings.length ? html`<div class="aviso aviso-error" role="alert"><ul>${warnings.map((w) => html`<li>${w}</li>`)}</ul></div>` : ''}
         ${problemsBox(o.problems)}
@@ -192,20 +180,15 @@ export function aiRoutes(app: FastifyInstance, ctx: PanelContext): void {
                 respondería. No se envía nada por WhatsApp.</p>
               <a class="boton" href="/c/${conn}/ia/probar?donde=${encodeURIComponent(`${name}|waiting_payment`)}">${icon('ia')} Probar en este flujo</a>
             </section>
-            <section class="tarjeta" id="momentos">
-              <h2>Cuándo responde</h2>
-              <p class="ayuda">La IA responde las preguntas de la clienta cuando está en los momentos marcados. Mientras se envían
-                los mensajes del flujo espera a que terminen. Entender «ya pagué» o «después» y leer comprobantes sigue
-                funcionando aunque desmarques un momento.</p>
-              <form method="post" action="${t.base}/momentos" class="formulario">
-                ${csrfField(csrf)}
-                <ul class="donde-casillas">${AI_FLOW_STAGES.map(
-                  (s) => html`<li><label class="casilla">
-                    <input type="checkbox" name="momento" value="${s}" ${aiStageOn(db, owner, name, s) ? 'checked' : ''}>
-                    <span>${RUN_STATUS[s] ?? s}<small>${STAGE_HELP[s]}</small></span></label></li>`,
-                )}</ul>
-                <button>Guardar momentos</button>
-              </form>
+            <section class="tarjeta" id="como">
+              <h2>Cómo decide</h2>
+              <p class="ayuda">Si la clienta escribe mientras el flujo le envía mensajes, la IA:</p>
+              <ul>
+                <li><strong>No escribe</strong> si el flujo se lo va a responder (por ejemplo, el precio).</li>
+                <li><strong>Responde al final</strong> del flujo si es otra duda, citando su mensaje.</li>
+                <li><strong>Detiene el flujo</strong>, responde y sigue solo en casos especiales: un reclamo, desconfianza o si pide
+                  que esperen.</li>
+              </ul>
             </section>
             <section class="tarjeta" id="limite">
               <h2>Límite de respuestas</h2>
@@ -223,7 +206,7 @@ export function aiRoutes(app: FastifyInstance, ctx: PanelContext): void {
                 ${costs.map((x) => html`<dt>${x.c.name}</dt><dd>${fmtUsd(x.s.costUsd, 2)} · ${x.s.calls} ${x.s.calls === 1 ? 'uso' : 'usos'}</dd>`)}
                 <dt><strong>Total</strong></dt><dd><strong>${fmtUsd(total.usd, 2)}</strong> · ${total.calls} ${total.calls === 1 ? 'uso' : 'usos'}</dd>
               </dl>
-              <p class="ayuda">De todos tus flujos: respuestas, intenciones, fechas y comprobantes.</p>
+              <p class="ayuda">De todos tus flujos: respuestas, decisiones en medio del flujo, intenciones y comprobantes.</p>
               ${owner === req.user!.id && ctx.opts.aiKeys ? html`<p><a href="${AI_KEY_PATH}">Clave de la IA</a></p>` : ''}
             </section>
           </aside>
@@ -257,23 +240,6 @@ export function aiRoutes(app: FastifyInstance, ctx: PanelContext): void {
     setAiSettings(db, t.owner, { dailyLimit: limit }, req.user!.id, now);
     logPanelAction(db, { userId: req.user!.id, connectionId: t.conn, action: 'ia_limite', detail: { flujo: t.flowName, limite: limit }, at: now });
     return reply.redirect(`${t.base}?aviso=ia_guardada#limite`, 303);
-  });
-
-  app.post('/c/:conn/flujos/:name/ia/momentos', (req, reply) => {
-    const t = flowTarget(req, reply);
-    if (!t) return reply;
-    const chosen = new Set(fields(req.body, 'momento'));
-    db.transaction(() => {
-      for (const s of AI_FLOW_STAGES) setAiStage(db, t.owner, t.flowName, s, chosen.has(s));
-    })();
-    logPanelAction(db, {
-      userId: req.user!.id,
-      connectionId: t.conn,
-      action: 'ia_momentos',
-      detail: { flujo: t.flowName, momentos: AI_FLOW_STAGES.filter((s) => chosen.has(s)) },
-      at: ctx.now(),
-    });
-    return reply.redirect(`${t.base}?aviso=momentos_guardados#momentos`, 303);
   });
 
   /** Revisar, volver a editar, guardar, activar y descargar versiones del prompt del flujo. */

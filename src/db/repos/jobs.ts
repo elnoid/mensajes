@@ -85,14 +85,14 @@ export function listJobs(db: DB, connectionId: string, filter: { runId?: number;
     .all(connectionId, filter.runId ?? null, filter.runId ?? null, filter.status ?? null, filter.status ?? null) as JobRow[];
 }
 
-/** Toma un job pendiente para ejecutarlo. Solo uno gana aunque se llame dos veces. */
+/** Toma un job vencido para ejecutarlo. Solo uno gana aunque se llame dos veces; si lo movieron a más tarde, no se toma. */
 export function claimJob(db: DB, connectionId: string, id: number, at: Date): boolean {
   const info = db
     .prepare(
       `UPDATE scheduled_jobs SET status = 'running', attempts = attempts + 1, updated_at = ?
-       WHERE connection_id = ? AND id = ? AND status = 'pending'`,
+       WHERE connection_id = ? AND id = ? AND status = 'pending' AND run_at <= ?`,
     )
-    .run(nowIso(at), connectionId, id);
+    .run(nowIso(at), connectionId, id, nowIso(at));
   return info.changes > 0;
 }
 
@@ -181,4 +181,9 @@ export function moveJob(db: DB, connectionId: string, id: number, runAt: Date, a
     )
     .run(nowIso(runAt), nowIso(at), connectionId, id);
   return info.changes > 0;
+}
+
+/** Cambia los datos de un job (p. ej. la respuesta de la IA que quedó para el final de la secuencia). */
+export function setJobPayload(db: DB, connectionId: string, id: number, payload: unknown): void {
+  db.prepare('UPDATE scheduled_jobs SET payload_json = ? WHERE connection_id = ? AND id = ?').run(JSON.stringify(payload), connectionId, id);
 }

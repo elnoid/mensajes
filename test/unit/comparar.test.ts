@@ -87,7 +87,6 @@ describe('comparación con el flujo', () => {
       startFlows: flows,
       services: { intents: new FakeIntentClassifier({ 'ya pagué': 'ya_pague' }), replies },
       contextFor: () => ({ text: 'Contexto', label: 'general, versión 1' }),
-      stageOn: () => true,
       render: (d, k) => renderText(d.texts[k]!, { banco: 'B' }),
       connectionId: 'eval',
       timeZone: 'America/Santiago',
@@ -101,7 +100,6 @@ describe('comparación con el flujo', () => {
     expect(call.history.map((l) => l.text)).toContain('[documento: Bolsos, Carteras y Mochilas.pdf]');
     expect(call.history.map((l) => l.text)).not.toContain('Es digital, en PDF 🤍');
     expect(await evaluateTurn(turns[2]!, o)).toEqual({ kind: 'intencion', intent: 'ya_pague', reply: '¡Gracias! 🤍 ¿Me envías el comprobante para confirmarlo?' });
-    expect(await evaluateTurn(turns[3]!, { ...o, stageOn: () => false })).toEqual({ kind: 'momento_apagado' });
 
     const results = [
       { turn: turns[1]!, verdict: ai },

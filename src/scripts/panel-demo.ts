@@ -7,7 +7,7 @@ import { parseArgs } from 'node:util';
 import { FakeReceiptReader, FakeReplyWriter } from '../ai/fakes.js';
 import { AiKeys } from '../ai/keys.js';
 import { KeywordIntentClassifier } from '../ai/simple.js';
-import type { ReplyInput, ReplyResult, ReplyWriter } from '../ai/types.js';
+import type { PlanInput, ReplyInput, ReplyPlan, ReplyResult, ReplyWriter } from '../ai/types.js';
 import type { Clock } from '../core/clock.js';
 import { loadConfig } from '../core/config.js';
 import { createLogger } from '../core/logger.js';
@@ -16,7 +16,6 @@ import { ConnectionManager } from '../connections/manager.js';
 import { openDatabase } from '../db/database.js';
 import { insertAiCall } from '../db/repos/ai-calls.js';
 import { savePanelAiContext, syncAiContextFromFile } from '../db/repos/ai-contexts.js';
-import { setAiStage } from '../db/repos/ai-settings.js';
 import { setPause } from '../db/repos/chat-state.js';
 import { createConnection } from '../db/repos/connections.js';
 import { flowOwnerOf } from '../db/repos/flows.js';
@@ -57,6 +56,13 @@ const NORMAL_USER = 'vale';
 
 /** «Probar la IA» en la demo: una respuesta inventada que repite la pregunta (nunca llama a la API). */
 class DemoReplyWriter implements ReplyWriter {
+  /** Simulado: precio y pago los responde el flujo; un reclamo lo detiene; el resto, al final. */
+  async plan(input: PlanInput): Promise<ReplyPlan> {
+    const last = [...input.history].reverse().find((l) => l.from === 'clienta')?.text ?? '';
+    if (/estafa|reclamo|esper/i.test(last)) return 'ahora';
+    return /cu[aá]nto|precio|vale|pago|^s[ií]\b|gracias/i.test(last) ? 'flujo' : 'al_final';
+  }
+
   async write(input: ReplyInput): Promise<ReplyResult> {
     const last = [...input.history].reverse().find((l) => l.from === 'clienta')?.text ?? '';
     const human = /env[ií]o|impreso|clase|persona/i.test(last);
@@ -67,6 +73,7 @@ class DemoReplyWriter implements ReplyWriter {
         : `(Respuesta simulada de la demo) Aquí la IA contestaría a «${last.slice(0, 80)}» con tu contexto 🤍`,
       needsHuman: human,
       humanReason: human ? 'pregunta algo que no está en el contexto (demo)' : null,
+      replyTo: [...input.history].reverse().find((l) => l.from === 'clienta')?.id ?? null,
     };
   }
 }
@@ -371,7 +378,7 @@ manager.heartbeat(CONN);
 manager.engine(CONN)!.scheduler.start(1000);
 
 // IA: el flujo de costura de la cuenta demo tiene una segunda versión del prompt, editada en el panel,
-// y apagado el momento «Terminado»; Vale no tiene prompts. Gasto de IA inventado de los últimos días.
+// y Vale no tiene prompts. Gasto de IA inventado de los últimos días.
 savePanelAiContext(
   db,
   demo.id,
@@ -379,7 +386,6 @@ savePanelAiContext(
   'Taller de costura online (demostración).\n\nEn este flujo la clienta ya recibió el valor y los datos para transferir:\n{{banco}}\n\nResponde dudas sobre el pago y el acceso al curso. Si pregunta por otra cosa, dile que la ayudará una persona.',
   demo.id,
 );
-setAiStage(db, demo.id, 'costura', 'completed', false);
 // Meta del día de la cuenta demo (el Resumen muestra cuánto lleva hoy).
 setSalesGoal(db, demo.id, { kind: 'monto', value: 10000 }, demo.id, clock.now());
 

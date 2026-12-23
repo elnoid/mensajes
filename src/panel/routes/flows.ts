@@ -16,7 +16,6 @@ import {
   setFlowTargets,
 } from '../../db/repos/flows.js';
 import { getActiveAiContext } from '../../db/repos/ai-contexts.js';
-import { AI_FLOW_STAGES, aiStageOn } from '../../db/repos/ai-settings.js';
 import { logPanelAction } from '../../db/repos/panel-auth.js';
 import { getPanelUser } from '../../db/repos/panel-users.js';
 import {
@@ -160,11 +159,10 @@ export function flowRoutes(app: FastifyInstance, ctx: PanelContext): void {
   /** Resumen de la IA del flujo en el editor, con enlace a su página. */
   const aiCard = (conn: string, owner: FlowOwner, name: string): Html => {
     const own = getActiveAiContext(db, owner, name);
-    const on = AI_FLOW_STAGES.filter((s) => aiStageOn(db, owner, name, s)).length;
     return html`<section class="tarjeta" id="ia">
       <h2>IA</h2>
       <p>${own ? `Prompt guardado (versión ${own.version}).` : 'Todavía sin prompt: la IA no responde preguntas en este flujo.'}
-        ${own ? html`<span class="sutil">Responde en ${on} de ${AI_FLOW_STAGES.length} momentos.</span>` : ''}</p>
+        ${own ? html`<span class="sutil">Siempre atenta: responde solo lo que el flujo no contesta.</span>` : ''}</p>
       <a class="boton" href="/c/${conn}/flujos/${name}/ia">${icon('ia')} ${own ? 'Abrir la IA de este flujo' : 'Escribir el prompt'}</a>
     </section>`;
   };

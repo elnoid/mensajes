@@ -69,6 +69,13 @@ describe('API oficial: envíos', () => {
     });
   });
 
+  it('cita un mensaje de la clienta', async () => {
+    const t = crear();
+    await t.a.start();
+    await t.a.sendText('56911111111@s.whatsapp.net', '¡Sí!', { id: 'wamid.pregunta', text: '¿es digital?' });
+    expect(t.meta.sends()[0]!.json).toMatchObject({ text: { body: '¡Sí!' }, context: { message_id: 'wamid.pregunta' } });
+  });
+
   it('no puede escribir al chat «Yo» ni a un chat sin número', async () => {
     const t = crear();
     await t.a.start();

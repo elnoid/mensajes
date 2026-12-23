@@ -5,7 +5,7 @@ import { AnthropicClaudeClient, ClaudeService } from '../ai/claude.js';
 import { ClaudeIntentClassifier } from '../ai/claude-intents.js';
 import { ClaudeReceiptReader } from '../ai/claude-receipts.js';
 import { ClaudeReplyWriter } from '../ai/claude-replies.js';
-import type { ChatLine, Intent } from '../ai/types.js';
+import type { ChatLine, Intent, ReplyPlan } from '../ai/types.js';
 import { ConnectionIdSchema, loadConfig } from '../core/config.js';
 import { systemClock } from '../core/clock.js';
 import { createLogger } from '../core/logger.js';
@@ -13,14 +13,15 @@ import { openDatabase } from '../db/database.js';
 import { aiCostSince } from '../db/repos/ai-calls.js';
 import { createConnection } from '../db/repos/connections.js';
 import { upsertContact } from '../db/repos/contacts.js';
-import { accountDir, connectionConfigDir } from '../flows/loader.js';
+import { accountDir, connectionConfigDir, parseFlowFile } from '../flows/loader.js';
+import { describeStep } from '../flows/situation.js';
 import { ownerFromDataDir } from './owner.js';
 import { renderText } from '../flows/schema.js';
 
 /**
  * Evalúa la IA contra la API real (gasta unos centavos de dólar):
  *   npm run ai:eval                         → todo
- *   npm run ai:eval -- --solo intenciones   → intenciones | respuestas | comprobantes
+ *   npm run ai:eval -- --solo intenciones   → intenciones | respuestas | planes | comprobantes
  *   npm run ai:eval -- --connection prueba  → banco.txt de esa conexión (para prompt y comprobantes)
  * Comprobantes: data/eval/comprobantes/<esperado>-<nombre>.(jpg|png|webp|pdf), con esperado
  * valido | dudoso | no. Si existe data/eval/comprobantes/banco.txt, se usa esa cuenta.
@@ -38,6 +39,8 @@ type Casos = {
     /** Frases que la respuesta NO debe contener (minúsculas). */
     no_debe_decir?: string[];
   }[];
+  /** La clienta escribe durante la presentación del flujo de costura: qué debe decidir la IA. */
+  planes: { mensaje: string; esperado: ReplyPlan[] }[];
 };
 
 const MIN_ACIERTO = 0.9;
@@ -110,6 +113,24 @@ if (want('respuestas')) {
       !prohibida;
     const detalle = `responde=${got.respond} persona=${got.needsHuman}${got.respond ? ` «${got.reply}»` : ''}${prohibida ? ` (dijo "${prohibida}")` : ''}`;
     return [pass, `${c.nombre} → ${detalle}`];
+  });
+}
+
+if (want('planes')) {
+  const def = parseFlowFile(path.resolve('flows', 'costura.json')).flow!.definition;
+  const steps = def.sequences[def.start]!.steps.map((st) =>
+    describeStep(def, st, (d, key) => renderText(d.texts[key]!, { banco: banco || 'Banco Prueba, cuenta 123, RUT 11.111.111-1' })),
+  );
+  const SENT = 2; // ya llegaron la bienvenida y el audio
+  const planner = new ClaudeReplyWriter(service);
+  await seccion('Planes en medio del flujo', casos.planes, async (c) => {
+    const history: ChatLine[] = [
+      { from: 'clienta', text: 'Quiero coser', at: now },
+      ...steps.slice(0, SENT).map((text): ChatLine => ({ from: 'negocio', text, at: now, auto: true })),
+      { from: 'clienta', text: c.mensaje, at: now },
+    ];
+    const got = await planner.plan({ ...ctx, history, upcoming: steps.slice(SENT) });
+    return [got !== null && c.esperado.includes(got), `"${c.mensaje}" → ${got} (esperado ${c.esperado.join(' o ')})`];
   });
 }
 

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { replySystem } from '../../src/ai/claude-replies.js';
 import { renderText } from '../../src/flows/schema.js';
 import { aiContextHash, getActiveAiContext, listAiContextVersions, savePanelAiContext } from '../../src/db/repos/ai-contexts.js';
-import { getAiSettings, setAiStage, setPanelUserAiAllowed } from '../../src/db/repos/ai-settings.js';
+import { getAiSettings, setPanelUserAiAllowed } from '../../src/db/repos/ai-settings.js';
 import { listFlowEvents } from '../../src/db/repos/events.js';
 import { createPanelUser, setConnectionOwner } from '../../src/db/repos/panel-users.js';
 import type { DB } from '../../src/db/database.js';
@@ -65,6 +65,7 @@ async function esperandoAporte(t: Awaited<ReturnType<typeof iniciar>>): Promise<
   await t.clienta('sí');
   await t.advance(2 * MIN);
   t.ai.replies.calls.length = 0;
+  t.ai.replies.planCalls.length = 0;
   return t.aClienta().length;
 }
 
@@ -127,16 +128,6 @@ describe('respuestas de la IA', () => {
     expect(t.aClienta().slice(antes).map((m) => m.text)).toEqual(['¡Dale, tranquila! 🤍', '¡Dale, tranquila! 🤍']);
     expect(listRuns(t.db, 'ventas')[0]).toMatchObject({ status: 'waiting_payment' });
     expect(listFlowEvents(t.db, 'ventas').map((e) => e.event)).toContain('intent:pago_mas_tarde');
-  });
-
-  it('con el momento apagado, «más tarde» solo corta los seguimientos', async () => {
-    const t = await iniciar();
-    t.ai.intents.rules['más tarde'] = 'pago_mas_tarde';
-    const antes = await esperandoAporte(t);
-    setAiStage(t.db, null, 'costura', 'waiting_payment', false);
-    await t.clienta('más tarde');
-    await t.advance(120 * MIN);
-    expect(t.aClienta()).toHaveLength(antes);
   });
 
   it('durante la secuencia no interrumpe: responde después del paso 15', async () => {
@@ -278,29 +269,14 @@ describe('respuestas de la IA', () => {
     expect(getActiveAiContext(t.db, null, null)).toBeUndefined();
   });
 
-  it('no responde en los momentos que la cuenta apagó', async () => {
+  it('ya no hay momentos: con prompt responde también después del flujo, aunque antes estuviera apagado', async () => {
     const t = await iniciar();
-    setAiStage(t.db, null, 'costura', 'waiting_payment', false);
-    t.ai.intents.rules['ya pagué'] = 'ya_pague';
-    await t.clienta('Quiero coser');
-    await t.advance(20 * S);
-    await t.clienta('sí'); // se revisa al terminar la secuencia: ya está esperando el aporte (apagado)
-    await t.advance(2 * MIN);
-    await t.clienta('me encantó');
-    await t.advance(MIN);
-    expect(t.ai.replies.calls).toHaveLength(0);
-    expect(listFlowEvents(t.db, 'ventas').filter((e) => e.event === 'ai_reply_stage_off').map((e) => JSON.parse(e.detail_json!))).toEqual([
-      { flujo: 'costura', momento: 'waiting_payment' },
-      { flujo: 'costura', momento: 'waiting_payment' },
-    ]);
-    setAiStage(t.db, null, 'costura', 'waiting_payment', true);
+    t.db.prepare("INSERT INTO ai_stages_off (owner_id, flow_name, stage) VALUES (NULL, 'costura', 'waiting_payment')").run();
+    const antes = await esperandoAporte(t);
+    t.ai.replies.next.push(RESPUESTA);
     await t.clienta('¿los moldes vienen en tamaño real?');
     await t.advance(MIN);
-    expect(t.ai.replies.calls).toHaveLength(1);
-    // Las intenciones y comprobantes siguen con IA: "ya pagué" lo maneja el flujo.
-    await t.clienta('ya pagué');
-    await t.advance(20 * S);
-    expect(listContactTags(t.db, 'ventas', t.contacto().id)).toContain('dice que pagó');
+    expect(t.aClienta()).toHaveLength(antes + 1);
   });
 
   it('sin permiso del administrador usa el respaldo sin IA (comprobantes dudosos)', async () => {
@@ -321,13 +297,113 @@ describe('respuestas de la IA', () => {
   });
 });
 
+describe('mensajes en medio del flujo', () => {
+  /** Hasta la presentación: ya llegó la bienvenida y el flujo sigue enviando. */
+  async function enPresentacion() {
+    const t = await iniciar();
+    await t.clienta('Quiero coser');
+    await t.advance(2 * S);
+    return t;
+  }
+  const textos = (t: Awaited<ReturnType<typeof iniciar>>) => t.aClienta().map((m) => m.text ?? m.fileName ?? m.file);
+  const total = (t: Awaited<ReturnType<typeof iniciar>>) => listMessages(t.db, 'ventas').filter((m) => m.sent_by === 'flow').length;
+
+  it('si el flujo lo va a responder (el precio), la IA no escribe', async () => {
+    const t = await enPresentacion();
+    t.ai.replies.nextPlans.push('flujo');
+    await t.clienta('¿cuánto vale?');
+    await t.advance(2 * MIN);
+    const plan = t.ai.replies.planCalls[0]!;
+    expect(plan.history.at(-1)).toBeDefined();
+    expect(plan.history.some((l) => l.text === '¿cuánto vale?')).toBe(true);
+    // Ve lo que falta: los montos y los datos de pago, ya con la cuenta; no lo que ya se envió.
+    expect(plan.upcoming.some((x) => x.includes('$15.000'))).toBe(true);
+    expect(plan.upcoming.some((x) => x.includes(BANCO_PRUEBA))).toBe(true);
+    expect(plan.upcoming.some((x) => x.startsWith('¡Hola! 👋'))).toBe(false);
+    expect(t.ai.replies.planCalls).toHaveLength(1);
+    expect(t.ai.replies.calls).toHaveLength(0);
+    expect(listMessages(t.db, 'ventas').some((m) => m.sent_by === 'ai')).toBe(false);
+    expect(listRuns(t.db, 'ventas')[0]!.status).toBe('waiting_payment');
+  });
+
+  it('una duda normal se responde al final del flujo, citando su mensaje', async () => {
+    const t = await enPresentacion();
+    await t.clienta('¿sirve para máquina antigua?');
+    const id = listMessages(t.db, 'ventas').at(-1)!.wa_message_id;
+    t.ai.replies.next.push({ ...RESPUESTA, reply: '¡Sí, sirve! 😊', replyTo: id });
+    await t.advance(2 * MIN);
+    expect(t.ai.replies.planCalls).toHaveLength(1);
+    expect(textos(t).at(-1)).toBe('¡Sí, sirve! 😊');
+    expect(textos(t).at(-2)).toMatch(/^🎁 ¡Y eso no es todo!/);
+    expect(t.aClienta().at(-1)!.quote).toEqual({ id, text: '¿sirve para máquina antigua?' });
+  });
+
+  it('en un caso especial detiene el flujo, responde y después sigue sin perder ni repetir mensajes', async () => {
+    const normal = await enPresentacion();
+    normal.ai.replies.nextPlans.push('flujo');
+    await normal.clienta('sí');
+    await normal.advance(2 * MIN);
+
+    const t = await enPresentacion();
+    t.ai.replies.nextPlans.push('ahora');
+    t.ai.replies.next.push({ ...RESPUESTA, reply: 'Tranquila, somos Anto y Leo 🤍' });
+    await t.clienta('¿esto es una estafa?');
+    await t.advance(2 * MIN);
+    const i = textos(t).indexOf('Tranquila, somos Anto y Leo 🤍');
+    expect(i).toBeGreaterThan(0);
+    expect(textos(t).at(-1)).toMatch(/^🎁 ¡Y eso no es todo!/);
+    expect(textos(t).filter((_, k) => k !== i)).toEqual(textos(normal));
+    // El flujo retoma con una pausa, no pegado a la respuesta.
+    expect(t.aClienta()[i + 1]!.at.getTime() - t.aClienta()[i]!.at.getTime()).toBeGreaterThanOrEqual(4 * S);
+    expect(t.ai.replies.calls).toHaveLength(1);
+    expect(t.ai.replies.calls[0]!.situation).toMatch(/^Está recibiendo/);
+    expect(t.ai.replies.calls[0]!.upcoming!.length).toBeGreaterThan(0);
+    expect(total(t)).toBe(total(normal));
+  });
+
+  it('si escribe otra cosa después de decidir «al final», se decide otra vez', async () => {
+    const t = await iniciar();
+    await t.clienta('Quiero coser');
+    await t.advance(20 * S);
+    await t.clienta('sí, ¿sirve para máquina antigua?');
+    await t.advance(4 * S);
+    expect(t.ai.replies.planCalls).toHaveLength(1);
+    t.ai.replies.nextPlans.push('flujo');
+    await t.clienta('ah, no importa');
+    await t.advance(2 * MIN);
+    expect(t.ai.replies.planCalls).toHaveLength(2);
+    expect(t.ai.replies.calls).toHaveLength(0);
+  });
+
+  it('si la IA falla al decidir, contesta al final como siempre', async () => {
+    const t = await enPresentacion();
+    t.ai.replies.nextPlans.push(null);
+    t.ai.replies.next.push(RESPUESTA);
+    await t.clienta('¿sirve para máquina antigua?');
+    await t.advance(2 * MIN);
+    expect(textos(t).at(-1)).toBe(RESPUESTA.reply);
+    expect(t.alYo()).toHaveLength(0);
+  });
+
+  it('no cita si responde justo debajo del mensaje', async () => {
+    const t = await iniciar();
+    await esperandoAporte(t);
+    await t.clienta('¿sirve para máquina antigua?');
+    t.ai.replies.next.push({ ...RESPUESTA, replyTo: listMessages(t.db, 'ventas').at(-1)!.wa_message_id });
+    await t.advance(MIN);
+    expect(t.aClienta().at(-1)).toMatchObject({ text: RESPUESTA.reply });
+    expect(t.aClienta().at(-1)!.quote).toBeUndefined();
+  });
+});
+
 /** Flujo completo con los servicios de Claude reales sobre un cliente simulado (sin red). */
 describe('con el cliente de Claude simulado', () => {
   it('intención, comprobante y respuesta pasan por Claude y quedan registrados con su costo', async () => {
     const claude = new FakeClaudeClient();
     const t = await iniciar({ claude });
+    claude.handlers.plan = () => ({ decision: 'al_final' });
     claude.handlers.intent = (req) => ({ intent: String(req.content).includes('ya hice') ? 'ya_pague' : 'otro' });
-    claude.handlers.reply = () => ({ respond: true, reply: '¡Gracias! 💖', needs_human: false, human_reason: null });
+    claude.handlers.reply = () => ({ respond: true, reply: '¡Gracias! 💖', needs_human: false, human_reason: null, answers_message: 1 });
     claude.handlers.receipt = () => ({
       is_receipt: true, successful: true, recipient_name: 'Titular Prueba', recipient_rut: '11.111.111-1',
       recipient_bank: 'Banco Prueba', recipient_account: null, amount: 10000, date: '01/12/2026', operation_number: 'A1',
@@ -352,7 +428,7 @@ describe('con el cliente de Claude simulado', () => {
     expect(listRuns(t.db, 'ventas')[0]!.status).toBe('paid');
 
     const calls = listAiCalls(t.db, 'ventas');
-    expect(calls.map((c) => c.kind)).toEqual(['reply', 'intent', 'reply', 'intent', 'receipt']); // el primero: el "sí"
+    expect(calls.map((c) => c.kind)).toEqual(['plan', 'reply', 'intent', 'reply', 'intent', 'receipt']); // los dos primeros: el "sí"
     expect(calls.every((c) => c.outcome === 'ok' && c.contactId === t.contacto().id && c.costUsd > 0)).toBe(true);
 
     // Costura recibe exactamente las mismas instrucciones que antes de pasar el prompt a la base.
@@ -363,7 +439,8 @@ describe('con el cliente de Claude simulado', () => {
 
   it('límite diario de respuestas: avisa una sola vez', async () => {
     const claude = new FakeClaudeClient();
-    claude.handlers.reply = () => ({ respond: true, reply: 'ok 😊', needs_human: false, human_reason: null });
+    claude.handlers.plan = () => ({ decision: 'al_final' });
+    claude.handlers.reply = () => ({ respond: true, reply: 'ok 😊', needs_human: false, human_reason: null, answers_message: 1 });
     const t = await iniciar({ claude, ia: { limite_diario: 3 } });
     await t.clienta('Quiero coser');
     await t.advance(20 * S);
@@ -397,7 +474,7 @@ describe('con el cliente de Claude simulado', () => {
     await t.advance(20 * S);
     expect(t.aClienta().at(-1)!.text).toMatch(/^¡Gracias por contarnos!/);
     expect(listRuns(t.db, 'ventas')[0]!.status).toBe('lost');
-    expect(listAiCalls(t.db, 'ventas').map((c) => [c.kind, c.outcome])).toEqual([['reply', 'error'], ['intent', 'error']]);
+    expect(listAiCalls(t.db, 'ventas').map((c) => [c.kind, c.outcome])).toEqual([['plan', 'error'], ['reply', 'error'], ['intent', 'error']]);
   });
 });
 

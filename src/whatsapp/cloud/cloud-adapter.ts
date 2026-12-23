@@ -12,6 +12,7 @@ import {
   type MessageType,
   type OutgoingMedia,
   type OutgoingTemplate,
+  type QuotedMessage,
   type WhatsAppAdapter,
 } from '../adapter.js';
 import { type ContactRef, parseJid } from '../jid.js';
@@ -175,8 +176,12 @@ export class CloudAdapter implements WhatsAppAdapter {
     return this.selfRef;
   }
 
-  async sendText(chatId: string, text: string): Promise<string> {
-    return this.sendMessage(chatId, { type: 'text', text: { body: text, preview_url: false } });
+  async sendText(chatId: string, text: string, quote?: QuotedMessage): Promise<string> {
+    return this.sendMessage(chatId, {
+      type: 'text',
+      text: { body: text, preview_url: false },
+      ...(quote ? { context: { message_id: quote.id } } : {}),
+    });
   }
 
   async sendTemplate(chatId: string, template: OutgoingTemplate): Promise<string> {

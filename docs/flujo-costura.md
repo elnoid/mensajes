@@ -64,7 +64,7 @@ Cancela todos los seguimientos pendientes. Etiqueta: `pagado`.
 | Intención | Acción | Texto |
 |---|---|---|
 | `ya_pague` sin imagen | Cancela seguimientos, etiqueta `dice que pagó` | `pedir_comprobante` |
-| `pago_mas_tarde` | Cancela seguimientos y responde la IA con el prompt del flujo. No se pregunta cuándo ni se agenda un recordatorio, aunque lo pida (se quitó el 2026-12-22). Sin IA en ese momento, no se le envía nada | — |
+| `pago_mas_tarde` | Cancela seguimientos y responde la IA con el prompt del flujo. No se pregunta cuándo ni se agenda un recordatorio, aunque lo pida (se quitó el 2026-12-22). Sin IA en el flujo, no se le envía nada | — |
 | `no_me_interesa` | Cancela todo, etiqueta `perdida`, fin del flujo | `cierre_no_interesa` |
 | comprobante (imagen) | Lectura por IA (iteración 4). Válido → "Si paga". Dudoso → etiqueta `revisar` + aviso al chat "Yo" | — |
 | otro mensaje | Lo responde la IA con `prompts/costura.md` (agrupa mensajes seguidos). Durante la secuencia inicial (pasos 1–15) la respuesta se difiere hasta terminar el paso 15 | — |

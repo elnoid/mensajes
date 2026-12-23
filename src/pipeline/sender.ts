@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { type ContactRow, toRef } from '../db/repos/contacts.js';
 import { insertMessage, type SentBy } from '../db/repos/messages.js';
-import type { MessageType, OutgoingMedia, OutgoingTemplate } from '../whatsapp/adapter.js';
+import type { MessageType, OutgoingMedia, OutgoingTemplate, QuotedMessage } from '../whatsapp/adapter.js';
 import { chatJidFor } from '../whatsapp/jid.js';
 import type { ConnectionRuntime } from './runtime.js';
 
@@ -30,14 +30,15 @@ function record(
   });
 }
 
-/** Envía texto a un contacto y lo registra como mensaje saliente. */
+/** Envía texto a un contacto (citando un mensaje suyo si se indica) y lo registra como mensaje saliente. */
 export async function sendToContact(
   rt: ConnectionRuntime,
   contact: ContactRow,
   text: string,
   sentBy: BotSender,
+  quote?: QuotedMessage,
 ): Promise<string> {
-  const id = await rt.adapter.sendText(chatJidFor(toRef(contact)), text);
+  const id = await rt.adapter.sendText(chatJidFor(toRef(contact)), text, quote);
   record(rt, contact, id, 'text', text, null, sentBy);
   return id;
 }

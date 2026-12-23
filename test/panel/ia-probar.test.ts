@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { insertAiCall } from '../../src/db/repos/ai-calls.js';
 import { savePanelAiContext } from '../../src/db/repos/ai-contexts.js';
-import { setAiStage, setPanelUserAiAllowed } from '../../src/db/repos/ai-settings.js';
+import { setPanelUserAiAllowed } from '../../src/db/repos/ai-settings.js';
 import { listMessages } from '../../src/db/repos/messages.js';
 import { MAX_TEST_CALLS_PER_DAY } from '../../src/panel/routes/ai-test.js';
 import { BANCO_PRUEBA } from '../fixtures.js';
@@ -100,21 +100,32 @@ describe('«Probar la IA»', () => {
     expect(env.tester.replies.calls[0]!.situation).toContain('Dijo que ya pagó; se le pidió el comprobante.');
   });
 
-  it('respeta los momentos apagados y la versión activa del prompt', async () => {
+  it('usa la versión activa del prompt', async () => {
     const { b, u } = await admin();
-    setAiStage(env.db, null, 'costura', 'waiting_payment', false);
     const page = await b.get(`/c/ventas/ia/probar?donde=${encodeURIComponent('costura|waiting_payment')}`);
-    expect(page.body).toContain('la IA no responde preguntas');
-    const res = await b.post('/c/ventas/ia/probar', { ...hiddenState(page.body), mensaje: '¿es impreso?' });
-    expect(res.body).toContain('el bot no contestaría');
-    expect(env.tester.replies.calls).toHaveLength(0);
-
-    setAiStage(env.db, null, 'costura', 'waiting_payment', true);
     savePanelAiContext(env.db, null, 'costura', 'Solo costura', u.id);
     env.tester.replies.next.push(RESPUESTA);
     const own = await b.post('/c/ventas/ia/probar', { ...hiddenState(page.body), mensaje: '¿es impreso?' });
     expect(env.tester.replies.calls[0]!.prompt).toBe('Solo costura');
     expect(own.body).toContain('De «costura», versión 2');
+  });
+
+  it('en medio del flujo muestra lo que decide la IA: callar, o detener el flujo y seguir', async () => {
+    const { b } = await admin();
+    const page = await b.get(`/c/ventas/ia/probar?donde=${encodeURIComponent('costura|waiting_reply')}`);
+    env.tester.replies.nextPlans.push('flujo');
+    const calla = await b.post('/c/ventas/ia/probar', { ...hiddenState(page.body), mensaje: '¿cuánto vale?' });
+    expect(calla.body).toContain('La IA no escribe');
+    expect(calla.body).toContain('Ahora te enviamos todo');
+    expect(env.tester.replies.planCalls[0]!.upcoming.some((x) => x.includes('$15.000'))).toBe(true);
+    expect(env.tester.replies.calls).toHaveLength(0);
+
+    env.tester.replies.nextPlans.push('ahora');
+    env.tester.replies.next.push({ ...RESPUESTA, reply: 'Tranquila 🤍' });
+    const ahora = await b.post('/c/ventas/ia/probar', { ...hiddenState(page.body), mensaje: '¿es una estafa?' });
+    expect(ahora.body).toContain('La IA detiene el flujo');
+    expect(ahora.body.indexOf('Tranquila 🤍')).toBeLessThan(ahora.body.indexOf('Ahora te enviamos todo'));
+    expect(env.tester.replies.calls[0]!.situation).toMatch(/^Está recibiendo/);
   });
 
   it('acceso, _csrf, permiso del administrador y tope de pruebas del día', async () => {

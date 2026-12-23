@@ -31,6 +31,7 @@ import {
   MAX_DOWNLOAD_BYTES,
   type MessageType,
   type OutgoingMedia,
+  type QuotedMessage,
   type WhatsAppAdapter,
 } from '../adapter.js';
 import { type ContactRef, hasIdentity, mergeRefs, parseJid, sameContact } from '../jid.js';
@@ -141,8 +142,13 @@ export class BaileysAdapter implements WhatsAppAdapter {
     return hasIdentity(ref) ? ref : null;
   }
 
-  async sendText(chatId: string, text: string): Promise<string> {
-    return this.sendContent(chatId, { text });
+  async sendText(chatId: string, text: string, quote?: QuotedMessage): Promise<string> {
+    // Baileys arma la cita con el mensaje original: basta su clave y su texto.
+    const quoted: WAMessage | undefined = quote && {
+      key: { remoteJid: chatId, id: quote.id, fromMe: false },
+      message: { conversation: quote.text },
+    };
+    return this.sendContent(chatId, { text }, quoted);
   }
 
   async sendMedia(chatId: string, media: OutgoingMedia): Promise<string> {
@@ -171,13 +177,13 @@ export class BaileysAdapter implements WhatsAppAdapter {
     }
   }
 
-  private async sendContent(chatId: string, content: Parameters<WASocket['sendMessage']>[1]): Promise<string> {
+  private async sendContent(chatId: string, content: Parameters<WASocket['sendMessage']>[1], quoted?: WAMessage): Promise<string> {
     if (!this.socket) throw new Error('Conexión no iniciada');
     // El id se genera antes de enviar para reconocer el eco del propio envío y no confundirlo
     // con un mensaje escrito a mano desde el teléfono.
     const id = generateMessageIDV2(this.socket.user?.id);
     this.rememberOwn(id);
-    const sent = await this.socket.sendMessage(chatId, content, { messageId: id });
+    const sent = await this.socket.sendMessage(chatId, content, { messageId: id, ...(quoted ? { quoted } : {}) });
     return sent?.key.id ?? id;
   }
 

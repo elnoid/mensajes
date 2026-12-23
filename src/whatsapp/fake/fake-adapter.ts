@@ -9,6 +9,7 @@ import {
   type IncomingMessage,
   type OutgoingMedia,
   type OutgoingTemplate,
+  type QuotedMessage,
   type WhatsAppAdapter,
 } from '../adapter.js';
 import { chatJidFor, type ContactRef, sameContact } from '../jid.js';
@@ -24,6 +25,8 @@ export type SentMessage = {
   /** Plantilla enviada (kind 'template'). */
   template?: OutgoingTemplate;
   text?: string;
+  /** Mensaje de la clienta citado. */
+  quote?: QuotedMessage;
   file?: string;
   fileName?: string;
   mimetype?: string;
@@ -101,8 +104,8 @@ export class FakeAdapter implements WhatsAppAdapter {
     return `QR-DE-PRUEBA-${this.connectionId}-${this.qrSeq}-NO-ES-REAL`;
   }
 
-  async sendText(chatId: string, text: string): Promise<string> {
-    return this.record({ chatId, kind: 'text', text });
+  async sendText(chatId: string, text: string, quote?: QuotedMessage): Promise<string> {
+    return this.record({ chatId, kind: 'text', text, ...(quote ? { quote } : {}) });
   }
 
   async sendTemplate(chatId: string, template: OutgoingTemplate): Promise<string> {

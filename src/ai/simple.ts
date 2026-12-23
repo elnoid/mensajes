@@ -5,6 +5,7 @@ import type {
   IntentInput,
   ReceiptReader,
   ReceiptVerdict,
+  ReplyPlan,
   ReplyResult,
   ReplyWriter,
 } from './types.js';
@@ -41,6 +42,10 @@ export class FixedReceiptReader implements ReceiptReader {
 
 /** Sin IA no se responden mensajes fuera del flujo: quedan guardados. */
 export class NoReplyWriter implements ReplyWriter {
+  async plan(): Promise<ReplyPlan | null> {
+    return null;
+  }
+
   async write(): Promise<ReplyResult | null> {
     return null;
   }

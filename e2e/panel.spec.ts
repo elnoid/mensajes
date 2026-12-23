@@ -329,7 +329,7 @@ test('agregar un número: QR, escaneo simulado, desvincular y eliminar', async (
   expect((await page.goto('/c/clases-de-tejido'))?.status()).toBe(404);
 });
 
-test('IA dentro de cada flujo: prompt, versiones, momentos y límite', async ({ page }) => {
+test('IA dentro de cada flujo: prompt, versiones y límite', async ({ page }) => {
   await login(page);
   await page.goto('/c/costura');
   await expect(page.getByRole('navigation', { name: 'Secciones' }).getByRole('link', { name: 'IA' })).toHaveCount(0);
@@ -337,7 +337,7 @@ test('IA dentro de cada flujo: prompt, versiones, momentos y límite', async ({ 
   await page.getByRole('link', { name: 'IA del flujo' }).click();
   const card = page.locator('#ia');
   await expect(card).toContainText('Prompt guardado (versión 2).');
-  await expect(card).toContainText('Responde en 5 de 6 momentos.');
+  await expect(card).toContainText('Siempre atenta');
   await card.getByRole('link', { name: /Abrir la IA de este flujo/ }).click();
   await expect(page.getByRole('heading', { name: 'IA de este flujo' })).toBeVisible();
 
@@ -356,12 +356,7 @@ test('IA dentro de cada flujo: prompt, versiones, momentos y límite', async ({ 
   await expect(page.getByRole('status')).toContainText('Versión activada');
   await expect(page.locator('#contexto').getByLabel('Prompt')).toHaveValue(/18 Proyectos de Costura/);
 
-  const momentos = page.locator('#momentos');
-  await expect(momentos.getByRole('checkbox', { name: /^Terminado/ })).not.toBeChecked();
-  await momentos.getByRole('checkbox', { name: /^Pagado/ }).uncheck();
-  await momentos.getByRole('button', { name: 'Guardar momentos' }).click();
-  await expect(page.getByRole('status')).toContainText('responde en los momentos marcados');
-  await expect(page.locator('#momentos').getByRole('checkbox', { name: /^Pagado/ })).not.toBeChecked();
+  await expect(page.locator('#como')).toContainText('Responde al final');
 
   const limite = page.locator('#limite');
   await limite.getByLabel(/Respuestas máximas/).fill('15');
@@ -371,7 +366,7 @@ test('IA dentro de cada flujo: prompt, versiones, momentos y límite', async ({ 
 
   await page.goto('/c/costura/flujos/costura');
   await expect(page.locator('#ia')).toContainText('Prompt guardado (versión 1).');
-  await expect(page.locator('#ia')).toContainText('Responde en 4 de 6 momentos.');
+  await expect(page.locator('#ia')).toContainText('Siempre atenta');
 });
 
 test('Cuentas: gasto de IA y permiso para usarla', async ({ page }) => {

@@ -168,7 +168,6 @@ export type Verdict =
   | { kind: 'salida' }
   | { kind: 'intencion'; intent: Exclude<Intent, 'otro'>; reply: string | null }
   | { kind: 'comprobante' }
-  | { kind: 'momento_apagado' }
   | { kind: 'sin_contexto' }
   | { kind: 'ia'; respond: boolean; reply: string; needsHuman: boolean; humanReason: string | null; situation: string; context: string }
   | { kind: 'ia_error'; situation: string };
@@ -182,7 +181,6 @@ export type CompareOptions = {
   services: CompareServices;
   /** Prompt del flujo ya con sus variables (null = sin flujo o el flujo no tiene prompt). */
   contextFor: (flow: string | null) => { text: string; label: string } | null;
-  stageOn: (flow: string | null, stage: Stage) => boolean;
   render: (def: FlowDefinition, key: string) => string;
   connectionId: string;
   timeZone: string;
@@ -209,13 +207,12 @@ export async function evaluateTurn(turn: Turn, o: CompareOptions): Promise<Verdi
   const starts = o.startFlows.find((f) => f.def.enabled !== false && turn.client.some((l) => matchesTrigger(l.text, f.def.triggers)));
   if (starts) return { kind: 'inicia_flujo', flow: starts.name };
 
-  const aiAnswers = (s: Stage) => o.stageOn(turn.flow, s) && Boolean(o.contextFor(turn.flow));
   if (def && turn.stage === 'waiting_payment') {
     if (/^\[(imagen|documento|archivo)/.test(last.text)) return { kind: 'comprobante' };
     const recent = turn.history.slice(0, -1).slice(-8).map(toChat);
     const intent = await o.services.intents.classify({ connectionId: o.connectionId, contactId: null, text: last.text, recent });
     const action = intent === 'otro' ? undefined : def.intents[intent];
-    const laterToAi = intent === 'pago_mas_tarde' && action && !action.reply && !action.end && aiAnswers('waiting_payment');
+    const laterToAi = intent === 'pago_mas_tarde' && action && !action.reply && !action.end && Boolean(o.contextFor(turn.flow));
     if (intent !== 'otro' && action && !laterToAi) {
       return { kind: 'intencion', intent, reply: action.reply ? o.render(def, action.reply) : null };
     }
@@ -223,7 +220,6 @@ export async function evaluateTurn(turn: Turn, o: CompareOptions): Promise<Verdi
 
   // Esperando respuesta, contestar sigue el flujo y la IA responde al terminar la secuencia.
   const stage: Stage = turn.stage === 'waiting_reply' && def ? ((def.sequences[def.start]?.end as Stage) ?? 'waiting_payment') : turn.stage;
-  if (!o.stageOn(turn.flow, stage)) return { kind: 'momento_apagado' };
   const context = o.contextFor(turn.flow);
   if (!context) return { kind: 'sin_contexto' };
   const situation = describeSituation({

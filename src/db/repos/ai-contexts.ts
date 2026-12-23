@@ -156,8 +156,8 @@ export function effectiveAiContext(db: DB, owner: FlowOwner, flowName: string | 
 
 /**
  * Al pasar un número a otra cuenta, la IA de cada flujo acompaña al flujo (ver moveFlowsWithNumber):
- * `move` lleva todas las versiones del contexto propio y los momentos apagados; `copy` (el flujo
- * también funciona en otros números de la cuenta anterior) copia la versión activa y los momentos.
+ * `move` lleva todas las versiones del contexto propio; `copy` (el flujo
+ * también funciona en otros números de la cuenta anterior) copia la versión activa.
  * Si la cuenta nueva ya tenía filas con ese nombre, las versiones que llegan se numeran después.
  */
 export function carryFlowAi(db: DB, from: FlowOwner, name: string, to: FlowOwner, newName: string, mode: 'move' | 'copy'): void {
@@ -178,9 +178,4 @@ export function carryFlowAi(db: DB, from: FlowOwner, name: string, to: FlowOwner
     });
     if (mode === 'move') db.prepare('DELETE FROM ai_contexts WHERE owner_id IS ? AND flow_name IS ?').run(from, name);
   }
-  const stages = db.prepare('SELECT stage FROM ai_stages_off WHERE owner_id IS ? AND flow_name IS ?').all(from, name) as { stage: string }[];
-  for (const s of stages) {
-    db.prepare('INSERT OR IGNORE INTO ai_stages_off (owner_id, flow_name, stage) VALUES (?, ?, ?)').run(to, newName, s.stage);
-  }
-  if (mode === 'move') db.prepare('DELETE FROM ai_stages_off WHERE owner_id IS ? AND flow_name IS ?').run(from, name);
 }

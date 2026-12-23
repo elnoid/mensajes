@@ -2,7 +2,7 @@ import type { ChatLine, Intent, IntentClassifier, ReplyWriter } from '../ai/type
 import type { AiStage } from '../db/repos/ai-settings.js';
 import { isClearNo, isExitWord, matchesTrigger, mightBeNo } from '../flows/normalize.js';
 import { type FlowDefinition, isWaitStep } from '../flows/schema.js';
-import { describeSituation } from '../flows/situation.js';
+import { describeSituation, describeStep } from '../flows/situation.js';
 
 /**
  * «Probar la IA» del panel: una conversación de mentira con la clienta que imita lo que haría el bot
@@ -45,15 +45,7 @@ const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** Cómo ve la IA un paso del flujo que se envió (igual que en el historial del bot). */
 function stepLines(def: FlowDefinition, steps: FlowDefinition['sequences'][string]['steps'], render: Render): TestLine[] {
-  const out: TestLine[] = [];
-  for (const st of steps) {
-    if (!('send' in st)) continue;
-    if (st.send === 'text') out.push({ kind: 'a', text: render(def, st.text) });
-    else if (st.send === 'voice') out.push({ kind: 'a', text: '[nota de voz de bienvenida]' });
-    else if (st.send === 'image') out.push({ kind: 'a', text: st.caption ? `[imagen] ${render(def, st.caption)}` : '[imagen]' });
-    else out.push({ kind: 'a', text: `[documento: ${st.filename}]` });
-  }
-  return out;
+  return steps.filter((st) => !isWaitStep(st)).map((st) => ({ kind: 'a', text: describeStep(def, st, render) }));
 }
 
 /** Primera espera de respuesta de la secuencia de inicio (la pregunta del flujo), o -1. */
@@ -102,6 +94,8 @@ export type TestTurn = {
   state: TestState;
   /** El bot real le pediría a la IA una respuesta libre a este mensaje. */
   askAi: boolean;
+  /** Contestó la pregunta del flujo: lo que falta enviar de la secuencia (la IA decide antes qué hacer). */
+  rest?: { lines: TestLine[]; stage: AiStage };
 };
 
 /**
@@ -115,8 +109,8 @@ export async function clientMessage(input: {
   startFlows: { name: string; def: FlowDefinition }[];
   def: FlowDefinition | null;
   render: Render;
-  /** La IA respondería en ese momento del flujo (tiene prompt y el momento está marcado). */
-  aiAnswers: (flow: string, stage: AiStage) => boolean;
+  /** La IA respondería en ese flujo (tiene prompt). */
+  aiAnswers: (flow: string) => boolean;
   ai: Pick<AiTester, 'intents'>;
   ids: { connectionId: string; now: Date; timeZone: string };
 }): Promise<TestTurn> {
@@ -155,10 +149,7 @@ export async function clientMessage(input: {
         return { state, askAi: false };
       }
     }
-    state.lines.push(...stepLines(def, seq.steps.slice(wait + 1), render));
-    state.stage = seq.end;
-    note('Contestó la pregunta: el flujo sigue con sus mensajes y, al terminar, la IA revisa si hay algo que responder.');
-    return { state, askAi: true };
+    return { state, askAi: true, rest: { lines: stepLines(def, seq.steps.slice(wait + 1), render), stage: seq.end } };
   }
 
   if (state.stage === 'waiting_payment') {
@@ -169,7 +160,7 @@ export async function clientMessage(input: {
       .map((l) => ({ from: l.kind === 'c' ? 'clienta' : 'negocio', text: l.text, at: ids.now, ...(l.kind === 'a' ? { auto: true } : {}) }));
     const intent = await ai.intents.classify({ connectionId: ids.connectionId, contactId: null, text, recent });
     const action = intent === 'otro' ? undefined : def.intents[intent];
-    if (intent === 'pago_mas_tarde' && action && !action.reply && !action.end && input.aiAnswers(state.flow, 'waiting_payment')) {
+    if (intent === 'pago_mas_tarde' && action && !action.reply && !action.end && input.aiAnswers(state.flow)) {
       if (action.tag && !state.tags.includes(action.tag)) state.tags.push(action.tag);
       note('El bot entendió que pagará más adelante: ya no le envía los seguimientos y responde la IA con tu prompt.');
       return { state, askAi: true };
@@ -186,12 +177,18 @@ export async function clientMessage(input: {
   return { state, askAi: true };
 }
 
-/** Lo que recibe la IA como «situación» en este momento de la prueba. */
-export function testSituation(state: TestState, def: FlowDefinition | null, startFlows: FlowDefinition[], render: Render): string {
+/** Lo que recibe la IA como «situación» en este momento de la prueba (`sending`: en medio de la secuencia). */
+export function testSituation(
+  state: TestState,
+  def: FlowDefinition | null,
+  startFlows: FlowDefinition[],
+  render: Render,
+  sending = false,
+): string {
   const run =
     state.flow && def
       ? {
-          status: state.stage as Exclude<AiStage, 'sin_flujo'>,
+          status: sending ? ('running' as const) : (state.stage as Exclude<AiStage, 'sin_flujo'>),
           current_sequence: def.start,
           current_step: state.stage === 'waiting_reply' ? (def.sequences[def.start]?.steps[firstWait(def)]?.id ?? null) : null,
           definition: def,
@@ -203,9 +200,10 @@ export function testSituation(state: TestState, def: FlowDefinition | null, star
 /** La conversación como la ve la IA (sin las notas de la prueba), las últimas 20 líneas. */
 export function testHistory(state: TestState, now: Date): ChatLine[] {
   return state.lines
+    .map((l, i) => ({ ...l, id: String(i) }))
     .filter((l) => l.kind !== 's')
     .slice(-20)
-    .map((l) => ({ from: l.kind === 'c' ? 'clienta' : 'negocio', text: l.text, at: now, ...(l.kind === 'a' ? { auto: true } : {}) }));
+    .map((l) => ({ from: l.kind === 'c' ? 'clienta' : 'negocio', text: l.text, at: now, id: l.id, ...(l.kind === 'a' ? { auto: true } : {}) }));
 }
 
 /** El estado viaja en el formulario como `linea` = "c:texto" (y `etiqueta`); se valida al volver. */

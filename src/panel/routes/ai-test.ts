@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { ReplyPlan } from '../../ai/types.js';
 import { effectiveAiContext } from '../../db/repos/ai-contexts.js';
-import { type AiStage, aiStageOn, isAiStage } from '../../db/repos/ai-settings.js';
+import { type AiStage, isAiStage } from '../../db/repos/ai-settings.js';
 import { getConnection } from '../../db/repos/connections.js';
 import { activeFlowsForConnection, type FlowOwner, flowOwnerOf, getActiveFlow, listFlowNames } from '../../db/repos/flows.js';
 import { getPanelUser } from '../../db/repos/panel-users.js';
@@ -100,15 +101,10 @@ export function aiTestRoutes(app: FastifyInstance, ctx: PanelContext): void {
     const render = renderer(conn);
     const situation = testSituation(state, def, startDefs, (d, k) => render(d.texts[k] ?? '', d.name));
     const context = effectiveAiContext(db, owner, state.flow);
-    const stageOn = aiStageOn(db, owner, state.flow, state.stage);
     const stop = blocked(conn, owner, req.user!.id);
     const stageName = state.stage === 'sin_flujo' ? 'Sin flujo' : (RUN_STATUS[state.stage] ?? state.stage);
 
     const notes: Html[] = [];
-    if (state.flow && !stageOn) {
-      notes.push(html`En el momento «${stageName}» la IA no responde preguntas: lo desmarcaste en
-        <a href="/c/${conn}/flujos/${state.flow}/ia#momentos">«Cuándo responde»</a>.`);
-    }
     if (!state.flow) {
       notes.push(html`Sin flujo la IA no responde: escribe la frase de inicio de un flujo para empezarlo, o elige un flujo a la derecha.`);
     } else if (!context) {
@@ -237,7 +233,7 @@ export function aiTestRoutes(app: FastifyInstance, ctx: PanelContext): void {
       startFlows,
       def: flow?.def ?? null,
       render: renderKey,
-      aiAnswers: (name, stage) => aiStageOn(db, owner, name, stage) && Boolean(effectiveAiContext(db, owner, name)),
+      aiAnswers: (name) => Boolean(effectiveAiContext(db, owner, name)),
       ai: tester,
       ids: { connectionId: conn, now, timeZone },
     });
@@ -247,32 +243,59 @@ export function aiTestRoutes(app: FastifyInstance, ctx: PanelContext): void {
     if (turn.askAi) {
       const def = state.flow ? (flows.find((f) => f.name === state.flow)?.def ?? null) : null;
       const context = effectiveAiContext(db, owner, state.flow);
-      if (!aiStageOn(db, owner, state.flow, state.stage)) {
-        note('En este momento la IA no responde preguntas (está desmarcado en «Cuándo responde»): el bot no contestaría.');
-      } else if (!context) {
+      // Contestó en medio del flujo: como en el bot real, la IA decide primero si calla, responde al final o lo detiene.
+      const rest = turn.rest;
+      let plan: ReplyPlan = 'al_final';
+      if (rest && context) {
+        const upcoming = rest.lines.map((l) => l.text);
+        plan = (await tester.replies.plan({ connectionId: conn, contactId: null, history: testHistory(state, now), upcoming })) ?? 'al_final';
+      }
+      const continueFlow = () => {
+        if (!rest) return;
+        state.lines.push(...rest.lines);
+        state.stage = rest.stage;
+      };
+      if (rest) {
+        if (plan === 'ahora') note('La IA detiene el flujo para responderle ahora; después sigue.');
+        else {
+          note(
+            plan === 'flujo'
+              ? 'Contestó la pregunta: el flujo sigue. La IA no escribe: lo que falta del flujo ya lo responde, o no hace falta contestar.'
+              : 'Contestó la pregunta: el flujo sigue con sus mensajes y la IA revisa al final si queda algo que responder.',
+          );
+          continueFlow();
+        }
+      }
+      if (!context) {
         note(
           state.flow
             ? 'Este flujo no tiene prompt: el bot no contestaría.'
             : 'La clienta no va en ningún flujo: la IA no contesta (solo la frase de inicio empieza un flujo).',
         );
-      } else {
+      } else if (plan !== 'flujo') {
+        const history = testHistory(state, now);
         const result = await tester.replies.write({
           connectionId: conn,
           contactId: null,
           prompt: render(context.row.text, state.flow),
           contactName: 'Clienta de prueba',
-          situation: testSituation(state, def, startFlows.map((f) => f.def), (d, k) => renderKey(d, k)),
-          history: testHistory(state, now),
+          situation: testSituation(state, def, startFlows.map((f) => f.def), (d, k) => renderKey(d, k), plan === 'ahora'),
+          history,
+          ...(rest && plan === 'ahora' ? { upcoming: rest.lines.map((l) => l.text) } : {}),
           now,
           timeZone,
         });
         if (!result) note('La IA no respondió (error de la API: revisa la clave o el saldo). El bot te avisaría en tu chat «Yo».');
         else {
-          if (result.respond) state.lines.push({ kind: 'n', text: result.reply });
-          else note('La IA decidió no responder a este mensaje.');
+          if (result.respond) {
+            const quoted = history.find((l) => l.id === result.replyTo && l.from === 'clienta');
+            if (quoted && quoted !== history.at(-1)) note(`Responde citando «${quoted.text.slice(0, 80)}».`);
+            state.lines.push({ kind: 'n', text: result.reply });
+          } else note('La IA decidió no responder a este mensaje.');
           if (result.needsHuman) note(`Te avisaría en tu chat «Yo» para que respondas tú${result.humanReason ? `: ${result.humanReason}` : ''}.`);
         }
       }
+      if (plan === 'ahora') continueFlow();
     }
     state.lines = state.lines.slice(-MAX_TEST_LINES);
     return page(req, reply, conn, state, { where });

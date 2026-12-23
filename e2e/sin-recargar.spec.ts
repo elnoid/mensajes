@@ -267,15 +267,15 @@ test('lienzo: guardar desde la ventana la deja abierta, con lo guardado', async 
   expect(await page.locator('.lz-mundo').evaluate((e) => (e as unknown as { style: { transform: string } }).style.transform)).toBe(s1);
 });
 
-test('IA: guardar momentos no borra el prompt a medias; en celular se ven todas las tarjetas', async ({ page }) => {
+test('IA: guardar el límite no borra el prompt a medias; en celular se ven todas las tarjetas', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/c/costura/flujos/costura/ia');
   await marcar(page);
-  await expect(page.locator('#momentos')).toBeVisible();
+  await expect(page.locator('#como')).toBeVisible();
   const prompt = page.locator('#contexto textarea');
   await prompt.fill('Prompt a medias');
-  await page.getByRole('button', { name: 'Guardar momentos' }).click();
-  await expect(page.getByRole('status')).toContainText('momentos marcados');
+  await page.getByRole('button', { name: 'Guardar límite' }).click();
+  await expect(page.getByRole('status')).toContainText('la IA usa este límite');
   await expect(prompt).toHaveValue('Prompt a medias');
   await misma(page);
   expect(await altura(page)).toBeGreaterThan(100);

@@ -244,7 +244,7 @@
       "persona": true
     },
     {
-      "nombre": "pregunta durante la secuencia",
+      "nombre": "pregunta que el flujo respondió después",
       "situacion": "Ya recibió todo el material y los datos de transferencia; aún no hay un comprobante válido de su aporte.",
       "conversacion": [
         [
@@ -296,7 +296,7 @@
           "🎁 ¡Y eso no es todo! Hay una sorpresa para quienes actúan rápido.\nSi realizas un aporte hoy y nos envias el comprobante, te llevas GRATIS estos 3 libros exclusivos:\n\n🧸 *Hecho en Casa para los Tuyos*: Proyectos con molde a tamaño real para coser para toda la familia: peluches, cojines y mucho más.\n\n✂️ *Tu Rincón de Costura*: Comienza a decorar tu espacio y hacerlo propio con 8 proyectos para hacerte sentir más comodo a la hora de coser. \n\n🎄 *Navidad Hecha en Casa*: Varios proyectos para coser antes del 24: moños y adornos para el árbol y demás\n\n💖 Tu aporte nos ayuda a crear más libros para ayudar a otras personas, te lo agradeceríamos de corazón 💝"
         ]
       ],
-      "responde": true,
+      "responde": false,
       "persona": false
     },
     {
@@ -386,6 +386,106 @@
       ],
       "responde": true,
       "persona": false
+    },
+    {
+      "nombre": "duda que el flujo no respondió",
+      "situacion": "Ya recibió todo el material y los datos de transferencia; aún no hay un comprobante válido de su aporte.",
+      "conversacion": [
+        [
+          "clienta",
+          "Quiero coser"
+        ],
+        [
+          "auto",
+          "¡Hola! 👋 Somos Anto y Leo 😍"
+        ],
+        [
+          "clienta",
+          "¿las guías las puedo compartir con mi grupo de costura?"
+        ],
+        [
+          "auto",
+          "¿Te lo mando? 👇"
+        ],
+        [
+          "auto",
+          "Ahora te enviamos todo 💖"
+        ],
+        [
+          "auto",
+          "[documento: 18 Proyectos de Costura para tu Hogar.pdf]"
+        ]
+      ],
+      "responde": true,
+      "persona": false
+    }
+  ],
+  "planes": [
+    {
+      "mensaje": "¿cuánto vale?",
+      "esperado": [
+        "flujo"
+      ]
+    },
+    {
+      "mensaje": "¿y cómo se paga?",
+      "esperado": [
+        "flujo"
+      ]
+    },
+    {
+      "mensaje": "¿qué trae?",
+      "esperado": [
+        "flujo"
+      ]
+    },
+    {
+      "mensaje": "sí",
+      "esperado": [
+        "flujo"
+      ]
+    },
+    {
+      "mensaje": "ok gracias 😊",
+      "esperado": [
+        "flujo"
+      ]
+    },
+    {
+      "mensaje": "¿las puedo compartir con mi grupo de costura?",
+      "esperado": [
+        "al_final"
+      ]
+    },
+    {
+      "mensaje": "¿hacen clases presenciales?",
+      "esperado": [
+        "al_final"
+      ]
+    },
+    {
+      "mensaje": "[nota de voz]",
+      "esperado": [
+        "al_final"
+      ]
+    },
+    {
+      "mensaje": "¿esto es una estafa?",
+      "esperado": [
+        "ahora"
+      ]
+    },
+    {
+      "mensaje": "espera, no me mandes más mensajes",
+      "esperado": [
+        "ahora"
+      ]
+    },
+    {
+      "mensaje": "me equivoqué, yo buscaba clases de tejido",
+      "esperado": [
+        "ahora"
+      ]
     }
   ]
 }

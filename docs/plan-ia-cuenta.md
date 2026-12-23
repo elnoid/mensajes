@@ -1,5 +1,7 @@
 # Plan: IA de la cuenta, con contexto por flujo (iteración 5e)
 
+> Desde el 2026-12-23 ya no hay momentos: la IA está siempre activa y decide sola cuándo escribir (ver `SPEC.md`). Lo que sigue sobre momentos es historia.
+
 Plan aprobado por la dueña el 2026-12-05. Objetivo: que la IA siga la misma idea que los
 flujos. Cada cuenta la enciende y escribe su contexto desde el panel. Cuando una clienta va en un
 flujo, la IA usa el contexto de ese flujo; si no va en ninguno, usa el contexto general de la cuenta.

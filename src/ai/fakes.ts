@@ -8,7 +8,9 @@ import type {
   ReceiptInput,
   ReceiptReader,
   ReceiptVerdict,
+  PlanInput,
   ReplyInput,
+  ReplyPlan,
   ReplyResult,
   ReplyWriter,
 } from './types.js';
@@ -62,6 +64,14 @@ export class FakeClaudeClient implements ClaudeClient {
 export class FakeReplyWriter implements ReplyWriter {
   readonly calls: ReplyInput[] = [];
   readonly next: (ReplyResult | null)[] = [];
+  readonly planCalls: PlanInput[] = [];
+  /** Planes a devolver en orden (por defecto, responder al final). */
+  readonly nextPlans: (ReplyPlan | null)[] = [];
+
+  async plan(input: PlanInput): Promise<ReplyPlan | null> {
+    this.planCalls.push(input);
+    return this.nextPlans.length > 0 ? this.nextPlans.shift()! : 'al_final';
+  }
 
   async write(input: ReplyInput): Promise<ReplyResult | null> {
     this.calls.push(input);

@@ -41,7 +41,6 @@ export const NOTICES: Record<string, { kind: 'ok' | 'error' | 'info'; text: stri
   contexto_guardado: { kind: 'ok', text: 'Prompt guardado: la IA lo usa desde la próxima respuesta.' },
   contexto_activado: { kind: 'ok', text: 'Versión activada: la IA la usa desde la próxima respuesta.' },
   contexto_sin_cambios: { kind: 'info', text: 'No hubo cambios: el prompt sigue igual.' },
-  momentos_guardados: { kind: 'ok', text: 'Listo: la IA responde en los momentos marcados.' },
   mcp_quitado: { kind: 'ok', text: 'Permiso quitado: ese programa ya no tiene acceso.' },
   meta_guardada: { kind: 'ok', text: 'Meta guardada: el Resumen muestra cuánto llevas hoy.' },
   meta_quitada: { kind: 'ok', text: 'Meta quitada.' },

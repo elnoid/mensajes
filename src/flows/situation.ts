@@ -1,5 +1,5 @@
 import type { FlowRunRow } from '../db/repos/runs.js';
-import type { FlowDefinition } from './schema.js';
+import { type FlowDefinition, isWaitStep, type Step } from './schema.js';
 
 export type SituationInput = {
   /** La ejecución activa (o, si terminó, la última) con la definición de su flujo; undefined = sin flujo. */
@@ -68,4 +68,13 @@ function question(run: NonNullable<SituationInput['run']>, render: SituationInpu
     break;
   }
   return 'Se le hizo una pregunta y se espera su respuesta.';
+}
+
+/** Un paso del flujo como lo ve la IA en la conversación (los archivos, entre corchetes). */
+export function describeStep(def: FlowDefinition, step: Step, render: SituationInput['render']): string {
+  if (isWaitStep(step)) return '[el flujo espera a que ella conteste]';
+  if (step.send === 'text') return render(def, step.text);
+  if (step.send === 'voice') return '[nota de voz de bienvenida]';
+  if (step.send === 'image') return step.caption ? `[imagen] ${render(def, step.caption)}` : '[imagen]';
+  return `[documento: ${step.filename}]`;
 }

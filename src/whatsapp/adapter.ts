@@ -74,6 +74,9 @@ export type DeliveryStatus = 'sent' | 'delivered' | 'read' | 'failed';
 /** Tope de un archivo recibido: más grande no se descarga (queda solo su descripción en el chat). */
 export const MAX_DOWNLOAD_BYTES = 25 * 1024 * 1024;
 
+/** Mensaje de texto de la clienta que se cita al responder (como «Responder» en WhatsApp). */
+export type QuotedMessage = { id: string; text: string };
+
 /** Presencia visible en el chat: "escribiendo…", "grabando audio…" o nada. */
 export type ChatPresence = 'composing' | 'recording' | 'paused';
 
@@ -114,8 +117,8 @@ export interface WhatsAppAdapter {
   requestPairingCode?(phone: string): Promise<string>;
   /** Identidad del número conectado (null antes de conectar). */
   self(): ContactRef | null;
-  /** Envía texto y devuelve el id del mensaje enviado. */
-  sendText(chatId: string, text: string): Promise<string>;
+  /** Envía texto (citando un mensaje de la clienta si se indica `quote`) y devuelve el id del mensaje enviado. */
+  sendText(chatId: string, text: string, quote?: QuotedMessage): Promise<string>;
   /** Envía nota de voz (OGG Opus, ptt), imagen o documento y devuelve el id del mensaje. */
   sendMedia(chatId: string, media: OutgoingMedia): Promise<string>;
   /** Envía una plantilla aprobada (solo la API oficial). */

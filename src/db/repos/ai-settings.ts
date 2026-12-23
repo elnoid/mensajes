@@ -2,11 +2,11 @@ import { type DB, nowIso } from '../database.js';
 import type { FlowOwner } from './flows.js';
 
 /**
- * Límite de la IA de cada cuenta (`ai_settings`, una fila por cuenta; owner null = números sin dueña)
- * y momentos de cada flujo en que responde (`ai_stages_off` guarda solo los que la cuenta apaga). La
+ * Límite de la IA de cada cuenta (`ai_settings`, una fila por cuenta; owner null = números sin dueña). El
  * administrador decide si cada cuenta puede usarla (`panel_users.ai_allowed`). Desde la migración 10
  * `ai_settings.enabled` y `connections.ai_enabled` quedan siempre en 1 y no se usan: la IA responde en
- * cada flujo que tiene prompt.
+ * cada flujo que tiene prompt, siempre (pedido del 2026-12-23: ya no se eligen momentos y la tabla
+ * `ai_stages_off` queda sin uso).
  */
 export const DEFAULT_AI_DAILY_LIMIT = 20;
 export const MAX_AI_DAILY_LIMIT = 500;
@@ -90,7 +90,7 @@ export type AiStatus =
 /**
  * ¿Puede usar la IA este número? Sí si no está eliminado y el administrador le dio permiso a la cuenta
  * (los números sin dueña no lo necesitan). Desde la migración 10 no hay encendido por cuenta ni por
- * número: la IA responde en los flujos que tienen prompt, en los momentos marcados de cada uno.
+ * número: la IA responde en los flujos que tienen prompt.
  */
 export function aiStatusFor(db: DB, connectionId: string): AiStatus {
   const c = db
@@ -121,40 +121,12 @@ export function markAiConfigImported(db: DB, connectionId: string, at: Date): vo
 }
 
 /**
- * Momentos de la conversación en que la IA puede responder preguntas libres. `sin_flujo`: la clienta
- * no va en ningún flujo; el resto son los estados de su ejecución (la activa o, si terminó, la última).
- * Mientras se envía la secuencia la respuesta espera a que termine, así que no es un momento aparte.
+ * Momentos de la conversación en «Probar la IA». `sin_flujo`: la clienta no va en ningún flujo; el
+ * resto son los estados de su ejecución (la activa o, si terminó, la última).
  */
 export const AI_STAGES = ['sin_flujo', 'waiting_reply', 'waiting_payment', 'paid', 'lost', 'completed', 'cancelled'] as const;
 export type AiStage = (typeof AI_STAGES)[number];
-/** Momentos que se eligen en cada flujo (sin_flujo se elige en la configuración general). */
-export const AI_FLOW_STAGES = AI_STAGES.filter((s): s is Exclude<AiStage, 'sin_flujo'> => s !== 'sin_flujo');
 
 export function isAiStage(value: string): value is AiStage {
   return (AI_STAGES as readonly string[]).includes(value);
-}
-
-/** ¿Responde la IA en este momento? (flowName null = sin flujo). Por defecto, sí. */
-export function aiStageOn(db: DB, owner: FlowOwner, flowName: string | null, stage: AiStage): boolean {
-  return !db
-    .prepare('SELECT 1 FROM ai_stages_off WHERE owner_id IS ? AND flow_name IS ? AND stage = ?')
-    .get(owner, stage === 'sin_flujo' ? null : flowName, stage);
-}
-
-/** Momentos apagados de un flujo (o, con flowName null, si está apagado `sin_flujo`). */
-export function listAiStagesOff(db: DB, owner: FlowOwner, flowName: string | null): AiStage[] {
-  return (
-    db.prepare('SELECT stage FROM ai_stages_off WHERE owner_id IS ? AND flow_name IS ?').all(owner, flowName) as { stage: string }[]
-  )
-    .map((r) => r.stage)
-    .filter(isAiStage)
-    .sort((a, b) => AI_STAGES.indexOf(a) - AI_STAGES.indexOf(b));
-}
-
-/** Enciende o apaga la IA en un momento (de un flujo, o `sin_flujo` con flowName null). */
-export function setAiStage(db: DB, owner: FlowOwner, flowName: string | null, stage: AiStage, on: boolean): void {
-  const name = stage === 'sin_flujo' ? null : flowName;
-  if (stage !== 'sin_flujo' && !name) throw new RangeError(`el momento "${stage}" es de un flujo`);
-  db.prepare('DELETE FROM ai_stages_off WHERE owner_id IS ? AND flow_name IS ? AND stage = ?').run(owner, name, stage);
-  if (!on) db.prepare('INSERT INTO ai_stages_off (owner_id, flow_name, stage) VALUES (?, ?, ?)').run(owner, name, stage);
 }
